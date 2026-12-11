@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
-import '../../features/trainer/trainer_feature.dart';
+import '../../shared/models/user_model.dart';
 import '../../widgets/app_widgets.dart';
-import 'client_onboarding.dart';
+import 'role_auth_choice_screen.dart';
 
 class RoleSelectionScreen extends StatefulWidget {
   const RoleSelectionScreen({super.key});
@@ -83,19 +83,14 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen> {
               AppPrimaryButton(
                 label: 'Continue',
                 onTap: () {
-                  if (_selectedRole == 1) {
-                    Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(
-                        builder: (_) => const TrainerRegisterScreen(),
-                      ),
-                    );
-                  } else {
-                    Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(
-                        builder: (_) => const ClientOnboardingScreen(),
-                      ),
-                    );
-                  }
+                  final role = _selectedRole == 1
+                      ? UserRole.trainer
+                      : UserRole.client;
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => RoleAuthChoiceScreen(role: role),
+                    ),
+                  );
                 },
               ),
 

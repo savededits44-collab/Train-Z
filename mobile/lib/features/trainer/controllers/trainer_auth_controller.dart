@@ -40,6 +40,42 @@ class TrainerAuthController extends ChangeNotifier {
   // Form Validations
   // ───────────────────────────────────────────────────────────────────────────
 
+  static String? validatePreSignupInfoStatic({
+    required String name,
+    required String ageText,
+    required String experienceText,
+  }) {
+    final nameError = Validators.validateName(name);
+    if (nameError != null) return nameError;
+
+    final age = int.tryParse(ageText.trim());
+    if (age == null) {
+      return 'Please enter your age in years.';
+    }
+    if (age < 18 || age > 80) {
+      return 'Trainers must be between 18 and 80 years old.';
+    }
+
+    final exp = double.tryParse(experienceText.trim());
+    if (exp == null || exp < 0 || exp > 60) {
+      return 'Please enter valid years of training experience (0–60).';
+    }
+
+    return null;
+  }
+
+  String? validatePreSignupInfo({
+    required String name,
+    required String ageText,
+    required String experienceText,
+  }) {
+    return validatePreSignupInfoStatic(
+      name: name,
+      ageText: ageText,
+      experienceText: experienceText,
+    );
+  }
+
   static String? validateRegistrationFormStatic({
     required String name,
     required String email,
@@ -133,6 +169,7 @@ class TrainerAuthController extends ChangeNotifier {
     required String confirmPassword,
     required TrainerCategory category,
     double experienceYears = 0.0,
+    int? age,
     bool hasConfirmedCertificate = false,
   }) async {
     _clearError();
@@ -169,6 +206,7 @@ class TrainerAuthController extends ChangeNotifier {
         requestedRole: UserRole.trainer, // Strict TRAINER role assignment
         trainerCategory: category,
         experienceYears: experienceYears,
+        age: age,
       );
 
       final uid = credential.user?.uid;
@@ -194,10 +232,73 @@ class TrainerAuthController extends ChangeNotifier {
     }
   }
 
+  /// Registers / signs up a Trainer using Google OAuth and submits a real-time
+  /// hiring request (status: PENDING) to Firestore for Super Admin approval.
+  Future<bool> signUpWithGoogle({
+    required String name,
+    required int age,
+    required double experienceYears,
+    TrainerCategory category = TrainerCategory.trainer,
+  }) async {
+    _clearError();
+    _setLoading(true);
+    try {
+      final credential = await _authService.signInWithGoogle(
+        requestedRole: UserRole.trainer,
+      );
+
+      final user = credential?.user;
+      if (user == null) {
+        _setLoading(false);
+        return false; // User cancelled Google picker
+      }
+
+      final effectiveName =
+          name.trim().isNotEmpty ? name.trim() : (user.displayName ?? '');
+
+      await _authService.initializeTrainerHiringRequest(
+        uid: user.uid,
+        name: effectiveName,
+        age: age,
+        experienceYears: experienceYears,
+        category: category,
+      );
+
+      _currentTrainerUser = await _authService.getUserModel(user.uid);
+      _currentTrainerProfile = await _authService.getTrainerProfile(user.uid);
+      if (_currentTrainerProfile != null) {
+        TrainerProfileService.instance.populateFromModel(_currentTrainerProfile!);
+      }
+
+      _setLoading(false);
+      return true;
+    } on FirebaseAuthException catch (e) {
+      _setLoading(false);
+      _setError(_resolveFirebaseAuthError(e));
+      return false;
+    } on TrainZException catch (e) {
+      _setLoading(false);
+      _setError(e.message);
+      return false;
+    } catch (e) {
+      _setLoading(false);
+      _setError('Google sign-up failed. Please try again.');
+      return false;
+    }
+  }
+
+  /// Real-time stream of the current trainer's profile/approval status.
+  Stream<TrainerProfileModel?> streamTrainerStatus() {
+    final uid = _authService.currentUser?.uid;
+    if (uid == null) return const Stream.empty();
+    return _authService.streamTrainerProfile(uid);
+  }
+
   /// Assigns category and experience for an already-authenticated trainer user.
   Future<bool> assignCategoryForCurrentTrainer({
     required TrainerCategory category,
     double experienceYears = 0.0,
+    int? age,
     bool hasConfirmedCertificate = false,
   }) async {
     _clearError();
@@ -274,64 +375,10 @@ class TrainerAuthController extends ChangeNotifier {
         return null;
       }
 
-      // Fetch user profile from Firestore
-      final userModel = await _authService.getUserModel(user.uid);
-      if (userModel == null) {
-        _setLoading(false);
-        _setError('User profile not found. Please contact support@trainz.app.');
-        return null;
-      }
-
-      // Role Protection: Only TRAINER accounts may log in via the Trainer portal
-      if (userModel.role != UserRole.trainer) {
-        await _authService.signOut();
-        _setLoading(false);
-        _setError(
-          'This portal is for TRAIN Z Trainers. Client accounts must log in via the Athlete portal.',
-        );
-        return null;
-      }
-
-      if (userModel.status == UserStatus.suspended) {
-        await _authService.signOut();
-        _setLoading(false);
-        _setError('Your account is currently suspended. Please contact support@trainz.app.');
-        return TrainerAuthNavigationTarget.suspended;
-      }
-
-      _currentTrainerUser = userModel;
-
-      // Email verification check: require verified email for email/password trainers
-      final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
-      final isVerified = user.emailVerified || isGoogle;
-      if (!isVerified) {
-        _setLoading(false);
-        return TrainerAuthNavigationTarget.verifyEmail;
-      }
-
-      // Fetch trainer profile
-      final trainerProfile = await _authService.getTrainerProfile(user.uid);
-      _currentTrainerProfile = trainerProfile;
-      if (trainerProfile != null) {
-        TrainerProfileService.instance.populateFromModel(trainerProfile);
-      }
+      // Evaluate post-auth role, verification & admin approval status
+      final target = await _resolvePostAuthNavigation(user);
       _setLoading(false);
-
-      if (trainerProfile == null) {
-        return TrainerAuthNavigationTarget.categorySelection;
-      }
-
-      // Evaluate Admin Verification Lifecycle
-      switch (trainerProfile.verificationStatus) {
-        case TrainerVerificationStatus.pending:
-          return TrainerAuthNavigationTarget.pendingApproval;
-        case TrainerVerificationStatus.rejected:
-          return TrainerAuthNavigationTarget.rejected;
-        case TrainerVerificationStatus.suspended:
-          return TrainerAuthNavigationTarget.suspended;
-        case TrainerVerificationStatus.approved:
-          return TrainerAuthNavigationTarget.approved;
-      }
+      return target;
     } on FirebaseAuthException catch (e) {
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
@@ -340,6 +387,92 @@ class TrainerAuthController extends ChangeNotifier {
       _setLoading(false);
       _setError('Failed to log in. Please check your network connection.');
       return null;
+    }
+  }
+
+  /// Authenticates trainer with Google OAuth and evaluates routing destination.
+  Future<TrainerAuthNavigationTarget?> loginTrainerWithGoogle() async {
+    _clearError();
+    _setLoading(true);
+    try {
+      final credential = await _authService.signInWithGoogle(
+        requestedRole: UserRole.trainer,
+      );
+
+      final user = credential?.user;
+      if (user == null) {
+        _setLoading(false);
+        return null; // User cancelled Google picker
+      }
+
+      final target = await _resolvePostAuthNavigation(user);
+      _setLoading(false);
+      return target;
+    } on FirebaseAuthException catch (e) {
+      _setLoading(false);
+      _setError(_resolveFirebaseAuthError(e));
+      return null;
+    } on TrainZException catch (e) {
+      _setLoading(false);
+      _setError(e.message);
+      return null;
+    } catch (e) {
+      _setLoading(false);
+      _setError('Google log in failed. Please check your network connection.');
+      return null;
+    }
+  }
+
+  /// Shared post-auth checks: user document, role boundary, suspension, email verification,
+  /// and Super Admin trainer verification status.
+  Future<TrainerAuthNavigationTarget?> _resolvePostAuthNavigation(User user) async {
+    final userModel = await _authService.getUserModel(user.uid);
+    if (userModel == null) {
+      _setError('User profile not found. Please contact support@trainz.app.');
+      return null;
+    }
+
+    if (userModel.role != UserRole.trainer) {
+      await _authService.signOut();
+      _setError(
+        'This portal is for TRAIN Z Trainers. Client accounts must log in via the Athlete portal.',
+      );
+      return null;
+    }
+
+    if (userModel.status == UserStatus.suspended) {
+      await _authService.signOut();
+      _setError('Your account is currently suspended. Please contact support@trainz.app.');
+      return TrainerAuthNavigationTarget.suspended;
+    }
+
+    _currentTrainerUser = userModel;
+
+    final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
+    final isVerified = user.emailVerified || isGoogle;
+    if (!isVerified) {
+      return TrainerAuthNavigationTarget.verifyEmail;
+    }
+
+    final trainerProfile = await _authService.getTrainerProfile(user.uid);
+    _currentTrainerProfile = trainerProfile;
+    if (trainerProfile != null) {
+      TrainerProfileService.instance.populateFromModel(trainerProfile);
+    }
+
+    if (trainerProfile == null) {
+      return TrainerAuthNavigationTarget.categorySelection;
+    }
+
+    switch (trainerProfile.verificationStatus) {
+      case TrainerVerificationStatus.pending:
+        return TrainerAuthNavigationTarget.pendingApproval;
+      case TrainerVerificationStatus.rejected:
+        return TrainerAuthNavigationTarget.rejected;
+      case TrainerVerificationStatus.suspended:
+        return TrainerAuthNavigationTarget.suspended;
+      case TrainerVerificationStatus.approved:
+        return TrainerAuthNavigationTarget.approved;
     }
   }
 

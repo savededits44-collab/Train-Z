@@ -12,6 +12,8 @@ class TrainerCategorySelectionScreen extends StatefulWidget {
   final String phoneNumber;
   final String password;
   final String confirmPassword;
+  final int? age;
+  final double? initialExperienceYears;
 
   const TrainerCategorySelectionScreen({
     super.key,
@@ -20,6 +22,8 @@ class TrainerCategorySelectionScreen extends StatefulWidget {
     required this.phoneNumber,
     required this.password,
     required this.confirmPassword,
+    this.age,
+    this.initialExperienceYears,
   });
 
   @override
@@ -30,12 +34,23 @@ class TrainerCategorySelectionScreen extends StatefulWidget {
 class _TrainerCategorySelectionScreenState
     extends State<TrainerCategorySelectionScreen> {
   final _trainerAuthController = TrainerAuthController();
-  final _experienceController = TextEditingController(text: '3.5');
+  late final TextEditingController _experienceController;
 
   TrainerCategory _selectedCategory = TrainerCategory.trainer;
   bool _hasConfirmedCertificate = false;
   bool _isLoading = false;
   String? _inlineError;
+
+  @override
+  void initState() {
+    super.initState();
+    final initialExp = widget.initialExperienceYears ?? 3.5;
+    _experienceController = TextEditingController(
+      text: initialExp % 1 == 0
+          ? initialExp.toInt().toString()
+          : initialExp.toString(),
+    );
+  }
 
   @override
   void dispose() {
@@ -49,7 +64,7 @@ class _TrainerCategorySelectionScreenState
       _inlineError = null;
     });
 
-    double experienceYears = 0.0;
+    double experienceYears = widget.initialExperienceYears ?? 0.0;
     if (_selectedCategory == TrainerCategory.advancedTrainer) {
       final parsed = double.tryParse(_experienceController.text.trim());
       if (parsed == null) {
@@ -88,6 +103,7 @@ class _TrainerCategorySelectionScreenState
             confirmPassword: widget.confirmPassword,
             category: _selectedCategory,
             experienceYears: experienceYears,
+            age: widget.age,
             hasConfirmedCertificate: _hasConfirmedCertificate,
           );
 

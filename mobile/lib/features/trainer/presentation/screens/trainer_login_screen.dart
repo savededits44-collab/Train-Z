@@ -24,6 +24,7 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
 
   bool _obscurePassword = true;
   bool _isLoading = false;
+  bool _googleLoading = false;
   String? _inlineError;
 
   @override
@@ -63,69 +64,100 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
     setState(() => _isLoading = false);
 
     if (target != null) {
-      switch (target) {
-        case TrainerAuthNavigationTarget.verifyEmail:
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => TrainerEmailVerificationScreen(email: email),
-            ),
-          );
-          break;
-
-        case TrainerAuthNavigationTarget.categorySelection:
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => TrainerCategorySelectionScreen(
-                fullName: _trainerAuthController.currentTrainerUser?.displayName ?? 'Trainer',
-                email: email,
-                phoneNumber: _trainerAuthController.currentTrainerUser?.phoneNumber ?? '',
-                password: '',
-                confirmPassword: '',
-              ),
-            ),
-          );
-          break;
-
-        case TrainerAuthNavigationTarget.pendingApproval:
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => const TrainerPendingApprovalScreen(),
-            ),
-          );
-          break;
-
-        case TrainerAuthNavigationTarget.approved:
-          final profile = _trainerAuthController.currentTrainerProfile;
-          final uid = profile?.uid ?? _trainerAuthController.currentTrainerUser?.uid;
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => TrainerDashboard(trainerId: uid),
-            ),
-          );
-          break;
-
-        case TrainerAuthNavigationTarget.rejected:
-          final profile = _trainerAuthController.currentTrainerProfile;
-          if (profile != null) {
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(
-                builder: (_) => TrainerRejectedScreen(profile: profile),
-              ),
-            );
-          }
-          break;
-
-        case TrainerAuthNavigationTarget.suspended:
-          setState(() {
-            _inlineError = 'Your trainer account is suspended. Contact support@trainz.app.';
-          });
-          break;
-      }
+      _navigateForTarget(target, email: email);
     } else {
       setState(() {
         _inlineError = _trainerAuthController.errorMessage ??
             'Login failed. Please check your credentials.';
       });
+    }
+  }
+
+  Future<void> _handleGoogleLogin() async {
+    setState(() {
+      _inlineError = null;
+      _googleLoading = true;
+    });
+
+    final target = await _trainerAuthController.loginTrainerWithGoogle();
+
+    if (!mounted) return;
+    setState(() => _googleLoading = false);
+
+    if (target != null) {
+      final email = _trainerAuthController.currentTrainerUser?.email ?? '';
+      _navigateForTarget(target, email: email);
+    } else if (_trainerAuthController.errorMessage != null) {
+      setState(() => _inlineError = _trainerAuthController.errorMessage);
+    }
+  }
+
+  void _navigateForTarget(
+    TrainerAuthNavigationTarget target, {
+    required String email,
+  }) {
+    switch (target) {
+      case TrainerAuthNavigationTarget.verifyEmail:
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => TrainerEmailVerificationScreen(email: email),
+          ),
+        );
+        break;
+
+      case TrainerAuthNavigationTarget.categorySelection:
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => TrainerCategorySelectionScreen(
+              fullName:
+                  _trainerAuthController.currentTrainerUser?.displayName ??
+                      'Trainer',
+              email: email,
+              phoneNumber:
+                  _trainerAuthController.currentTrainerUser?.phoneNumber ?? '',
+              password: '',
+              confirmPassword: '',
+            ),
+          ),
+        );
+        break;
+
+      case TrainerAuthNavigationTarget.pendingApproval:
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => const TrainerPendingApprovalScreen(),
+          ),
+        );
+        break;
+
+      case TrainerAuthNavigationTarget.approved:
+        final profile = _trainerAuthController.currentTrainerProfile;
+        final uid =
+            profile?.uid ?? _trainerAuthController.currentTrainerUser?.uid;
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => TrainerDashboard(trainerId: uid),
+          ),
+        );
+        break;
+
+      case TrainerAuthNavigationTarget.rejected:
+        final profile = _trainerAuthController.currentTrainerProfile;
+        if (profile != null) {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (_) => TrainerRejectedScreen(profile: profile),
+            ),
+          );
+        }
+        break;
+
+      case TrainerAuthNavigationTarget.suspended:
+        setState(() {
+          _inlineError =
+              'Your trainer account is suspended. Contact support@trainz.app.';
+        });
+        break;
     }
   }
 
@@ -135,6 +167,8 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
     final w = MediaQuery.of(context).size.width;
     final h = MediaQuery.of(context).size.height;
     final hPad = (w * 0.072).clamp(18.0, 32.0);
+    final btnHeight = (50.0 * sf).clamp(44.0, 56.0);
+    final btnRadius = (14.0 * sf).clamp(10.0, 18.0);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -298,6 +332,65 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
                 label: 'Log In to Trainer Portal',
                 loading: _isLoading,
                 onTap: _handleLogin,
+              ),
+
+              SizedBox(height: (16.0 * sf).clamp(12.0, 20.0)),
+
+              Row(
+                children: [
+                  const Expanded(child: Divider(color: kBorder)),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Text(
+                      'OR',
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: kGrey,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                  const Expanded(child: Divider(color: kBorder)),
+                ],
+              ),
+
+              SizedBox(height: (16.0 * sf).clamp(12.0, 20.0)),
+
+              // Google Login Button
+              SizedBox(
+                width: double.infinity,
+                height: btnHeight,
+                child: OutlinedButton.icon(
+                  onPressed: _googleLoading ? null : _handleGoogleLogin,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: kDark,
+                    side: const BorderSide(color: kDark, width: 1.5),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(btnRadius),
+                    ),
+                  ),
+                  icon: _googleLoading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: kDark,
+                          ),
+                        )
+                      : const Icon(Iconsax.global, size: 18, color: kDark),
+                  label: Text(
+                    _googleLoading ? 'Signing in...' : 'Log In with Google',
+                    style: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: (14.0 * sf).clamp(12.5, 15.5),
+                      fontWeight: FontWeight.w700,
+                      color: kDark,
+                    ),
+                  ),
+                ),
               ),
 
               SizedBox(height: (h * 0.04 * sf).clamp(24.0, 38.0)),

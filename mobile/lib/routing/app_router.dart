@@ -7,6 +7,7 @@ import '../shared/models/trainer_profile_model.dart';
 import '../shared/models/user_model.dart';
 import '../screens/login_screen.dart';
 import '../screens/onboarding/client_onboarding.dart';
+import '../screens/onboarding/role_auth_choice_screen.dart';
 import '../screens/onboarding/role_selection_screen.dart';
 import '../screens/onboarding/trainer_onboarding.dart';
 import '../screens/signup_screen.dart';
@@ -43,6 +44,7 @@ class AppRouter {
   static const String login = '/login';
   static const String signup = '/signup';
   static const String roleSelection = '/role-selection';
+  static const String roleAuthChoice = '/role-auth-choice';
   static const String clientOnboarding = '/client/onboarding';
   static const String trainerOnboarding = '/trainer/onboarding';
   static const String clientDashboard = '/client/dashboard';
@@ -125,6 +127,13 @@ class AppRouter {
         return MaterialPageRoute(builder: (_) => const SignupScreen());
       case roleSelection:
         return MaterialPageRoute(builder: (_) => const RoleSelectionScreen());
+      case roleAuthChoice:
+        final role = settings.arguments is UserRole
+            ? settings.arguments as UserRole
+            : UserRole.client;
+        return MaterialPageRoute(
+          builder: (_) => RoleAuthChoiceScreen(role: role),
+        );
       case clientOnboarding:
         return MaterialPageRoute(builder: (_) => const ClientOnboardingScreen());
       case trainerOnboarding:

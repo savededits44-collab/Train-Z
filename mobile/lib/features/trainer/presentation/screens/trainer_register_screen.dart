@@ -4,6 +4,7 @@ import '../../../../widgets/app_widgets.dart';
 import '../../controllers/trainer_auth_controller.dart';
 import 'trainer_category_selection_screen.dart';
 import 'trainer_login_screen.dart';
+import 'trainer_pending_approval_screen.dart';
 
 class TrainerRegisterScreen extends StatefulWidget {
   const TrainerRegisterScreen({super.key});
@@ -14,7 +15,13 @@ class TrainerRegisterScreen extends StatefulWidget {
 
 class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
   final _formKey = GlobalKey<FormState>();
+
+  // Step 1: Trainer pre-signup details (Name, Age, Experience)
   final _nameController = TextEditingController();
+  final _ageController = TextEditingController();
+  final _experienceController = TextEditingController();
+
+  // Step 2: Account credentials (Email/Password) or Google Sign-Up
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -22,19 +29,68 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
 
   final _trainerAuthController = TrainerAuthController();
 
+  int _step = 0; // 0 = Name, Age, Experience; 1 = Google Sign-Up or Create Account
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+  bool _googleLoading = false;
   String? _inlineError;
 
   @override
   void dispose() {
     _nameController.dispose();
+    _ageController.dispose();
+    _experienceController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     _trainerAuthController.dispose();
     super.dispose();
+  }
+
+  void _proceedToAccountStep() {
+    setState(() => _inlineError = null);
+
+    final error = _trainerAuthController.validatePreSignupInfo(
+      name: _nameController.text.trim(),
+      ageText: _ageController.text.trim(),
+      experienceText: _experienceController.text.trim(),
+    );
+
+    if (error != null) {
+      setState(() => _inlineError = error);
+      return;
+    }
+
+    setState(() => _step = 1);
+  }
+
+  Future<void> _handleGoogleSignUp() async {
+    setState(() {
+      _inlineError = null;
+      _googleLoading = true;
+    });
+
+    final age = int.tryParse(_ageController.text.trim()) ?? 18;
+    final exp = double.tryParse(_experienceController.text.trim()) ?? 0.0;
+
+    final success = await _trainerAuthController.signUpWithGoogle(
+      name: _nameController.text.trim(),
+      age: age,
+      experienceYears: exp,
+    );
+
+    if (!mounted) return;
+    setState(() => _googleLoading = false);
+
+    if (success) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const TrainerPendingApprovalScreen()),
+        (route) => false,
+      );
+    } else if (_trainerAuthController.errorMessage != null) {
+      setState(() => _inlineError = _trainerAuthController.errorMessage);
+    }
   }
 
   void _proceedToCategorySelection() {
@@ -53,6 +109,9 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
       return;
     }
 
+    final age = int.tryParse(_ageController.text.trim());
+    final exp = double.tryParse(_experienceController.text.trim());
+
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => TrainerCategorySelectionScreen(
@@ -61,6 +120,8 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
           phoneNumber: _phoneController.text.trim(),
           password: _passwordController.text,
           confirmPassword: _confirmPasswordController.text,
+          age: age,
+          initialExperienceYears: exp,
         ),
       ),
     );
@@ -72,6 +133,8 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
     final w = MediaQuery.of(context).size.width;
     final h = MediaQuery.of(context).size.height;
     final hPad = (w * 0.072).clamp(18.0, 32.0);
+    final btnHeight = (50.0 * sf).clamp(44.0, 56.0);
+    final btnRadius = (14.0 * sf).clamp(10.0, 18.0);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -80,7 +143,16 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new, color: kDark, size: 20),
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () {
+            if (_step == 1) {
+              setState(() {
+                _step = 0;
+                _inlineError = null;
+              });
+            } else {
+              Navigator.of(context).pop();
+            }
+          },
         ),
         title: const AppLogo(fontSize: 16),
         centerTitle: true,
@@ -95,29 +167,44 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
               children: [
                 SizedBox(height: (h * 0.015 * sf).clamp(8.0, 20.0)),
 
-                // Badge: Trainer Partner Network
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: kDark,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    'COACH / TRAINER PORTAL',
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: kLime,
-                      letterSpacing: 0.8,
+                // Step & Portal Badge
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: kDark,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text(
+                        'COACH / TRAINER PORTAL',
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: kLime,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
                     ),
-                  ),
+                    const Spacer(),
+                    Text(
+                      _step == 0 ? 'STEP 1 OF 2' : 'STEP 2 OF 2',
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: kGrey,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ],
                 ),
 
                 const SizedBox(height: 12),
 
                 Text(
-                  'Join as a Trainer.',
+                  _step == 0 ? 'Tell us about\nyour experience.' : 'Create your\ntrainer account.',
                   style: TextStyle(
                     fontFamily: 'Outfit',
                     fontSize: (28.0 * sf).clamp(24.0, 34.0),
@@ -130,7 +217,9 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                 const SizedBox(height: 6),
 
                 Text(
-                  'Create your professional coaching profile and begin your application for TRAIN Z partnership.',
+                  _step == 0
+                      ? 'Share your name, age, and coaching experience before submitting your hiring request.'
+                      : 'Sign up with Google or create an email account to send your hiring request to Super Admin.',
                   style: TextStyle(
                     fontFamily: 'Outfit',
                     fontSize: (13.0 * sf).clamp(11.5, 14.0),
@@ -176,80 +265,165 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                   ),
                 ],
 
-                // 1. Full Name
-                AppTextField(
-                  controller: _nameController,
-                  label: 'Full Name',
-                  icon: Iconsax.user,
-                  keyboardType: TextInputType.name,
-                ),
-
-                SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
-
-                // 2. Email Address
-                AppTextField(
-                  controller: _emailController,
-                  label: 'Email Address',
-                  icon: Iconsax.sms,
-                  keyboardType: TextInputType.emailAddress,
-                ),
-
-                SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
-
-                // 3. Phone Number
-                AppTextField(
-                  controller: _phoneController,
-                  label: 'Phone Number (e.g. +91 9876543210)',
-                  icon: Iconsax.call,
-                  keyboardType: TextInputType.phone,
-                ),
-
-                SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
-
-                // 4. Password
-                AppTextField(
-                  controller: _passwordController,
-                  label: 'Password (min. 6 characters)',
-                  icon: Iconsax.lock,
-                  obscure: _obscurePassword,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword ? Iconsax.eye_slash : Iconsax.eye,
-                      size: 18,
-                      color: kGrey,
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
+                if (_step == 0) ...[
+                  // Step 1: Full Name
+                  AppTextField(
+                    controller: _nameController,
+                    label: 'Full Name',
+                    icon: Iconsax.user,
+                    keyboardType: TextInputType.name,
                   ),
-                ),
 
-                SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
+                  SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
 
-                // 5. Confirm Password
-                AppTextField(
-                  controller: _confirmPasswordController,
-                  label: 'Confirm Password',
-                  icon: Iconsax.lock_1,
-                  obscure: _obscureConfirmPassword,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscureConfirmPassword ? Iconsax.eye_slash : Iconsax.eye,
-                      size: 18,
-                      color: kGrey,
-                    ),
-                    onPressed: () => setState(
-                      () => _obscureConfirmPassword = !_obscureConfirmPassword,
+                  // Step 1: Age
+                  AppTextField(
+                    controller: _ageController,
+                    label: 'Age (years)',
+                    icon: Iconsax.calendar_1,
+                    keyboardType: TextInputType.number,
+                  ),
+
+                  SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
+
+                  // Step 1: Years of Experience
+                  AppTextField(
+                    controller: _experienceController,
+                    label: 'Years of Training Experience (e.g. 2.5)',
+                    icon: Iconsax.medal_star,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  ),
+
+                  SizedBox(height: (h * 0.04 * sf).clamp(24.0, 42.0)),
+
+                  AppPrimaryButton(
+                    label: 'Continue',
+                    onTap: _proceedToAccountStep,
+                  ),
+                ] else ...[
+                  // Step 2: Google Sign-Up
+                  SizedBox(
+                    width: double.infinity,
+                    height: btnHeight,
+                    child: OutlinedButton.icon(
+                      onPressed: _googleLoading ? null : _handleGoogleSignUp,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: kDark,
+                        side: const BorderSide(color: kDark, width: 1.5),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(btnRadius),
+                        ),
+                      ),
+                      icon: _googleLoading
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: kDark,
+                              ),
+                            )
+                          : const Icon(Iconsax.global, size: 18, color: kDark),
+                      label: Text(
+                        _googleLoading ? 'Signing up...' : 'Sign Up with Google',
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: (14.0 * sf).clamp(12.5, 15.5),
+                          fontWeight: FontWeight.w700,
+                          color: kDark,
+                        ),
+                      ),
                     ),
                   ),
-                ),
 
-                SizedBox(height: (h * 0.04 * sf).clamp(24.0, 42.0)),
+                  SizedBox(height: (18.0 * sf).clamp(14.0, 22.0)),
 
-                // Continue Button
-                AppPrimaryButton(
-                  label: 'Select Trainer Category',
-                  onTap: _proceedToCategorySelection,
-                ),
+                  Row(
+                    children: [
+                      const Expanded(child: Divider(color: kBorder)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Text(
+                          'OR CREATE ACCOUNT',
+                          style: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: kGrey,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                      ),
+                      const Expanded(child: Divider(color: kBorder)),
+                    ],
+                  ),
+
+                  SizedBox(height: (18.0 * sf).clamp(14.0, 22.0)),
+
+                  // Email Address
+                  AppTextField(
+                    controller: _emailController,
+                    label: 'Email Address',
+                    icon: Iconsax.sms,
+                    keyboardType: TextInputType.emailAddress,
+                  ),
+
+                  SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
+
+                  // Phone Number
+                  AppTextField(
+                    controller: _phoneController,
+                    label: 'Phone Number (e.g. +91 9876543210)',
+                    icon: Iconsax.call,
+                    keyboardType: TextInputType.phone,
+                  ),
+
+                  SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
+
+                  // Password
+                  AppTextField(
+                    controller: _passwordController,
+                    label: 'Password (min. 6 characters)',
+                    icon: Iconsax.lock,
+                    obscure: _obscurePassword,
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscurePassword ? Iconsax.eye_slash : Iconsax.eye,
+                        size: 18,
+                        color: kGrey,
+                      ),
+                      onPressed: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
+                    ),
+                  ),
+
+                  SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
+
+                  // Confirm Password
+                  AppTextField(
+                    controller: _confirmPasswordController,
+                    label: 'Confirm Password',
+                    icon: Iconsax.lock_1,
+                    obscure: _obscureConfirmPassword,
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscureConfirmPassword ? Iconsax.eye_slash : Iconsax.eye,
+                        size: 18,
+                        color: kGrey,
+                      ),
+                      onPressed: () => setState(
+                        () => _obscureConfirmPassword = !_obscureConfirmPassword,
+                      ),
+                    ),
+                  ),
+
+                  SizedBox(height: (h * 0.035 * sf).clamp(20.0, 36.0)),
+
+                  AppPrimaryButton(
+                    label: 'Select Trainer Category',
+                    onTap: _proceedToCategorySelection,
+                  ),
+                ],
 
                 SizedBox(height: (h * 0.03 * sf).clamp(16.0, 28.0)),
 
@@ -299,4 +473,3 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
     );
   }
 }
-

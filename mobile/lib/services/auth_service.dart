@@ -99,6 +99,7 @@ class AuthService {
     Gender? gender,
     TrainerCategory? trainerCategory,
     double? experienceYears,
+    int? age,
   }) async {
     // Security Guard: Prevent public users from attempting to self-assign ADMIN role
     if (requestedRole == UserRole.admin) {
@@ -133,9 +134,14 @@ class AuthService {
         lastLoginAt: DateTime.now(),
       );
 
+      final userMap = userModel.toMap();
+      if (age != null) {
+        userMap['age'] = age;
+      }
+
       batch.set(
         _firestore.collection(FirestoreCollections.users).doc(user.uid),
-        userModel.toMap(),
+        userMap,
         SetOptions(merge: true),
       );
 
@@ -176,6 +182,8 @@ class AuthService {
           _firestore.collection(FirestoreCollections.trainerProfiles).doc(user.uid),
           {
             'uid': user.uid,
+            'displayName': name.trim(),
+            'age': ?age,
             'category': (trainerCategory ?? TrainerCategory.trainer).toFirestore(),
             'verificationStatus': 'PENDING',
             'experienceYears': experienceYears ?? 0.0,
@@ -692,5 +700,58 @@ class AuthService {
     }, SetOptions(merge: true));
 
     await batch.commit();
+  }
+
+  /// Creates or updates a trainer hiring request in Firestore (used after Google Sign-Up
+  /// or pre-signup onboarding) with PENDING verification status for Super Admin review.
+  Future<void> initializeTrainerHiringRequest({
+    required String uid,
+    required String name,
+    required int age,
+    required double experienceYears,
+    TrainerCategory category = TrainerCategory.trainer,
+  }) async {
+    final batch = _firestore.batch();
+    final userRef = _firestore.collection(FirestoreCollections.users).doc(uid);
+    batch.set(userRef, {
+      'role': 'TRAINER',
+      'displayName': name.trim(),
+      'age': age,
+      'isEmailVerified': true,
+      'onboarded': true,
+      'isOnboarded': true,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+
+    final trainerProfileRef =
+        _firestore.collection(FirestoreCollections.trainerProfiles).doc(uid);
+    batch.set(trainerProfileRef, {
+      'uid': uid,
+      'displayName': name.trim(),
+      'age': age,
+      'category': category.toFirestore(),
+      'experienceYears': experienceYears,
+      'verificationStatus': 'PENDING',
+      'specialties': <String>[],
+      'hourlyRate': 500,
+      'verificationDocuments': <String>[],
+      'certificationDocuments': <String>[],
+      'isActive': true,
+      'ratingAvg': 5.0,
+      'totalReviews': 0,
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+
+    await batch.commit();
+  }
+
+  /// Real-time stream of a trainer's profile/verification status from Firestore.
+  Stream<TrainerProfileModel?> streamTrainerProfile(String uid) {
+    return _firestore
+        .collection(FirestoreCollections.trainerProfiles)
+        .doc(uid)
+        .snapshots()
+        .map((doc) => doc.exists ? TrainerProfileModel.fromDocument(doc) : null);
   }
 }

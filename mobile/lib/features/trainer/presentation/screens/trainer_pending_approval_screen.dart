@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
@@ -18,17 +19,48 @@ class TrainerPendingApprovalScreen extends StatefulWidget {
 class _TrainerPendingApprovalScreenState
     extends State<TrainerPendingApprovalScreen> {
   final _trainerAuthController = TrainerAuthController();
+  StreamSubscription<TrainerProfileModel?>? _statusSub;
   bool _isRefreshing = false;
+  bool _navigated = false;
   String? _statusMessage;
 
   @override
   void initState() {
     super.initState();
+    _subscribeRealtimeStatus();
     _refreshStatus();
+  }
+
+  void _subscribeRealtimeStatus() {
+    _statusSub = _trainerAuthController.streamTrainerStatus().listen(
+      (profile) {
+        if (!mounted || _navigated || profile == null) return;
+        if (profile.verificationStatus == TrainerVerificationStatus.approved) {
+          _navigated = true;
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (_) => TrainerApprovedScreen(profile: profile),
+            ),
+          );
+        } else if (profile.verificationStatus ==
+            TrainerVerificationStatus.rejected) {
+          _navigated = true;
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (_) => TrainerRejectedScreen(profile: profile),
+            ),
+          );
+        }
+      },
+      onError: (_) {
+        // Non-fatal; manual refresh remains available
+      },
+    );
   }
 
   @override
   void dispose() {
+    _statusSub?.cancel();
     _trainerAuthController.dispose();
     super.dispose();
   }
@@ -41,17 +73,19 @@ class _TrainerPendingApprovalScreenState
 
     final profile = await _trainerAuthController.refreshTrainerStatus();
 
-    if (!mounted) return;
+    if (!mounted || _navigated) return;
     setState(() => _isRefreshing = false);
 
     if (profile != null) {
       if (profile.verificationStatus == TrainerVerificationStatus.approved) {
+        _navigated = true;
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
             builder: (_) => TrainerApprovedScreen(profile: profile),
           ),
         );
       } else if (profile.verificationStatus == TrainerVerificationStatus.rejected) {
+        _navigated = true;
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
             builder: (_) => TrainerRejectedScreen(profile: profile),
