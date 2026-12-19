@@ -343,7 +343,10 @@ void main() {
   group('5. Conflict Resolution & Slot Status Classification', () {
     test('Slots correctly classify Available, Booked, and Past statuses', () {
       final model = TrainerAvailabilityModel.defaultSchedule(testTrainerId);
-      final futureDate = DateTime(2026, 12, 1);
+      final now = DateTime.now();
+      final daysUntilTuesday = (DateTime.tuesday - now.weekday + 7) % 7;
+      final futureDate = DateTime(now.year, now.month, now.day)
+          .add(Duration(days: daysUntilTuesday == 0 ? 7 : daysUntilTuesday));
 
       final slots = model.getSlotsForDate(
         futureDate,

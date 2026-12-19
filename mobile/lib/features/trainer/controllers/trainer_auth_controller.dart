@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import '../../../core/errors/app_exceptions.dart';
 import '../../../core/utils/validators.dart';
 import '../../../services/auth_service.dart';
@@ -221,6 +222,16 @@ class TrainerAuthController extends ChangeNotifier {
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return false;
+    } on FirebaseException catch (e) {
+      _setLoading(false);
+      if (e.code == 'permission-denied') {
+        _setError(
+          'Database permission denied. Please publish firestore.rules in Firebase Console.',
+        );
+      } else {
+        _setError('Database error (${e.code}). Please try again.');
+      }
+      return false;
     } on TrainZException catch (e) {
       _setLoading(false);
       _setError(e.message);
@@ -276,9 +287,31 @@ class TrainerAuthController extends ChangeNotifier {
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return false;
+    } on FirebaseException catch (e) {
+      _setLoading(false);
+      if (e.code == 'permission-denied') {
+        _setError(
+          'Database permission denied. Please publish firestore.rules in Firebase Console.',
+        );
+      } else {
+        _setError('Database error (${e.code}). Please try again.');
+      }
+      return false;
     } on TrainZException catch (e) {
       _setLoading(false);
       _setError(e.message);
+      return false;
+    } on PlatformException catch (e) {
+      _setLoading(false);
+      final msg = e.message ?? '';
+      if (e.code == 'sign_in_canceled') return false;
+      if (msg.contains('ApiException: 10') || msg.contains('DEVELOPER_ERROR')) {
+        _setError(
+          'Google Sign-In is not configured for this app build (missing SHA-1 / OAuth client in google-services.json).',
+        );
+      } else {
+        _setError('Google sign-up failed (${e.code}). Please try again.');
+      }
       return false;
     } catch (e) {
       _setLoading(false);
@@ -412,9 +445,31 @@ class TrainerAuthController extends ChangeNotifier {
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return null;
+    } on FirebaseException catch (e) {
+      _setLoading(false);
+      if (e.code == 'permission-denied') {
+        _setError(
+          'Database permission denied. Please publish firestore.rules in Firebase Console.',
+        );
+      } else {
+        _setError('Database error (${e.code}). Please try again.');
+      }
+      return null;
     } on TrainZException catch (e) {
       _setLoading(false);
       _setError(e.message);
+      return null;
+    } on PlatformException catch (e) {
+      _setLoading(false);
+      final msg = e.message ?? '';
+      if (e.code == 'sign_in_canceled') return null;
+      if (msg.contains('ApiException: 10') || msg.contains('DEVELOPER_ERROR')) {
+        _setError(
+          'Google Sign-In is not configured for this app build (missing SHA-1 / OAuth client in google-services.json).',
+        );
+      } else {
+        _setError('Google log in failed (${e.code}). Please try again.');
+      }
       return null;
     } catch (e) {
       _setLoading(false);

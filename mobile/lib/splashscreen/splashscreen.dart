@@ -118,29 +118,29 @@ class _SplashScreenState extends State<SplashScreen>
           return;
         }
 
-        if (isOnboarded && role != null) {
-          if (role.toLowerCase() == 'trainer') {
-            final prof = await AuthService().getTrainerProfile(refreshedUser.uid);
-            if (!mounted || _navigated) return;
-            _navigated = true;
+        if (role?.toLowerCase() == 'trainer') {
+          final prof = await AuthService().getTrainerProfile(refreshedUser.uid);
+          if (!mounted || _navigated) return;
+          _navigated = true;
 
-            if (prof == null || prof.verificationStatus == TrainerVerificationStatus.pending) {
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute(builder: (_) => const TrainerPendingApprovalScreen()),
-              );
-            } else if (prof.verificationStatus == TrainerVerificationStatus.rejected) {
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute(builder: (_) => TrainerRejectedScreen(profile: prof)),
-              );
-            } else {
-              TrainerProfileService.instance.populateFromModel(prof);
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute(builder: (_) => TrainerDashboard(trainerId: refreshedUser.uid)),
-              );
-            }
-            return;
+          if (prof == null || prof.verificationStatus == TrainerVerificationStatus.pending) {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(builder: (_) => const TrainerPendingApprovalScreen()),
+            );
+          } else if (prof.verificationStatus == TrainerVerificationStatus.rejected) {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(builder: (_) => TrainerRejectedScreen(profile: prof)),
+            );
+          } else {
+            TrainerProfileService.instance.populateFromModel(prof);
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(builder: (_) => TrainerDashboard(trainerId: refreshedUser.uid)),
+            );
           }
+          return;
+        }
 
+        if (isOnboarded && role != null) {
           _navigated = true;
           Navigator.of(context).pushReplacement(
             MaterialPageRoute(builder: (_) => const ClientHomeScreen()),

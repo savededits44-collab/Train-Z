@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../../../services/auth_service.dart';
 import '../../../../services/location_service.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../screens/onboarding/role_selection_screen.dart';
 import '../../controllers/client_profile_controller.dart';
 import 'client_home_screen.dart';
 
@@ -321,6 +323,33 @@ class _ClientProfileSetupScreenState extends State<ClientProfileSetupScreen> {
             : null,
         title: const AppLogo(fontSize: 16),
         centerTitle: true,
+        actions: widget.isEditMode
+            ? null
+            : [
+                TextButton.icon(
+                  onPressed: () async {
+                    await AuthService().signOut();
+                    if (!context.mounted) return;
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(
+                        builder: (_) => const RoleSelectionScreen(),
+                      ),
+                      (route) => false,
+                    );
+                  },
+                  icon: const Icon(Iconsax.logout, size: 16, color: kGrey),
+                  label: const Text(
+                    'Sign Out',
+                    style: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: 12,
+                      color: kGrey,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(

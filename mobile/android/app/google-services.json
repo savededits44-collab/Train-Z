@@ -12,7 +12,28 @@
           "package_name": "com.trainz.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "510693119124-fpo7c67r0a1041rr6dgj4hura4aq2fo6.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.trainz.app",
+            "certificate_hash": "1c91eb2c093cccc15f35acee44a6af273a0432c5"
+          }
+        },
+        {
+          "client_id": "510693119124-s8mvbmcgrmphesackksif2guv4dot8vg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.trainz.app",
+            "certificate_hash": "7ece48b1189e4befbfb6e5196a4522028906e4bb"
+          }
+        },
+        {
+          "client_id": "510693119124-qmdtsvud39oju2u2vk116h9kuf8eo14a.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyC1nqeKhg1MjjJ7Buevsb06Ne2Jwi5XTPA"
@@ -20,7 +41,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "510693119124-qmdtsvud39oju2u2vk116h9kuf8eo14a.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

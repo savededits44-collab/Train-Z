@@ -281,7 +281,10 @@ void main() {
 
   group('Requirement 5: Rescheduling & Trainer Availability', () {
     test('Generates discrete 60-minute slots from TrainerAvailabilityModel', () {
-      final targetDate = DateTime(2026, 12, 1); // Tuesday
+      final now = DateTime.now();
+      final daysUntilTuesday = (DateTime.tuesday - now.weekday + 7) % 7;
+      final targetDate = DateTime(now.year, now.month, now.day)
+          .add(Duration(days: daysUntilTuesday == 0 ? 7 : daysUntilTuesday)); // Upcoming Tuesday
       const weekly = TrainerAvailabilityModel(
         id: 'avail_vikram',
         trainerId: 'trainer_vikram',

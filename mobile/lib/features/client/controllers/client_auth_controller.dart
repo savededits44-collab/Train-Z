@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/errors/app_exceptions.dart';
 import '../../../core/utils/validators.dart';
 import '../../../services/auth_service.dart';
@@ -223,6 +224,15 @@ class ClientAuthController extends ChangeNotifier {
         return null;
       }
 
+      if (userModel.role != UserRole.client) {
+        await _authService.signOut();
+        _setLoading(false);
+        _setError(
+          'This portal is for Clients. Trainer accounts should log in via the Trainer portal.',
+        );
+        return null;
+      }
+
       if (userModel.status == UserStatus.suspended) {
         await _authService.signOut();
         _setLoading(false);
@@ -237,8 +247,43 @@ class ClientAuthController extends ChangeNotifier {
         return ClientAuthNavigationTarget.profileCompletion;
       }
       return ClientAuthNavigationTarget.clientHome;
+    } on FirebaseAuthException catch (e) {
+      _setLoading(false);
+      _setError(_resolveFirebaseAuthError(e));
+      return null;
+    } on FirebaseException catch (e) {
+      _setLoading(false);
+      if (e.code == 'permission-denied') {
+        _setError(
+          'Database permission denied. Please publish firestore.rules in Firebase Console.',
+        );
+      } else {
+        _setError('Database error (${e.code}). Please try again.');
+      }
+      return null;
+    } on TrainZException catch (e) {
+      _setLoading(false);
+      _setError(e.message);
+      return null;
+    } on PlatformException catch (e) {
+      _setLoading(false);
+      final msg = e.message ?? '';
+      if (e.code == 'sign_in_canceled') {
+        return null;
+      }
+      if (msg.contains('ApiException: 10') || msg.contains('DEVELOPER_ERROR')) {
+        _setError(
+          'Google Sign-In is not configured for this app build (missing SHA-1 / OAuth client in google-services.json).',
+        );
+      } else if (e.code == 'network_error' || msg.contains('ApiException: 7')) {
+        _setError('Network error during Google Sign-In. Please check your internet connection.');
+      } else {
+        _setError('Google sign-in failed (${e.code}). Please try again.');
+      }
+      return null;
     } catch (e) {
       _setLoading(false);
+      debugPrint('ClientAuthController.loginClientWithGoogle error: $e');
       _setError('Google sign-in failed. Please try again.');
       return null;
     }
