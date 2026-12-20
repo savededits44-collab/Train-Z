@@ -10,6 +10,7 @@ import '../shared/models/user_model.dart';
 import 'booking_service.dart';
 import 'client_settings_service.dart';
 import 'credit_service.dart';
+import 'email_otp_service.dart';
 import 'notification_service.dart';
 import 'review_service.dart';
 import 'support_service.dart';
@@ -217,12 +218,12 @@ class AuthService {
         );
       }
 
-      // Attempt to dispatch email verification automatically
+      // Dispatch 6-digit Brevo OTP email automatically
       try {
-        await user.sendEmailVerification();
+        await EmailOtpService.instance.sendVerificationOtp();
         _lastVerificationEmailSentAt = DateTime.now();
-      } catch (_) {
-        // Non-blocking; user can re-trigger verification manually
+      } catch (e) {
+        debugPrint('Notice: Initial Brevo OTP dispatch notice: $e');
       }
       await getUserModel(user.uid);
     }
@@ -486,7 +487,7 @@ class AuthService {
     return diff < resendCooldownSeconds ? resendCooldownSeconds - diff : 0;
   }
 
-  /// Sends email verification link to current authenticated user with cooldown protection
+  /// Sends a 6-digit verification OTP via Brevo SMTP with cooldown protection
   Future<void> sendEmailVerification({bool enforceCooldown = true}) async {
     final user = _auth.currentUser;
     if (user == null) {
@@ -495,32 +496,36 @@ class AuthService {
 
     if (enforceCooldown && resendCooldownRemaining > 0) {
       throw AuthException(
-        'Please wait ${resendCooldownRemaining}s before requesting another verification email.',
+        'Please wait ${resendCooldownRemaining}s before requesting another verification code.',
       );
     }
 
-    try {
-      await user.sendEmailVerification();
-      _lastVerificationEmailSentAt = DateTime.now();
-    } on FirebaseAuthException catch (e) {
-      if (e.code == 'too-many-requests') {
-        throw const AuthException(
-          'Too many verification requests sent. Please wait a few minutes before trying again.',
-        );
-      } else if (e.code == 'user-token-expired') {
-        throw const AuthException(
-          'Your session has expired. Please sign in again to receive a verification email.',
-        );
-      } else if (e.code == 'network-request-failed') {
-        throw const AuthException(
-          'Network connection unavailable. Please check your internet connection.',
-        );
-      }
-      throw AuthException(e.message ?? 'Failed to send verification email. Please try again.');
-    } catch (e) {
-      if (e is AuthException) rethrow;
-      throw AuthException('Failed to dispatch verification email: $e');
+    final result = await EmailOtpService.instance.sendVerificationOtp();
+    _lastVerificationEmailSentAt = DateTime.now();
+
+    if (result.alreadyVerified) {
+      await reloadAndCheckEmailVerification();
     }
+  }
+
+  /// Verifies the 6-digit Brevo OTP via backend Cloud Function, reloads Firebase Auth
+  /// claims, and returns true when verified.
+  Future<bool> verifyEmailOtp(String otp) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw const AuthException('No authenticated user session found.');
+    }
+
+    await EmailOtpService.instance.verifyVerificationOtp(otp);
+
+    try {
+      await user.reload();
+      await _auth.currentUser?.getIdToken(true);
+    } catch (_) {}
+
+    final verified = await reloadAndCheckEmailVerification();
+    await getUserModel(user.uid);
+    return verified;
   }
 
   /// Reloads user from Firebase Authentication and checks if email is verified.

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../services/auth_service.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../widgets/app_widgets.dart';
@@ -24,10 +26,12 @@ class TrainerEmailVerificationScreen extends StatefulWidget {
 }
 
 class _TrainerEmailVerificationScreenState
-    extends State<TrainerEmailVerificationScreen> with WidgetsBindingObserver {
+    extends State<TrainerEmailVerificationScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _otpController = TextEditingController();
   final _trainerAuthController = TrainerAuthController();
 
-  bool _isChecking = false;
+  bool _isVerifying = false;
   bool _isResending = false;
   String? _statusMessage;
   bool _isSuccessMessage = false;
@@ -42,15 +46,13 @@ class _TrainerEmailVerificationScreenState
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     final remaining = AuthService.instance.resendCooldownRemaining;
-    _startCooldown(seconds: remaining > 0 ? remaining : 60);
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _handleCheckVerification(silent: true);
+    if (remaining > 0) {
+      _startCooldown(seconds: remaining);
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _handleResendOtp(silentInitial: true);
+      });
     }
   }
 
@@ -58,6 +60,10 @@ class _TrainerEmailVerificationScreenState
     setState(() => _resendCooldown = seconds);
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
       if (_resendCooldown > 0) {
         setState(() => _resendCooldown--);
       } else {
@@ -68,25 +74,29 @@ class _TrainerEmailVerificationScreenState
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _otpController.dispose();
     _trainerAuthController.dispose();
     super.dispose();
   }
 
-  Future<void> _handleCheckVerification({bool silent = false}) async {
-    if (_isChecking) return;
+  Future<void> _handleVerifyOtp() async {
+    if (_isVerifying) return;
+    FocusScope.of(context).unfocus();
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
     setState(() {
-      _isChecking = true;
-      if (!silent) _statusMessage = null;
+      _isVerifying = true;
+      _statusMessage = null;
     });
 
-    final verified = await _trainerAuthController.checkEmailVerification();
+    final verified = await _trainerAuthController.verifyEmailOtp(_otpController.text);
 
     if (!mounted) return;
-    setState(() => _isChecking = false);
+    setState(() => _isVerifying = false);
 
     if (verified) {
+      HapticFeedback.mediumImpact();
       final profile = await _trainerAuthController.refreshTrainerStatus();
       if (!mounted) return;
 
@@ -109,20 +119,21 @@ class _TrainerEmailVerificationScreenState
           ),
         );
       }
-    } else if (!silent) {
+    } else {
+      HapticFeedback.heavyImpact();
       setState(() {
         _statusMessage =
-            _trainerAuthController.errorMessage ?? 'Email not yet verified. Please tap the verification link in your inbox and try again.';
+            _trainerAuthController.errorMessage ?? 'Invalid verification code. Please check and try again.';
         _isSuccessMessage = false;
       });
     }
   }
 
-  Future<void> _handleResendEmail() async {
+  Future<void> _handleResendOtp({bool silentInitial = false}) async {
     if (_resendCooldown > 0 || _isResending) return;
     setState(() {
       _isResending = true;
-      _statusMessage = null;
+      if (!silentInitial) _statusMessage = null;
     });
 
     final sent = await _trainerAuthController.resendVerificationEmail();
@@ -132,11 +143,13 @@ class _TrainerEmailVerificationScreenState
       _isResending = false;
       if (sent) {
         _startCooldown();
-        _statusMessage = 'A new verification link has been sent to $_effectiveEmail.';
-        _isSuccessMessage = true;
-      } else {
+        if (!silentInitial) {
+          _statusMessage = 'A new 6-digit OTP has been sent to $_effectiveEmail.';
+          _isSuccessMessage = true;
+        }
+      } else if (!silentInitial) {
         _statusMessage =
-            _trainerAuthController.errorMessage ?? 'Failed to resend verification email.';
+            _trainerAuthController.errorMessage ?? 'Failed to resend verification code.';
         _isSuccessMessage = false;
       }
     });
@@ -183,178 +196,230 @@ class _TrainerEmailVerificationScreenState
       body: SafeArea(
         child: SingleChildScrollView(
           padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              SizedBox(height: (h * 0.04 * sf).clamp(20.0, 50.0)),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                SizedBox(height: (h * 0.03 * sf).clamp(16.0, 40.0)),
 
-              // Email Icon Container
-              Container(
-                width: (80.0 * sf).clamp(70.0, 96.0),
-                height: (80.0 * sf).clamp(70.0, 96.0),
-                decoration: BoxDecoration(
-                  color: kField,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: kBorder),
-                ),
-                child: const Icon(
-                  Iconsax.sms_tracking,
-                  color: kDark,
-                  size: 38,
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              Text(
-                'Verify Your Email.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (26.0 * sf).clamp(22.0, 32.0),
-                  fontWeight: FontWeight.w600,
-                  color: kDark,
-                  height: 1.2,
-                ),
-              ),
-
-              const SizedBox(height: 10),
-
-              Text(
-                'We have sent an authentication link to:',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (13.0 * sf).clamp(12.0, 14.0),
-                  color: kGrey,
-                ),
-              ),
-
-              const SizedBox(height: 6),
-
-              Text(
-                _effectiveEmail,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (14.0 * sf).clamp(12.5, 15.0),
-                  fontWeight: FontWeight.w700,
-                  color: kDark,
-                ),
-              ),
-
-              SizedBox(height: (h * 0.04 * sf).clamp(24.0, 36.0)),
-
-              if (_statusMessage != null) ...[
                 Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  margin: const EdgeInsets.only(bottom: 20),
+                  width: (80.0 * sf).clamp(70.0, 96.0),
+                  height: (80.0 * sf).clamp(70.0, 96.0),
                   decoration: BoxDecoration(
-                    color: _isSuccessMessage
-                        ? const Color(0xFFE8F5E9)
-                        : const Color(0xFFFFEBEE),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
+                    color: kField,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: kBorder),
+                  ),
+                  child: const Icon(
+                    Iconsax.sms_tracking,
+                    color: kDark,
+                    size: 38,
+                  ),
+                ),
+
+                const SizedBox(height: 24),
+
+                Text(
+                  'Enter Verification OTP.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: (26.0 * sf).clamp(22.0, 32.0),
+                    fontWeight: FontWeight.w600,
+                    color: kDark,
+                    height: 1.2,
+                  ),
+                ),
+
+                const SizedBox(height: 10),
+
+                Text(
+                  'We have sent a 6-digit verification code to:',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: (13.0 * sf).clamp(12.0, 14.0),
+                    color: kGrey,
+                  ),
+                ),
+
+                const SizedBox(height: 6),
+
+                Text(
+                  _effectiveEmail,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: (14.0 * sf).clamp(12.5, 15.0),
+                    fontWeight: FontWeight.w700,
+                    color: kDark,
+                  ),
+                ),
+
+                SizedBox(height: (h * 0.03 * sf).clamp(18.0, 28.0)),
+
+                if (_statusMessage != null) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    margin: const EdgeInsets.only(bottom: 18),
+                    decoration: BoxDecoration(
                       color: _isSuccessMessage
-                          ? const Color(0xFFA5D6A7)
-                          : const Color(0xFFFFCDD2),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        _isSuccessMessage ? Iconsax.tick_circle : Iconsax.warning_2,
+                          ? const Color(0xFFE8F5E9)
+                          : const Color(0xFFFFEBEE),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
                         color: _isSuccessMessage
-                            ? const Color(0xFF2E7D32)
-                            : const Color(0xFFD32F2F),
-                        size: 18,
+                            ? const Color(0xFFA5D6A7)
+                            : const Color(0xFFFFCDD2),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _statusMessage!,
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: 12,
-                            color: _isSuccessMessage
-                                ? const Color(0xFF2E7D32)
-                                : const Color(0xFFD32F2F),
-                            fontWeight: FontWeight.w500,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _isSuccessMessage ? Iconsax.tick_circle : Iconsax.warning_2,
+                          color: _isSuccessMessage
+                              ? const Color(0xFF2E7D32)
+                              : const Color(0xFFD32F2F),
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _statusMessage!,
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 12,
+                              color: _isSuccessMessage
+                                  ? const Color(0xFF2E7D32)
+                                  : const Color(0xFFD32F2F),
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-
-              // 1. I've Verified My Email Button
-              AppPrimaryButton(
-                label: "I've Verified My Email",
-                loading: _isChecking,
-                onTap: _handleCheckVerification,
-              ),
-
-              const SizedBox(height: 14),
-
-              // 2. Resend Email Button
-              SizedBox(
-                width: double.infinity,
-                height: (54.0 * sf).clamp(48.0, 60.0),
-                child: OutlinedButton(
-                  onPressed: (_resendCooldown > 0 || _isResending) ? null : _handleResendEmail,
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(
-                      color: _resendCooldown > 0 ? kGrey.withValues(alpha: 0.5) : kDark,
-                      width: 1.5,
+                      ],
                     ),
-                    shape: RoundedRectangleBorder(
+                  ),
+                ],
+
+                // 6-Digit OTP Input
+                TextFormField(
+                  controller: _otpController,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  textAlign: TextAlign.center,
+                  maxLength: 6,
+                  autofillHints: const [AutofillHints.oneTimeCode],
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  validator: Validators.validateOtp,
+                  onFieldSubmitted: (_) => _handleVerifyOtp(),
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: (26.0 * sf).clamp(22.0, 30.0),
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 12,
+                    color: kDark,
+                  ),
+                  decoration: InputDecoration(
+                    counterText: '',
+                    hintText: '••••••',
+                    hintStyle: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: (24.0 * sf).clamp(20.0, 28.0),
+                      letterSpacing: 12,
+                      color: const Color(0xFFCCCCCC),
+                    ),
+                    filled: true,
+                    fillColor: kField,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+                    border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: kBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: kBorder),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: kDark, width: 1.8),
+                    ),
+                    errorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFFF5252), width: 1.5),
                     ),
                   ),
-                  child: _isResending
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: kDark,
-                          ),
-                        )
-                      : Text(
-                          _resendCooldown > 0
-                              ? 'Resend link in ${_resendCooldown}s'
-                              : 'Resend Verification Email',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: _resendCooldown > 0 ? kGrey : kDark,
-                          ),
-                        ),
                 ),
-              ),
 
-              const SizedBox(height: 32),
+                const SizedBox(height: 24),
 
-              Text(
-                'Trainer accounts must maintain a verified email address for account security and administrative notices.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (11.5 * sf).clamp(10.5, 12.5),
-                  color: kGrey,
-                  height: 1.4,
+                // 1. Verify OTP Button
+                AppPrimaryButton(
+                  label: 'Verify & Continue',
+                  loading: _isVerifying,
+                  onTap: _handleVerifyOtp,
                 ),
-              ),
 
-              const SizedBox(height: 24),
-            ],
+                const SizedBox(height: 14),
+
+                // 2. Resend OTP Button
+                SizedBox(
+                  width: double.infinity,
+                  height: (54.0 * sf).clamp(48.0, 60.0),
+                  child: OutlinedButton(
+                    onPressed: (_resendCooldown > 0 || _isResending) ? null : () => _handleResendOtp(),
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(
+                        color: _resendCooldown > 0 ? kGrey.withValues(alpha: 0.5) : kDark,
+                        width: 1.5,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: _isResending
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: kDark,
+                            ),
+                          )
+                        : Text(
+                            _resendCooldown > 0
+                                ? 'Resend OTP in ${_resendCooldown}s'
+                                : 'Resend OTP Code',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: _resendCooldown > 0 ? kGrey : kDark,
+                            ),
+                          ),
+                  ),
+                ),
+
+                const SizedBox(height: 28),
+
+                Text(
+                  'Trainer accounts must verify ownership of their email via OTP for account security and administrative notices.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: (11.5 * sf).clamp(10.5, 12.5),
+                    color: kGrey,
+                    height: 1.4,
+                  ),
+                ),
+
+                const SizedBox(height: 24),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 }
-

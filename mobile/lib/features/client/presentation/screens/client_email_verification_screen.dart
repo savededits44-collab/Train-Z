@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../services/auth_service.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../controllers/client_auth_controller.dart';
@@ -9,7 +10,8 @@ import 'client_home_screen.dart';
 import 'client_login_screen.dart';
 import 'client_profile_setup_screen.dart';
 
-/// Screen requiring the client to verify their email address before accessing protected trainer features.
+/// Screen requiring the client to verify their email address via a 6-digit
+/// Brevo SMTP OTP before accessing protected trainer features.
 class ClientEmailVerificationScreen extends StatefulWidget {
   final String email;
 
@@ -24,12 +26,15 @@ class ClientEmailVerificationScreen extends StatefulWidget {
 }
 
 class _ClientEmailVerificationScreenState
-    extends State<ClientEmailVerificationScreen> with WidgetsBindingObserver {
+    extends State<ClientEmailVerificationScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _otpController = TextEditingController();
   final ClientAuthController _authController = ClientAuthController();
 
   int _resendCooldown = 0;
   Timer? _timer;
-  bool _checking = false;
+  bool _verifying = false;
+  bool _resending = false;
 
   String get _effectiveEmail {
     if (widget.email.isNotEmpty) return widget.email;
@@ -39,15 +44,14 @@ class _ClientEmailVerificationScreenState
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     final remaining = AuthService.instance.resendCooldownRemaining;
-    _startCooldown(seconds: remaining > 0 ? remaining : 60);
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _checkVerification(silent: true);
+    if (remaining > 0) {
+      _startCooldown(seconds: remaining);
+    } else {
+      // Returning unverified user: dispatch a fresh OTP automatically
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _resendOtp(silentInitial: true);
+      });
     }
   }
 
@@ -55,6 +59,10 @@ class _ClientEmailVerificationScreenState
     setState(() => _resendCooldown = seconds);
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
       if (_resendCooldown > 0) {
         setState(() => _resendCooldown--);
       } else {
@@ -65,24 +73,26 @@ class _ClientEmailVerificationScreenState
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _otpController.dispose();
     _authController.dispose();
     super.dispose();
   }
 
-  Future<void> _checkVerification({bool silent = false}) async {
-    if (_checking) return;
-    setState(() => _checking = true);
-    final verified = await _authController.checkEmailVerification();
+  Future<void> _verifyOtp() async {
+    if (_verifying) return;
+    FocusScope.of(context).unfocus();
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    setState(() => _verifying = true);
+    final verified = await _authController.verifyEmailOtp(_otpController.text);
     if (!mounted) return;
-    setState(() => _checking = false);
+    setState(() => _verifying = false);
 
     if (verified) {
       HapticFeedback.mediumImpact();
       _showToast('Email verified successfully! Welcome to TRAIN Z.');
 
-      // Check onboarding state from refreshed client model or auth service
       final user = AuthService.instance.currentUser;
       bool isOnboarded = false;
       if (user != null) {
@@ -98,27 +108,30 @@ class _ClientEmailVerificationScreenState
               : const ClientProfileSetupScreen(),
         ),
       );
-    } else if (!silent) {
-      HapticFeedback.selectionClick();
-      final err = _authController.errorMessage;
+    } else {
+      HapticFeedback.heavyImpact();
       _showToast(
-        err ?? 'Email not verified yet. Please check your inbox (including spam folder) or tap Resend.',
+        _authController.errorMessage ?? 'Invalid verification code. Please try again.',
       );
     }
   }
 
-  Future<void> _resendLink() async {
-    if (_resendCooldown > 0) return;
-    HapticFeedback.lightImpact();
+  Future<void> _resendOtp({bool silentInitial = false}) async {
+    if (_resendCooldown > 0 || _resending) return;
+    if (!silentInitial) HapticFeedback.lightImpact();
 
+    setState(() => _resending = true);
     final sent = await _authController.resendVerificationEmail();
     if (!mounted) return;
+    setState(() => _resending = false);
 
     if (sent) {
       _startCooldown();
-      _showToast('Verification email resent! Please check your inbox.');
-    } else {
-      _showToast(_authController.errorMessage ?? 'Unable to resend email.');
+      if (!silentInitial) {
+        _showToast('A 6-digit verification code was sent to $_effectiveEmail.');
+      }
+    } else if (!silentInitial) {
+      _showToast(_authController.errorMessage ?? 'Unable to send verification code.');
     }
   }
 
@@ -174,147 +187,198 @@ class _ClientEmailVerificationScreenState
         ],
       ),
       body: SafeArea(
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: hPad),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              const Spacer(flex: 2),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 20),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                const SizedBox(height: 20),
 
-              // Animated Mail Envelope Badge
-              Container(
-                width: (88.0 * sf).clamp(72.0, 104.0),
-                height: (88.0 * sf).clamp(72.0, 104.0),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF7F7F7),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFFEEEEEE), width: 1.5),
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Icon(
-                      Iconsax.sms_tracking,
-                      size: (40.0 * sf).clamp(32.0, 48.0),
-                      color: kDark,
-                    ),
-                    Positioned(
-                      right: 18,
-                      bottom: 18,
-                      child: Container(
-                        width: 14,
-                        height: 14,
-                        decoration: BoxDecoration(
-                          color: kLime,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
+                Container(
+                  width: (84.0 * sf).clamp(70.0, 98.0),
+                  height: (84.0 * sf).clamp(70.0, 98.0),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF7F7F7),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: const Color(0xFFEEEEEE), width: 1.5),
+                  ),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Icon(
+                        Iconsax.sms_tracking,
+                        size: (38.0 * sf).clamp(30.0, 44.0),
+                        color: kDark,
+                      ),
+                      Positioned(
+                        right: 16,
+                        bottom: 16,
+                        child: Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(
+                            color: kLime,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              Text(
-                'Verify your email',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (26.0 * sf).clamp(22.0, 32.0),
-                  fontWeight: FontWeight.w600,
-                  color: kDark,
-                ),
-              ),
-
-              const SizedBox(height: 10),
-
-              Text(
-                'We have dispatched a verification link to:',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (12.5 * sf).clamp(11.0, 14.0),
-                  color: kGrey,
-                ),
-              ),
-
-              const SizedBox(height: 10),
-
-              // Email Pill
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF7F7F7),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFE5E5E5)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Iconsax.verify, size: 16, color: Color(0xFF16A34A)),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        _effectiveEmail,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (13.0 * sf).clamp(11.5, 14.5),
-                          fontWeight: FontWeight.w600,
-                          color: kDark,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              Text(
-                'Please click the link in your email to activate your account. You can return here immediately after verifying.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (12.0 * sf).clamp(11.0, 13.5),
-                  color: const Color(0xFF777777),
-                  height: 1.45,
-                ),
-              ),
-
-              const Spacer(flex: 3),
-
-              // Check Verification Button
-              AppPrimaryButton(
-                label: "I've Verified My Email",
-                loading: _checking,
-                onTap: _checkVerification,
-              ),
-
-              const SizedBox(height: 14),
-
-              // Resend Button
-              TextButton(
-                onPressed: _resendCooldown > 0 ? null : _resendLink,
-                child: Text(
-                  _resendCooldown > 0
-                      ? 'Resend link in ${_resendCooldown}s'
-                      : 'Resend Verification Link',
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: (13.0 * sf).clamp(11.5, 14.5),
-                    fontWeight: FontWeight.w500,
-                    color: _resendCooldown > 0 ? kGrey : kDark,
-                    decoration: _resendCooldown > 0 ? null : TextDecoration.underline,
+                    ],
                   ),
                 ),
-              ),
 
-              const Spacer(flex: 1),
-            ],
+                const SizedBox(height: 22),
+
+                Text(
+                  'Enter verification code',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: (25.0 * sf).clamp(21.0, 30.0),
+                    fontWeight: FontWeight.w600,
+                    color: kDark,
+                  ),
+                ),
+
+                const SizedBox(height: 8),
+
+                Text(
+                  'We sent a 6-digit OTP to:',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: (12.5 * sf).clamp(11.0, 14.0),
+                    color: kGrey,
+                  ),
+                ),
+
+                const SizedBox(height: 10),
+
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF7F7F7),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE5E5E5)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Iconsax.verify, size: 16, color: Color(0xFF16A34A)),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          _effectiveEmail,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: (13.0 * sf).clamp(11.5, 14.5),
+                            fontWeight: FontWeight.w600,
+                            color: kDark,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 28),
+
+                // 6-Digit OTP Input Field
+                TextFormField(
+                  controller: _otpController,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  textAlign: TextAlign.center,
+                  maxLength: 6,
+                  autofillHints: const [AutofillHints.oneTimeCode],
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  validator: Validators.validateOtp,
+                  onFieldSubmitted: (_) => _verifyOtp(),
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: (26.0 * sf).clamp(22.0, 30.0),
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 12,
+                    color: kDark,
+                  ),
+                  decoration: InputDecoration(
+                    counterText: '',
+                    hintText: '••••••',
+                    hintStyle: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: (24.0 * sf).clamp(20.0, 28.0),
+                      letterSpacing: 12,
+                      color: const Color(0xFFCCCCCC),
+                    ),
+                    filled: true,
+                    fillColor: kField,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: kBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: kBorder),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: kDark, width: 1.8),
+                    ),
+                    errorBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFFF5252), width: 1.5),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                Text(
+                  'Enter the 6-digit code from your inbox (check spam if not visible). Code expires in 10 minutes.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: (11.5 * sf).clamp(10.5, 13.0),
+                    color: const Color(0xFF777777),
+                    height: 1.45,
+                  ),
+                ),
+
+                const SizedBox(height: 28),
+
+                AppPrimaryButton(
+                  label: 'Verify & Continue',
+                  loading: _verifying,
+                  onTap: _verifyOtp,
+                ),
+
+                const SizedBox(height: 14),
+
+                TextButton(
+                  onPressed: (_resendCooldown > 0 || _resending) ? null : () => _resendOtp(),
+                  child: Text(
+                    _resending
+                        ? 'Sending OTP...'
+                        : _resendCooldown > 0
+                            ? 'Resend OTP in ${_resendCooldown}s'
+                            : 'Resend OTP Code',
+                    style: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: (13.0 * sf).clamp(11.5, 14.5),
+                      fontWeight: FontWeight.w600,
+                      color: (_resendCooldown > 0 || _resending) ? kGrey : kDark,
+                      decoration: (_resendCooldown > 0 || _resending)
+                          ? null
+                          : TextDecoration.underline,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

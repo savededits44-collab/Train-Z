@@ -36,6 +36,14 @@ void main() {
       expect(Validators.validatePhone('+91 98765 43210'), isNull);
       expect(Validators.validatePhone('9876543210'), isNull);
     });
+
+    test('validates 6-digit numeric OTP codes', () {
+      expect(Validators.validateOtp(''), isNotNull);
+      expect(Validators.validateOtp('12345'), isNotNull);
+      expect(Validators.validateOtp('1234567'), isNotNull);
+      expect(Validators.validateOtp('12ab56'), isNotNull);
+      expect(Validators.validateOtp('482910'), isNull);
+    });
   });
 
   group('AuthRateLimiter', () {

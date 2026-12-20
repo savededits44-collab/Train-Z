@@ -683,7 +683,47 @@ class TrainerAuthController extends ChangeNotifier {
     }
   }
 
-  /// Dispatches email verification link
+  /// Verifies 6-digit Brevo email OTP and refreshes trainer model
+  Future<bool> verifyEmailOtp(String otp) async {
+    _clearError();
+    final otpError = Validators.validateOtp(otp);
+    if (otpError != null) {
+      _setError(otpError);
+      return false;
+    }
+
+    final uid = _authService.currentUser?.uid ?? 'trainer';
+    if (!AuthRateLimiter.instance.tryBegin('otp_verify', uid)) {
+      return false;
+    }
+
+    _setLoading(true);
+    try {
+      final verified = await _authService.verifyEmailOtp(otp.trim());
+      if (verified) {
+        final currentUid = _authService.currentUser?.uid;
+        if (currentUid != null) {
+          _currentTrainerUser = await _authService.getUserModel(currentUid);
+        } else if (_currentTrainerUser != null) {
+          _currentTrainerUser = _currentTrainerUser!.copyWith(isEmailVerified: true);
+        }
+      }
+      _setLoading(false);
+      return verified;
+    } on TrainZException catch (e) {
+      _setLoading(false);
+      _setError(e.message);
+      return false;
+    } catch (_) {
+      _setLoading(false);
+      _setError('Could not verify code. Please try again.');
+      return false;
+    } finally {
+      AuthRateLimiter.instance.end('otp_verify', uid);
+    }
+  }
+
+  /// Dispatches email verification OTP via Brevo
   Future<bool> resendVerificationEmail() async {
     _clearError();
     try {

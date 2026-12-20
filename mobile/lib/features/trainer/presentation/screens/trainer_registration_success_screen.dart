@@ -183,9 +183,9 @@ class TrainerRegistrationSuccessScreen extends StatelessWidget {
                     const SizedBox(height: 12),
                     _buildStepItem(
                       step: '1',
-                      title: 'Verify Your Email',
+                      title: 'Verify Your Email via OTP',
                       desc:
-                          'A verification link has been sent to your email. You must verify ownership to proceed.',
+                          'A 6-digit verification code has been sent to your email. Enter the OTP to verify ownership.',
                     ),
                     const SizedBox(height: 10),
                     _buildStepItem(
