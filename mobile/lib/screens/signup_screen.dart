@@ -2,8 +2,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../core/utils/validators.dart';
 import '../features/client/client_feature.dart';
 import '../services/auth_service.dart';
+import '../shared/models/user_model.dart';
 import '../widgets/app_widgets.dart';
 import 'login_screen.dart';
 import 'onboarding/role_selection_screen.dart';
@@ -80,25 +82,20 @@ class _SignupScreenState extends State<SignupScreen>
   }
 
   void _handleSignup() async {
-    final name = _nameController.text.trim();
-    final email = _emailController.text.trim();
+    final name = _nameController.text;
+    final email = _emailController.text;
     final password = _passwordController.text;
 
-    if (name.isEmpty || email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please fill in all fields.'),
-          backgroundColor: Color(0xFF111111),
-        ),
-      );
-      return;
-    }
+    final nameErr = Validators.validateName(name);
+    final emailErr = Validators.validateEmail(email);
+    final passErr = Validators.validatePassword(password);
+    final firstErr = nameErr ?? emailErr ?? passErr;
 
-    if (password.length < 6) {
+    if (firstErr != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Password should be at least 6 characters.'),
-          backgroundColor: Color(0xFFE53935),
+        SnackBar(
+          content: Text(firstErr),
+          backgroundColor: const Color(0xFFE53935),
         ),
       );
       return;
@@ -110,6 +107,7 @@ class _SignupScreenState extends State<SignupScreen>
         name: name,
         email: email,
         password: password,
+        requestedRole: UserRole.client,
       );
 
       if (!mounted) return;
@@ -118,7 +116,9 @@ class _SignupScreenState extends State<SignupScreen>
       // New email signup must verify email before accessing the app
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => ClientEmailVerificationScreen(email: email),
+          builder: (_) => ClientEmailVerificationScreen(
+            email: Validators.sanitizeEmail(email),
+          ),
         ),
       );
     } on FirebaseAuthException catch (e) {
@@ -155,7 +155,9 @@ class _SignupScreenState extends State<SignupScreen>
   void _handleGoogleSignup() async {
     setState(() => _loading = true);
     try {
-      final credential = await AuthService().signInWithGoogle();
+      final credential = await AuthService().signInWithGoogle(
+        requestedRole: UserRole.client,
+      );
       if (!mounted) return;
       setState(() => _loading = false);
 

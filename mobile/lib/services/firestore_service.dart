@@ -71,6 +71,8 @@ class FirestoreService {
       return _firestore
           .collection(FirestoreCollections.trainingPlans)
           .where('isActive', isEqualTo: true)
+          .where('isApproved', isEqualTo: true)
+          .where('isDeleted', isEqualTo: false)
           .snapshots()
           .map((snap) {
         final plans = snap.docs
@@ -99,6 +101,7 @@ class FirestoreService {
           .where('trainerId', isEqualTo: trainerUid)
           .where('isApproved', isEqualTo: true)
           .where('isActive', isEqualTo: true)
+          .where('isDeleted', isEqualTo: false)
           .snapshots()
           .map((snap) {
         final plans = snap.docs.map((d) => TrainingPlanModel.fromDocument(d)).toList();
@@ -218,6 +221,7 @@ class FirestoreService {
     Query query = _firestore
         .collection(FirestoreCollections.trainerProfiles)
         .where('verificationStatus', isEqualTo: 'APPROVED')
+        .where('isActive', isEqualTo: true)
         .limit(limit);
 
     return query.snapshots().asyncMap((snap) async {

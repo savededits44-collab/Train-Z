@@ -75,17 +75,22 @@ class _ClientPackageCardState extends State<ClientPackageCard> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      widget.plan.title.toUpperCase(),
-                      style: TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: (12.0 * sf).clamp(11.0, 13.5),
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF6B7280),
-                        letterSpacing: 0.8,
+                    Expanded(
+                      child: Text(
+                        widget.plan.title.toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: (12.0 * sf).clamp(11.0, 13.5),
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF6B7280),
+                          letterSpacing: 0.8,
+                        ),
                       ),
                     ),
-                    if (isPopular)
+                    if (isPopular) ...[
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(
@@ -101,8 +106,9 @@ class _ClientPackageCardState extends State<ClientPackageCard> {
                             color: kDark,
                           ),
                         ),
-                      )
-                    else if (isBestValue)
+                      ),
+                    ] else if (isBestValue) ...[
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(
@@ -119,6 +125,7 @@ class _ClientPackageCardState extends State<ClientPackageCard> {
                           ),
                         ),
                       ),
+                    ],
                   ],
                 ),
 

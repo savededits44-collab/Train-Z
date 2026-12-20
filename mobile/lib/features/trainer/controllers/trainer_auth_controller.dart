@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../../../core/errors/app_exceptions.dart';
+import '../../../core/security/auth_rate_limiter.dart';
 import '../../../core/utils/validators.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/trainer_profile_service.dart';
@@ -49,18 +50,11 @@ class TrainerAuthController extends ChangeNotifier {
     final nameError = Validators.validateName(name);
     if (nameError != null) return nameError;
 
-    final age = int.tryParse(ageText.trim());
-    if (age == null) {
-      return 'Please enter your age in years.';
-    }
-    if (age < 18 || age > 80) {
-      return 'Trainers must be between 18 and 80 years old.';
-    }
+    final ageError = Validators.validateTrainerAge(ageText);
+    if (ageError != null) return ageError;
 
-    final exp = double.tryParse(experienceText.trim());
-    if (exp == null || exp < 0 || exp > 60) {
-      return 'Please enter valid years of training experience (0–60).';
-    }
+    final expError = Validators.validateTrainerExperience(experienceText);
+    if (expError != null) return expError;
 
     return null;
   }
@@ -96,9 +90,8 @@ class TrainerAuthController extends ChangeNotifier {
     final passError = Validators.validatePassword(password);
     if (passError != null) return passError;
 
-    if (password != confirmPassword) {
-      return 'Passwords do not match. Please re-enter.';
-    }
+    final confirmError = Validators.validateConfirmPassword(password, confirmPassword);
+    if (confirmError != null) return confirmError;
 
     return null;
   }
@@ -197,11 +190,18 @@ class TrainerAuthController extends ChangeNotifier {
       return false;
     }
 
+    final cleanEmail = Validators.sanitizeEmail(email);
+    if (!AuthRateLimiter.instance.tryBegin('signup', cleanEmail)) {
+      return false;
+    }
+
     _setLoading(true);
     try {
+      await AuthRateLimiter.instance.ensureAllowed('signup', cleanEmail);
+
       final credential = await _authService.signUpWithEmail(
         name: name,
-        email: email,
+        email: cleanEmail,
         password: password,
         phoneNumber: phoneNumber,
         requestedRole: UserRole.trainer, // Strict TRAINER role assignment
@@ -216,9 +216,11 @@ class TrainerAuthController extends ChangeNotifier {
         _currentTrainerProfile = await _authService.getTrainerProfile(uid);
       }
 
+      await AuthRateLimiter.instance.recordSuccess('signup', cleanEmail);
       _setLoading(false);
       return true;
     } on FirebaseAuthException catch (e) {
+      await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return false;
@@ -233,13 +235,24 @@ class TrainerAuthController extends ChangeNotifier {
       }
       return false;
     } on TrainZException catch (e) {
+      if (e is! AuthException || !e.message.startsWith('Too many attempts')) {
+        await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
+      }
       _setLoading(false);
       _setError(e.message);
       return false;
-    } catch (e) {
+    } on FirebaseException catch (e) {
+      await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
+      _setLoading(false);
+      _setError(e.message ?? 'Could not save your trainer profile. Please try again.');
+      return false;
+    } catch (_) {
+      await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
       _setLoading(false);
       _setError('An unexpected error occurred during registration. Please try again.');
       return false;
+    } finally {
+      AuthRateLimiter.instance.end('signup', cleanEmail);
     }
   }
 
@@ -252,8 +265,14 @@ class TrainerAuthController extends ChangeNotifier {
     TrainerCategory category = TrainerCategory.trainer,
   }) async {
     _clearError();
+    if (!AuthRateLimiter.instance.tryBegin('google_auth', 'trainer_signup')) {
+      return false;
+    }
+
     _setLoading(true);
     try {
+      await AuthRateLimiter.instance.ensureAllowed('google_auth', 'trainer_signup');
+
       final credential = await _authService.signInWithGoogle(
         requestedRole: UserRole.trainer,
       );
@@ -262,6 +281,19 @@ class TrainerAuthController extends ChangeNotifier {
       if (user == null) {
         _setLoading(false);
         return false; // User cancelled Google picker
+      }
+
+      final existingUser = await _authService.getUserModel(user.uid);
+      if (existingUser != null && existingUser.role != null && existingUser.role != UserRole.trainer) {
+        await _authService.signOut();
+        await AuthRateLimiter.instance.recordAttemptFailure('google_auth', 'trainer_signup');
+        _setLoading(false);
+        _setError(
+          existingUser.role == UserRole.client
+              ? 'This Google account is already registered as an Athlete/Client. Please log in via the Athlete portal.'
+              : 'This Google account cannot be registered as a Trainer.',
+        );
+        return false;
       }
 
       final effectiveName =
@@ -281,9 +313,11 @@ class TrainerAuthController extends ChangeNotifier {
         TrainerProfileService.instance.populateFromModel(_currentTrainerProfile!);
       }
 
+      await AuthRateLimiter.instance.recordSuccess('google_auth', 'trainer_signup');
       _setLoading(false);
       return true;
     } on FirebaseAuthException catch (e) {
+      await AuthRateLimiter.instance.recordAttemptFailure('google_auth', 'trainer_signup');
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return false;
@@ -298,6 +332,9 @@ class TrainerAuthController extends ChangeNotifier {
       }
       return false;
     } on TrainZException catch (e) {
+      if (e is! AuthException || !e.message.startsWith('Too many attempts')) {
+        await AuthRateLimiter.instance.recordAttemptFailure('google_auth', 'trainer_signup');
+      }
       _setLoading(false);
       _setError(e.message);
       return false;
@@ -313,10 +350,13 @@ class TrainerAuthController extends ChangeNotifier {
         _setError('Google sign-up failed (${e.code}). Please try again.');
       }
       return false;
-    } catch (e) {
+    } catch (_) {
+      await AuthRateLimiter.instance.recordAttemptFailure('google_auth', 'trainer_signup');
       _setLoading(false);
       _setError('Google sign-up failed. Please try again.');
       return false;
+    } finally {
+      AuthRateLimiter.instance.end('google_auth', 'trainer_signup');
     }
   }
 
@@ -389,20 +429,29 @@ class TrainerAuthController extends ChangeNotifier {
       return null;
     }
 
-    if (password.isEmpty) {
-      _setError('Password is required.');
+    final passError = Validators.validateLoginPassword(password);
+    if (passError != null) {
+      _setError(passError);
+      return null;
+    }
+
+    final cleanEmail = Validators.sanitizeEmail(email);
+    if (!AuthRateLimiter.instance.tryBegin('login', cleanEmail)) {
       return null;
     }
 
     _setLoading(true);
     try {
+      await AuthRateLimiter.instance.ensureAllowed('login', cleanEmail);
+
       final credential = await _authService.signInWithEmail(
-        email: email,
+        email: cleanEmail,
         password: password,
       );
 
       final user = credential.user;
       if (user == null) {
+        await AuthRateLimiter.instance.recordAttemptFailure('login', cleanEmail);
         _setLoading(false);
         _setError('No session returned. Please try logging in again.');
         return null;
@@ -410,24 +459,47 @@ class TrainerAuthController extends ChangeNotifier {
 
       // Evaluate post-auth role, verification & admin approval status
       final target = await _resolvePostAuthNavigation(user);
+      if (target != null && target != TrainerAuthNavigationTarget.suspended) {
+        await AuthRateLimiter.instance.recordSuccess('login', cleanEmail);
+      } else {
+        await AuthRateLimiter.instance.recordAttemptFailure('login', cleanEmail);
+      }
       _setLoading(false);
       return target;
     } on FirebaseAuthException catch (e) {
+      await AuthRateLimiter.instance.recordAttemptFailure('login', cleanEmail);
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return null;
-    } catch (e) {
+    } on TrainZException catch (e) {
+      _setLoading(false);
+      _setError(e.message);
+      return null;
+    } on FirebaseException catch (e) {
+      _setLoading(false);
+      _setError(e.message ?? 'Could not verify your trainer profile. Please try again.');
+      return null;
+    } catch (_) {
+      await AuthRateLimiter.instance.recordAttemptFailure('login', cleanEmail);
       _setLoading(false);
       _setError('Failed to log in. Please check your network connection.');
       return null;
+    } finally {
+      AuthRateLimiter.instance.end('login', cleanEmail);
     }
   }
 
   /// Authenticates trainer with Google OAuth and evaluates routing destination.
   Future<TrainerAuthNavigationTarget?> loginTrainerWithGoogle() async {
     _clearError();
+    if (!AuthRateLimiter.instance.tryBegin('google_auth', 'trainer_login')) {
+      return null;
+    }
+
     _setLoading(true);
     try {
+      await AuthRateLimiter.instance.ensureAllowed('google_auth', 'trainer_login');
+
       final credential = await _authService.signInWithGoogle(
         requestedRole: UserRole.trainer,
       );
@@ -439,9 +511,15 @@ class TrainerAuthController extends ChangeNotifier {
       }
 
       final target = await _resolvePostAuthNavigation(user);
+      if (target != null && target != TrainerAuthNavigationTarget.suspended) {
+        await AuthRateLimiter.instance.recordSuccess('google_auth', 'trainer_login');
+      } else {
+        await AuthRateLimiter.instance.recordAttemptFailure('google_auth', 'trainer_login');
+      }
       _setLoading(false);
       return target;
     } on FirebaseAuthException catch (e) {
+      await AuthRateLimiter.instance.recordAttemptFailure('google_auth', 'trainer_login');
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return null;
@@ -456,6 +534,9 @@ class TrainerAuthController extends ChangeNotifier {
       }
       return null;
     } on TrainZException catch (e) {
+      if (e is! AuthException || !e.message.startsWith('Too many attempts')) {
+        await AuthRateLimiter.instance.recordAttemptFailure('google_auth', 'trainer_login');
+      }
       _setLoading(false);
       _setError(e.message);
       return null;
@@ -471,27 +552,44 @@ class TrainerAuthController extends ChangeNotifier {
         _setError('Google log in failed (${e.code}). Please try again.');
       }
       return null;
-    } catch (e) {
+    } catch (_) {
+      await AuthRateLimiter.instance.recordAttemptFailure('google_auth', 'trainer_login');
       _setLoading(false);
       _setError('Google log in failed. Please check your network connection.');
       return null;
+    } finally {
+      AuthRateLimiter.instance.end('google_auth', 'trainer_login');
     }
   }
 
   /// Shared post-auth checks: user document, role boundary, suspension, email verification,
   /// and Super Admin trainer verification status.
   Future<TrainerAuthNavigationTarget?> _resolvePostAuthNavigation(User user) async {
-    final userModel = await _authService.getUserModel(user.uid);
+    UserModel? userModel = await _authService.getUserModel(user.uid);
+    if (userModel == null || userModel.role == null) {
+      userModel = await _authService.ensurePortalProfileForIncompleteAuth(
+        user: user,
+        targetRole: UserRole.trainer,
+      );
+    }
+
     if (userModel == null) {
+      await _authService.signOut();
       _setError('User profile not found. Please contact support@trainz.app.');
       return null;
     }
 
     if (userModel.role != UserRole.trainer) {
       await _authService.signOut();
-      _setError(
-        'This portal is for TRAIN Z Trainers. Client accounts must log in via the Athlete portal.',
-      );
+      if (userModel.role == UserRole.client) {
+        _setError(
+          'This email is registered as an Athlete/Client account. Please log in through the Athlete portal.',
+        );
+      } else if (userModel.role == UserRole.admin) {
+        _setError('Admin accounts must sign in through the Admin portal.');
+      } else {
+        _setError('Account role could not be verified. Please contact support@trainz.app.');
+      }
       return null;
     }
 
@@ -600,7 +698,7 @@ class TrainerAuthController extends ChangeNotifier {
     }
   }
 
-  /// Sends password reset email
+  /// Sends password reset email with rate limiting
   Future<bool> sendPasswordReset(String email) async {
     _clearError();
     final emailError = Validators.validateEmail(email);
@@ -609,12 +707,24 @@ class TrainerAuthController extends ChangeNotifier {
       return false;
     }
 
+    final cleanEmail = Validators.sanitizeEmail(email);
+    if (!AuthRateLimiter.instance.tryBegin('password_reset', cleanEmail)) {
+      return false;
+    }
+
     _setLoading(true);
     try {
-      await _authService.sendPasswordResetEmail(email);
+      await AuthRateLimiter.instance.ensureAllowed('password_reset', cleanEmail);
+      await _authService.sendPasswordResetEmail(cleanEmail);
+      await AuthRateLimiter.instance.recordAttemptFailure('password_reset', cleanEmail);
       _setLoading(false);
       return true;
+    } on TrainZException catch (e) {
+      _setLoading(false);
+      _setError(e.message);
+      return false;
     } on FirebaseAuthException catch (e) {
+      await AuthRateLimiter.instance.recordAttemptFailure('password_reset', cleanEmail);
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return false;
@@ -622,6 +732,8 @@ class TrainerAuthController extends ChangeNotifier {
       _setLoading(false);
       _setError('Failed to send password reset email. Please try again.');
       return false;
+    } finally {
+      AuthRateLimiter.instance.end('password_reset', cleanEmail);
     }
   }
 

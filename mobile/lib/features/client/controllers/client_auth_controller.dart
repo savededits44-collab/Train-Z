@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/errors/app_exceptions.dart';
+import '../../../core/security/auth_rate_limiter.dart';
 import '../../../core/utils/validators.dart';
 import '../../../services/auth_service.dart';
 import '../../../shared/models/user_model.dart';
@@ -67,8 +68,9 @@ class ClientAuthController extends ChangeNotifier {
       return false;
     }
 
-    if (password != confirmPassword) {
-      _setError('Passwords do not match. Please re-enter.');
+    final confirmError = Validators.validateConfirmPassword(password, confirmPassword);
+    if (confirmError != null) {
+      _setError(confirmError);
       return false;
     }
 
@@ -77,12 +79,19 @@ class ClientAuthController extends ChangeNotifier {
       return false;
     }
 
-    // 2. Perform Firebase Registration
+    final cleanEmail = Validators.sanitizeEmail(email);
+    if (!AuthRateLimiter.instance.tryBegin('signup', cleanEmail)) {
+      return false;
+    }
+
+    // 2. Check Rate Limit & Perform Firebase Registration
     _setLoading(true);
     try {
+      await AuthRateLimiter.instance.ensureAllowed('signup', cleanEmail);
+
       final credential = await _authService.signUpWithEmail(
         name: name,
-        email: email,
+        email: cleanEmail,
         password: password,
         phoneNumber: phoneNumber,
         requestedRole: UserRole.client, // Strict CLIENT role assignment
@@ -94,20 +103,33 @@ class ClientAuthController extends ChangeNotifier {
         _currentClient = await _authService.getUserModel(uid);
       }
 
+      await AuthRateLimiter.instance.recordSuccess('signup', cleanEmail);
       _setLoading(false);
       return true;
     } on FirebaseAuthException catch (e) {
+      await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return false;
     } on TrainZException catch (e) {
+      if (e is! AuthException || !e.message.startsWith('Too many attempts')) {
+        await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
+      }
       _setLoading(false);
       _setError(e.message);
       return false;
-    } catch (e) {
+    } on FirebaseException catch (e) {
+      await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
+      _setLoading(false);
+      _setError(e.message ?? 'Could not save your profile. Please try again.');
+      return false;
+    } catch (_) {
+      await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
       _setLoading(false);
       _setError('An unexpected error occurred during registration. Please try again.');
       return false;
+    } finally {
+      AuthRateLimiter.instance.end('signup', cleanEmail);
     }
   }
 
@@ -128,40 +150,64 @@ class ClientAuthController extends ChangeNotifier {
       return null;
     }
 
-    if (password.isEmpty) {
-      _setError('Password is required.');
+    final passError = Validators.validateLoginPassword(password);
+    if (passError != null) {
+      _setError(passError);
+      return null;
+    }
+
+    final cleanEmail = Validators.sanitizeEmail(email);
+    if (!AuthRateLimiter.instance.tryBegin('login', cleanEmail)) {
       return null;
     }
 
     _setLoading(true);
     try {
+      await AuthRateLimiter.instance.ensureAllowed('login', cleanEmail);
+
       final credential = await _authService.signInWithEmail(
-        email: email,
+        email: cleanEmail,
         password: password,
       );
 
       final user = credential.user;
       if (user == null) {
+        await AuthRateLimiter.instance.recordAttemptFailure('login', cleanEmail);
         _setLoading(false);
         _setError('No session returned. Please try logging in again.');
         return null;
       }
 
-      // Fetch user profile from Firestore
-      final userModel = await _authService.getUserModel(user.uid);
+      // Fetch user profile from Firestore (repairing only if incomplete/orphaned without role)
+      UserModel? userModel = await _authService.getUserModel(user.uid);
+      if (userModel == null || userModel.role == null) {
+        userModel = await _authService.ensurePortalProfileForIncompleteAuth(
+          user: user,
+          targetRole: UserRole.client,
+        );
+      }
+
       if (userModel == null) {
+        await _authService.signOut();
         _setLoading(false);
         _setError('User profile not found. Please contact support@trainz.app.');
         return null;
       }
 
-      // Role check: Only CLIENT accounts may log in here
+      // Strict role boundary check: Only CLIENT accounts may log in here
       if (userModel.role != UserRole.client) {
         await _authService.signOut();
+        await AuthRateLimiter.instance.recordAttemptFailure('login', cleanEmail);
         _setLoading(false);
-        _setError(
-          'This portal is for Clients. Trainer accounts should log in via the Trainer portal.',
-        );
+        if (userModel.role == UserRole.trainer) {
+          _setError(
+            'This email is registered as a Trainer account. Please log in through the Trainer portal.',
+          );
+        } else if (userModel.role == UserRole.admin) {
+          _setError('Admin accounts must sign in through the Admin portal.');
+        } else {
+          _setError('Account role could not be verified. Please contact support@trainz.app.');
+        }
         return null;
       }
 
@@ -172,6 +218,7 @@ class ClientAuthController extends ChangeNotifier {
         return null;
       }
 
+      await AuthRateLimiter.instance.recordSuccess('login', cleanEmail);
       _currentClient = userModel;
       _setLoading(false);
 
@@ -189,21 +236,39 @@ class ClientAuthController extends ChangeNotifier {
 
       return ClientAuthNavigationTarget.clientHome;
     } on FirebaseAuthException catch (e) {
+      await AuthRateLimiter.instance.recordAttemptFailure('login', cleanEmail);
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return null;
-    } catch (e) {
+    } on TrainZException catch (e) {
+      _setLoading(false);
+      _setError(e.message);
+      return null;
+    } on FirebaseException catch (e) {
+      _setLoading(false);
+      _setError(e.message ?? 'Could not verify your account profile. Please try again.');
+      return null;
+    } catch (_) {
+      await AuthRateLimiter.instance.recordAttemptFailure('login', cleanEmail);
       _setLoading(false);
       _setError('Failed to log in. Please check your network connection.');
       return null;
+    } finally {
+      AuthRateLimiter.instance.end('login', cleanEmail);
     }
   }
 
   /// Sign in / Continue with Google for Clients (OAuth)
   Future<ClientAuthNavigationTarget?> loginClientWithGoogle() async {
     _clearError();
+    if (!AuthRateLimiter.instance.tryBegin('google_auth', 'client_portal')) {
+      return null;
+    }
+
     _setLoading(true);
     try {
+      await AuthRateLimiter.instance.ensureAllowed('google_auth', 'client_portal');
+
       final credential = await _authService.signInWithGoogle(requestedRole: UserRole.client);
       if (credential == null) {
         _setLoading(false);
@@ -212,6 +277,7 @@ class ClientAuthController extends ChangeNotifier {
 
       final user = credential.user;
       if (user == null) {
+        await AuthRateLimiter.instance.recordAttemptFailure('google_auth', 'client_portal');
         _setLoading(false);
         _setError('No session returned. Please try again.');
         return null;
@@ -219,16 +285,21 @@ class ClientAuthController extends ChangeNotifier {
 
       final userModel = await _authService.getUserModel(user.uid);
       if (userModel == null) {
+        await _authService.signOut();
         _setLoading(false);
         _setError('User profile could not be loaded.');
         return null;
       }
 
+      // Strict role boundary enforcement for Google OAuth too
       if (userModel.role != UserRole.client) {
         await _authService.signOut();
+        await AuthRateLimiter.instance.recordAttemptFailure('google_auth', 'client_portal');
         _setLoading(false);
         _setError(
-          'This portal is for Clients. Trainer accounts should log in via the Trainer portal.',
+          userModel.role == UserRole.trainer
+              ? 'This Google account is registered as a Trainer. Please log in through the Trainer portal.'
+              : 'This Google account cannot sign in through the Athlete/Client portal.',
         );
         return null;
       }
@@ -240,6 +311,7 @@ class ClientAuthController extends ChangeNotifier {
         return null;
       }
 
+      await AuthRateLimiter.instance.recordSuccess('google_auth', 'client_portal');
       _currentClient = userModel;
       _setLoading(false);
 
@@ -248,6 +320,7 @@ class ClientAuthController extends ChangeNotifier {
       }
       return ClientAuthNavigationTarget.clientHome;
     } on FirebaseAuthException catch (e) {
+      await AuthRateLimiter.instance.recordAttemptFailure('google_auth', 'client_portal');
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return null;
@@ -262,6 +335,9 @@ class ClientAuthController extends ChangeNotifier {
       }
       return null;
     } on TrainZException catch (e) {
+      if (e is! AuthException || !e.message.startsWith('Too many attempts')) {
+        await AuthRateLimiter.instance.recordAttemptFailure('google_auth', 'client_portal');
+      }
       _setLoading(false);
       _setError(e.message);
       return null;
@@ -282,10 +358,13 @@ class ClientAuthController extends ChangeNotifier {
       }
       return null;
     } catch (e) {
+      await AuthRateLimiter.instance.recordAttemptFailure('google_auth', 'client_portal');
       _setLoading(false);
       debugPrint('ClientAuthController.loginClientWithGoogle error: $e');
       _setError('Google sign-in failed. Please try again.');
       return null;
+    } finally {
+      AuthRateLimiter.instance.end('google_auth', 'client_portal');
     }
   }
 
@@ -338,7 +417,7 @@ class ClientAuthController extends ChangeNotifier {
   // Password Reset
   // ───────────────────────────────────────────────────────────────────────────
 
-  /// Sends password reset email
+  /// Sends password reset email with rate limiting
   Future<bool> sendPasswordReset(String email) async {
     _clearError();
     final emailError = Validators.validateEmail(email);
@@ -347,12 +426,24 @@ class ClientAuthController extends ChangeNotifier {
       return false;
     }
 
+    final cleanEmail = Validators.sanitizeEmail(email);
+    if (!AuthRateLimiter.instance.tryBegin('password_reset', cleanEmail)) {
+      return false;
+    }
+
     _setLoading(true);
     try {
-      await _authService.sendPasswordResetEmail(email);
+      await AuthRateLimiter.instance.ensureAllowed('password_reset', cleanEmail);
+      await _authService.sendPasswordResetEmail(cleanEmail);
+      await AuthRateLimiter.instance.recordAttemptFailure('password_reset', cleanEmail);
       _setLoading(false);
       return true;
+    } on TrainZException catch (e) {
+      _setLoading(false);
+      _setError(e.message);
+      return false;
     } on FirebaseAuthException catch (e) {
+      await AuthRateLimiter.instance.recordAttemptFailure('password_reset', cleanEmail);
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return false;
@@ -360,6 +451,8 @@ class ClientAuthController extends ChangeNotifier {
       _setLoading(false);
       _setError('Unable to send password recovery email. Please try again.');
       return false;
+    } finally {
+      AuthRateLimiter.instance.end('password_reset', cleanEmail);
     }
   }
 

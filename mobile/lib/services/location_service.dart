@@ -140,8 +140,8 @@ class LocationService extends ChangeNotifier {
       _currentCity = getCityOrDefault(cachedCityId);
     }
 
-    // 2. Stream cities collection from Firestore (if available) to sync activation status
-    if (db != null) {
+    void subscribeToCities() {
+      if (db == null) return;
       try {
         _citiesSubscription?.cancel();
         _citiesSubscription = db.collection(FirestoreCollections.cities).snapshots().listen(
@@ -168,13 +168,22 @@ class LocationService extends ChangeNotifier {
       }
     }
 
-    // 3. Listen to Auth state & migrate legacy client profile records
+    // 2. Stream cities collection only when authenticated (rules require isAuthenticated())
+    if (db != null && (authInstance == null || authInstance.currentUser != null)) {
+      subscribeToCities();
+    }
+
+    // 3. Listen to Auth state, sync cities once signed in, & migrate legacy client profile records
     if (authInstance != null && db != null) {
       try {
         _authSubscription?.cancel();
         _authSubscription = authInstance.authStateChanges().listen((user) async {
           if (user != null) {
+            subscribeToCities();
             await _syncAndMigrateUserProfile(user.uid, db!, sharedPrefs);
+          } else {
+            _citiesSubscription?.cancel();
+            _citiesSubscription = null;
           }
         });
       } catch (e) {

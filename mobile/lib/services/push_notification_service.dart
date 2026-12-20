@@ -98,8 +98,12 @@ class PushNotificationService {
       await fcm.register();
 
       // Fallback for environments where register() has completed
-      // ignore: deprecated_member_use
-      _currentToken ??= await fcm.getToken();
+      if (_currentToken == null) {
+        try {
+          // ignore: deprecated_member_use
+          _currentToken = await fcm.getToken();
+        } catch (_) {}
+      }
       if (_currentToken != null) {
         debugPrint('FCM Device Token registered (length: ${_currentToken!.length})');
         _syncTokenWithCurrentUser(_currentToken!);
@@ -143,8 +147,19 @@ class PushNotificationService {
   /// Public API to register a device token under `users/{uid}`
   Future<void> registerDeviceToken(String uid, {String? token}) async {
     if (uid.trim().isEmpty) return;
-    // ignore: deprecated_member_use
-    final fcmToken = token ?? _currentToken ?? await _messaging?.getToken();
+    String? fcmToken = token ?? _currentToken;
+    if (fcmToken == null || fcmToken.isEmpty) {
+      try {
+        await _messaging?.register();
+        fcmToken = _currentToken;
+      } catch (_) {}
+    }
+    if (fcmToken == null || fcmToken.isEmpty) {
+      try {
+        // ignore: deprecated_member_use
+        fcmToken = await _messaging?.getToken();
+      } catch (_) {}
+    }
     if (fcmToken == null || fcmToken.isEmpty) return;
 
     try {

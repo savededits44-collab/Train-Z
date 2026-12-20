@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../controllers/trainer_auth_controller.dart';
 import 'trainer_category_selection_screen.dart';
@@ -50,6 +51,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
 
   void _proceedToAccountStep() {
     setState(() => _inlineError = null);
+    if (!(_formKey.currentState?.validate() ?? false)) return;
 
     final error = _trainerAuthController.validatePreSignupInfo(
       name: _nameController.text.trim(),
@@ -66,6 +68,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
   }
 
   Future<void> _handleGoogleSignUp() async {
+    if (_googleLoading) return;
     setState(() {
       _inlineError = null;
       _googleLoading = true;
@@ -95,10 +98,11 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
 
   void _proceedToCategorySelection() {
     setState(() => _inlineError = null);
+    if (!(_formKey.currentState?.validate() ?? false)) return;
 
     final error = _trainerAuthController.validateRegistrationForm(
       name: _nameController.text.trim(),
-      email: _emailController.text.trim(),
+      email: Validators.sanitizeEmail(_emailController.text),
       phoneNumber: _phoneController.text.trim(),
       password: _passwordController.text,
       confirmPassword: _confirmPasswordController.text,
@@ -272,6 +276,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                     label: 'Full Name',
                     icon: Iconsax.user,
                     keyboardType: TextInputType.name,
+                    validator: Validators.validateName,
                   ),
 
                   SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
@@ -279,9 +284,10 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                   // Step 1: Age
                   AppTextField(
                     controller: _ageController,
-                    label: 'Age (years)',
+                    label: 'Age (18–80 years)',
                     icon: Iconsax.calendar_1,
                     keyboardType: TextInputType.number,
+                    validator: Validators.validateTrainerAge,
                   ),
 
                   SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
@@ -292,6 +298,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                     label: 'Years of Training Experience (e.g. 2.5)',
                     icon: Iconsax.medal_star,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    validator: Validators.validateTrainerExperience,
                   ),
 
                   SizedBox(height: (h * 0.04 * sf).clamp(24.0, 42.0)),
@@ -366,6 +373,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                     label: 'Email Address',
                     icon: Iconsax.sms,
                     keyboardType: TextInputType.emailAddress,
+                    validator: Validators.validateEmail,
                   ),
 
                   SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
@@ -376,6 +384,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                     label: 'Phone Number (e.g. +91 9876543210)',
                     icon: Iconsax.call,
                     keyboardType: TextInputType.phone,
+                    validator: Validators.validatePhone,
                   ),
 
                   SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
@@ -383,9 +392,10 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                   // Password
                   AppTextField(
                     controller: _passwordController,
-                    label: 'Password (min. 6 characters)',
+                    label: 'Password (8+ chars, Aa1@)',
                     icon: Iconsax.lock,
                     obscure: _obscurePassword,
+                    validator: Validators.validatePassword,
                     suffixIcon: IconButton(
                       icon: Icon(
                         _obscurePassword ? Iconsax.eye_slash : Iconsax.eye,
@@ -397,6 +407,16 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                     ),
                   ),
 
+                  const SizedBox(height: 6),
+                  Text(
+                    'Use at least 8 characters with uppercase, lowercase, number, and symbol.',
+                    style: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: (11.0 * sf).clamp(10.0, 12.0),
+                      color: kGrey,
+                    ),
+                  ),
+
                   SizedBox(height: (12.0 * sf).clamp(10.0, 16.0)),
 
                   // Confirm Password
@@ -405,6 +425,10 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                     label: 'Confirm Password',
                     icon: Iconsax.lock_1,
                     obscure: _obscureConfirmPassword,
+                    validator: (val) => Validators.validateConfirmPassword(
+                      _passwordController.text,
+                      val,
+                    ),
                     suffixIcon: IconButton(
                       icon: Icon(
                         _obscureConfirmPassword ? Iconsax.eye_slash : Iconsax.eye,

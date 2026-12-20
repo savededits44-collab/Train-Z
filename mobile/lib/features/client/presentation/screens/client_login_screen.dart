@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../controllers/client_auth_controller.dart';
 import 'client_email_verification_screen.dart';
@@ -18,6 +19,7 @@ class ClientLoginScreen extends StatefulWidget {
 }
 
 class _ClientLoginScreenState extends State<ClientLoginScreen> {
+  final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final ClientAuthController _authController = ClientAuthController();
@@ -45,10 +47,12 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
   }
 
   Future<void> _handleLogin() async {
+    if (_authController.isLoading) return;
     FocusScope.of(context).unfocus();
+    if (!(_formKey.currentState?.validate() ?? false)) return;
 
     final target = await _authController.loginClient(
-      email: _emailController.text.trim(),
+      email: Validators.sanitizeEmail(_emailController.text),
       password: _passwordController.text,
     );
 
@@ -164,9 +168,11 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
         child: SingleChildScrollView(
           padding: EdgeInsets.symmetric(horizontal: hPad),
           physics: const BouncingScrollPhysics(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
               SizedBox(height: (h * 0.02 * sf).clamp(12.0, 24.0)),
 
               // Role Identifier Pill
@@ -235,6 +241,7 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
                 label: 'Email Address',
                 icon: Iconsax.sms,
                 keyboardType: TextInputType.emailAddress,
+                validator: Validators.validateEmail,
               ),
 
               const SizedBox(height: 16),
@@ -245,6 +252,7 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
                 label: 'Password',
                 icon: Iconsax.lock,
                 obscure: _obscurePassword,
+                validator: Validators.validateLoginPassword,
                 suffixIcon: IconButton(
                   icon: Icon(
                     _obscurePassword ? Iconsax.eye_slash : Iconsax.eye,
@@ -317,7 +325,7 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
 
               // Google Sign In Button
               _GoogleSignInButton(
-                onTap: _handleGoogleLogin,
+                onTap: _authController.isLoading ? () {} : _handleGoogleLogin,
               ),
 
               const SizedBox(height: 24),
@@ -357,7 +365,8 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
               ),
 
               SizedBox(height: (h * 0.04 * sf).clamp(24.0, 40.0)),
-            ],
+              ],
+            ),
           ),
         ),
       ),

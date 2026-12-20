@@ -25,6 +25,8 @@ class SeedService {
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
         'isActive': true,
+        'isApproved': true,
+        'isDeleted': false,
       }, SetOptions(merge: true));
     }
 

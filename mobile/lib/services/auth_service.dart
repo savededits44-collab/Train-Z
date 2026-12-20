@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
+import '../core/utils/validators.dart';
 import '../shared/models/trainer_profile_model.dart';
 import '../shared/models/user_model.dart';
 import 'booking_service.dart';
@@ -89,7 +90,7 @@ class AuthService {
   // ───────────────────────────────────────────────────────────────────────────
 
   /// Sign up with Email and Password.
-  /// Note: [requestedRole] can only be CLIENT or TRAINER. ADMIN is strictly blocked.
+  /// Note: [requestedRole] must be CLIENT or TRAINER. ADMIN and null are strictly blocked.
   Future<UserCredential> signUpWithEmail({
     required String name,
     required String email,
@@ -101,114 +102,125 @@ class AuthService {
     double? experienceYears,
     int? age,
   }) async {
-    // Security Guard: Prevent public users from attempting to self-assign ADMIN role
+    // Security Guard: Prevent public users from registering without a valid role or with ADMIN role
     if (requestedRole == UserRole.admin) {
       throw const RolePermissionException(
         'Public registration for ADMIN role is strictly forbidden.',
       );
     }
+    if (requestedRole == null) {
+      throw const RolePermissionException(
+        'Account role (Athlete/Client or Trainer) is required for registration.',
+      );
+    }
+
+    final cleanEmail = Validators.sanitizeEmail(email);
+    final cleanName = Validators.sanitizeName(name);
+    final cleanPhone = (phoneNumber != null && phoneNumber.trim().isNotEmpty)
+        ? Validators.sanitizePhone(phoneNumber)
+        : null;
 
     final credential = await _auth.createUserWithEmailAndPassword(
-      email: email.trim(),
+      email: cleanEmail,
       password: password,
     );
 
     final user = credential.user;
     if (user != null) {
-      await user.updateDisplayName(name.trim());
+      try {
+        await user.updateDisplayName(cleanName);
 
-      final batch = _firestore.batch();
+        final batch = _firestore.batch();
 
-      // 1. Create primary user document
-      final userModel = UserModel(
-        uid: user.uid,
-        email: email.trim(),
-        displayName: name.trim(),
-        phoneNumber: phoneNumber?.trim(),
-        role: requestedRole,
-        gender: gender,
-        status: UserStatus.active,
-        isEmailVerified: user.emailVerified,
-        isOnboarded: false,
-        createdAt: DateTime.now(),
-        lastLoginAt: DateTime.now(),
-      );
+        // 1. Create primary user document with explicit role
+        final userModel = UserModel(
+          uid: user.uid,
+          email: cleanEmail,
+          displayName: cleanName,
+          phoneNumber: cleanPhone,
+          role: requestedRole,
+          gender: gender,
+          status: UserStatus.active,
+          isEmailVerified: user.emailVerified,
+          isOnboarded: false,
+          createdAt: DateTime.now(),
+          lastLoginAt: DateTime.now(),
+        );
 
-      final userMap = userModel.toMap();
-      if (age != null) {
-        userMap['age'] = age;
-      }
+        final userMap = userModel.toMap();
+        if (age != null) {
+          userMap['age'] = age;
+        }
 
-      batch.set(
-        _firestore.collection(FirestoreCollections.users).doc(user.uid),
-        userMap,
-        SetOptions(merge: true),
-      );
-
-      // 2. If registered as CLIENT, automatically initialize client_profiles & session_credits
-      if (requestedRole == UserRole.client) {
         batch.set(
-          _firestore.collection(FirestoreCollections.clientProfiles).doc(user.uid),
-          {
-            'uid': user.uid,
-            'fitnessGoals': <String>[],
-            'fitnessLevel': null,
-            'preferredCityId': null,
-            'createdAt': FieldValue.serverTimestamp(),
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
+          _firestore.collection(FirestoreCollections.users).doc(user.uid),
+          userMap,
           SetOptions(merge: true),
         );
 
-        batch.set(
-          _firestore.collection(FirestoreCollections.sessionCredits).doc(user.uid),
-          {
-            'clientId': user.uid,
-            'totalPurchased': 0,
-            'totalReserved': 0,
-            'totalConsumed': 0,
-            'totalReturned': 0,
-            'totalForfeited': 0,
-            'availableBalance': 0,
-            'lastUpdated': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
+        // 2. If registered as CLIENT, initialize client_profiles (session_credits is backend-managed)
+        if (requestedRole == UserRole.client) {
+          batch.set(
+            _firestore.collection(FirestoreCollections.clientProfiles).doc(user.uid),
+            {
+              'uid': user.uid,
+              'fitnessGoals': <String>[],
+              'fitnessLevel': null,
+              'preferredCityId': null,
+              'createdAt': FieldValue.serverTimestamp(),
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+        }
+
+        // 3. If registered as TRAINER, initialize trainer_profiles with PENDING verification
+        if (requestedRole == UserRole.trainer) {
+          batch.set(
+            _firestore.collection(FirestoreCollections.trainerProfiles).doc(user.uid),
+            {
+              'uid': user.uid,
+              'displayName': cleanName,
+              'age': ?age,
+              'category': (trainerCategory ?? TrainerCategory.trainer).toFirestore(),
+              'verificationStatus': 'PENDING',
+              'experienceYears': experienceYears ?? 0.0,
+              'specialties': <String>[],
+              'hourlyRate': 500,
+              'verificationDocuments': <String>[],
+              'certificationDocuments': <String>[],
+              'adminReviewNotes': null,
+              'approvedAt': null,
+              'approvedBy': null,
+              'isActive': true,
+              'ratingAvg': 5.0,
+              'totalReviews': 0,
+              'createdAt': FieldValue.serverTimestamp(),
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+        }
+
+        await batch.commit();
+      } catch (e) {
+        // Atomic rollback: never leave an orphaned Firebase Auth user if Firestore provisioning fails
+        try {
+          await user.delete();
+        } catch (_) {}
+        try {
+          await _auth.signOut();
+        } catch (_) {}
+        if (e is TrainZException) rethrow;
+        throw const AuthException(
+          'Could not complete account setup. No partial account was saved—please try again.',
         );
       }
-
-      // 3. If registered as TRAINER, initialize trainer_profiles with PENDING verification
-      if (requestedRole == UserRole.trainer) {
-        batch.set(
-          _firestore.collection(FirestoreCollections.trainerProfiles).doc(user.uid),
-          {
-            'uid': user.uid,
-            'displayName': name.trim(),
-            'age': ?age,
-            'category': (trainerCategory ?? TrainerCategory.trainer).toFirestore(),
-            'verificationStatus': 'PENDING',
-            'experienceYears': experienceYears ?? 0.0,
-            'specialties': <String>[],
-            'hourlyRate': 500,
-            'verificationDocuments': <String>[],
-            'certificationDocuments': <String>[],
-            'adminReviewNotes': null,
-            'approvedAt': null,
-            'approvedBy': null,
-            'isActive': true,
-            'ratingAvg': 5.0,
-            'totalReviews': 0,
-            'createdAt': FieldValue.serverTimestamp(),
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
-      }
-
-      await batch.commit();
 
       // Attempt to dispatch email verification automatically
       try {
         await user.sendEmailVerification();
+        _lastVerificationEmailSentAt = DateTime.now();
       } catch (_) {
         // Non-blocking; user can re-trigger verification manually
       }
@@ -223,8 +235,9 @@ class AuthService {
     required String email,
     required String password,
   }) async {
+    final cleanEmail = Validators.sanitizeEmail(email);
     final credential = await _auth.signInWithEmailAndPassword(
-      email: email.trim(),
+      email: cleanEmail,
       password: password,
     );
 
@@ -232,24 +245,126 @@ class AuthService {
     if (user != null) {
       final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
       final isVerified = user.emailVerified || isGoogle;
-      // Record last login timestamp without overwriting existing backend verification
-      final loginUpdates = <String, dynamic>{
-        'lastLoginAt': FieldValue.serverTimestamp(),
-      };
-      if (isVerified) {
-        loginUpdates['isEmailVerified'] = true;
+      final userRef = _firestore.collection(FirestoreCollections.users).doc(user.uid);
+      final existingSnap = await userRef.get();
+
+      if (existingSnap.exists) {
+        // Only update existing profile documents; never create a roleless stub doc on login
+        final loginUpdates = <String, dynamic>{
+          'lastLoginAt': FieldValue.serverTimestamp(),
+        };
+        if (isVerified) {
+          loginUpdates['isEmailVerified'] = true;
+        }
+        await userRef.update(loginUpdates);
       }
-      await _firestore
-          .collection(FirestoreCollections.users)
-          .doc(user.uid)
-          .set(loginUpdates, SetOptions(merge: true));
       await getUserModel(user.uid);
     }
 
     return credential;
   }
 
-  /// Continue / Sign in with Google (OAuth)
+  /// Safely repairs an incomplete/orphaned user record created before atomic rollback
+  /// (e.g., Auth account exists without a `users/{uid}` doc or with `role == null`),
+  /// without ever allowing cross-role hijacking.
+  Future<UserModel?> ensurePortalProfileForIncompleteAuth({
+    required User user,
+    required UserRole targetRole,
+  }) async {
+    if (targetRole == UserRole.admin) return null;
+
+    final userRef = _firestore.collection(FirestoreCollections.users).doc(user.uid);
+    final userSnap = await userRef.get();
+
+    if (userSnap.exists && userSnap.data() != null) {
+      final model = UserModel.fromDocument(userSnap);
+      if (model.role != null) {
+        // Existing role is immutable; caller enforces portal boundary.
+        return model;
+      }
+    }
+
+    // Check if a role-specific profile already exists so we never flip roles
+    final trainerSnap = await _firestore
+        .collection(FirestoreCollections.trainerProfiles)
+        .doc(user.uid)
+        .get();
+    final clientSnap = await _firestore
+        .collection(FirestoreCollections.clientProfiles)
+        .doc(user.uid)
+        .get();
+
+    UserRole resolvedRole = targetRole;
+    if (trainerSnap.exists && !clientSnap.exists) {
+      resolvedRole = UserRole.trainer;
+    } else if (clientSnap.exists && !trainerSnap.exists) {
+      resolvedRole = UserRole.client;
+    }
+
+    // If the inferred existing profile belongs to the other portal, don't mask it
+    if (resolvedRole != targetRole) {
+      return UserModel(
+        uid: user.uid,
+        email: user.email ?? '',
+        displayName: user.displayName,
+        role: resolvedRole,
+        status: UserStatus.active,
+        isEmailVerified: user.emailVerified,
+      );
+    }
+
+    final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
+    final isVerified = user.emailVerified || isGoogle;
+    final cleanEmail = Validators.sanitizeEmail(user.email ?? '');
+    final cleanName = (user.displayName != null && user.displayName!.trim().isNotEmpty)
+        ? Validators.sanitizeName(user.displayName!)
+        : (cleanEmail.contains('@') ? cleanEmail.split('@').first : 'TRAIN Z User');
+
+    final batch = _firestore.batch();
+    if (!userSnap.exists) {
+      final newUser = UserModel(
+        uid: user.uid,
+        email: cleanEmail,
+        displayName: cleanName,
+        photoUrl: user.photoURL,
+        role: resolvedRole,
+        status: UserStatus.active,
+        isEmailVerified: isVerified,
+        isOnboarded: false,
+        createdAt: DateTime.now(),
+        lastLoginAt: DateTime.now(),
+      );
+      batch.set(userRef, newUser.toMap());
+    } else {
+      batch.update(userRef, {
+        'role': resolvedRole.toFirestore(),
+        'email': cleanEmail,
+        'isEmailVerified': isVerified,
+        'lastLoginAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+
+    if (resolvedRole == UserRole.client && !clientSnap.exists) {
+      batch.set(
+        _firestore.collection(FirestoreCollections.clientProfiles).doc(user.uid),
+        {
+          'uid': user.uid,
+          'fitnessGoals': <String>[],
+          'fitnessLevel': null,
+          'preferredCityId': null,
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    }
+
+    await batch.commit();
+    return await getUserModel(user.uid);
+  }
+
+  /// Continue / Sign in with Google (OAuth) with strict role enforcement
   Future<UserCredential?> signInWithGoogle({
     UserRole? requestedRole,
   }) async {
@@ -278,10 +393,22 @@ class AuthService {
       final doc = await docRef.get();
 
       if (!doc.exists) {
+        if (requestedRole == null) {
+          await signOut();
+          throw const RolePermissionException(
+            'Please choose the Athlete or Trainer portal to register with Google.',
+          );
+        }
+
+        final batch = _firestore.batch();
+        final cleanEmail = Validators.sanitizeEmail(user.email ?? googleUser.email);
+        final rawName = user.displayName ?? googleUser.displayName ?? '';
+        final cleanName = rawName.trim().isNotEmpty ? Validators.sanitizeName(rawName) : '';
+
         final newUser = UserModel(
           uid: user.uid,
-          email: user.email ?? googleUser.email,
-          displayName: user.displayName ?? googleUser.displayName ?? '',
+          email: cleanEmail,
+          displayName: cleanName,
           photoUrl: user.photoURL,
           role: requestedRole,
           status: UserStatus.active,
@@ -290,12 +417,60 @@ class AuthService {
           createdAt: DateTime.now(),
           lastLoginAt: DateTime.now(),
         );
-        await docRef.set(newUser.toMap());
+        batch.set(docRef, newUser.toMap());
+
+        if (requestedRole == UserRole.client) {
+          batch.set(
+            _firestore.collection(FirestoreCollections.clientProfiles).doc(user.uid),
+            {
+              'uid': user.uid,
+              'fitnessGoals': <String>[],
+              'fitnessLevel': null,
+              'preferredCityId': null,
+              'createdAt': FieldValue.serverTimestamp(),
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+        }
+        await batch.commit();
+        await getUserModel(user.uid);
       } else {
-        await docRef.set({
-          'lastLoginAt': FieldValue.serverTimestamp(),
-          'isEmailVerified': true,
-        }, SetOptions(merge: true));
+        final existingUser = UserModel.fromDocument(doc);
+
+        if (existingUser.status == UserStatus.suspended) {
+          await signOut();
+          throw const AuthException(
+            'Your account is currently suspended. Please contact support@trainz.app.',
+          );
+        }
+
+        if (existingUser.role != null &&
+            requestedRole != null &&
+            existingUser.role != requestedRole) {
+          await signOut();
+          final portalName = existingUser.role == UserRole.trainer
+              ? 'Trainer portal'
+              : existingUser.role == UserRole.client
+                  ? 'Athlete/Client portal'
+                  : 'Admin portal';
+          throw RolePermissionException(
+            'This Google account is already registered for the $portalName. Please sign in there.',
+          );
+        }
+
+        if (existingUser.role == null && requestedRole != null) {
+          await ensurePortalProfileForIncompleteAuth(
+            user: user,
+            targetRole: requestedRole,
+          );
+        } else {
+          await docRef.update({
+            'lastLoginAt': FieldValue.serverTimestamp(),
+            'isEmailVerified': true,
+          });
+          await getUserModel(user.uid);
+        }
       }
     }
 
@@ -596,7 +771,7 @@ class AuthService {
     }
     batch.set(userRef, userUpdates, SetOptions(merge: true));
 
-    // 2. Populate client_profiles collection
+    // 2. Populate client_profiles collection (session_credits is managed by backend)
     final clientProfileRef = _firestore.collection(FirestoreCollections.clientProfiles).doc(uid);
     batch.set(clientProfileRef, {
       'uid': uid,
@@ -605,19 +780,6 @@ class AuthService {
       'preferredCityId': preferredCityId,
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
-
-    // 3. Initialize session_credits collection balance if not present
-    final creditRef = _firestore.collection(FirestoreCollections.sessionCredits).doc(uid);
-    batch.set(creditRef, {
-      'clientId': uid,
-      'totalPurchased': 0,
-      'totalReserved': 0,
-      'totalConsumed': 0,
-      'totalReturned': 0,
-      'totalForfeited': 0,
-      'availableBalance': 0,
-      'lastUpdated': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
 
     await batch.commit();

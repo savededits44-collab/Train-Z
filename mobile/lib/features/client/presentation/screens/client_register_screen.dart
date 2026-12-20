@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../controllers/client_auth_controller.dart';
@@ -55,7 +56,13 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
   }
 
   Future<void> _handleRegister() async {
+    if (_authController.isLoading) return;
     FocusScope.of(context).unfocus();
+
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      _showToast('Please fix the highlighted fields before continuing.');
+      return;
+    }
 
     if (!_agreeToTerms) {
       _showToast('Please agree to the platform Terms & Privacy Policy.');
@@ -69,7 +76,7 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
 
     final success = await _authController.registerClient(
       name: _nameController.text.trim(),
-      email: _emailController.text.trim(),
+      email: Validators.sanitizeEmail(_emailController.text),
       phoneNumber: _phoneController.text.trim(),
       password: _passwordController.text,
       confirmPassword: _confirmPasswordController.text,
@@ -83,7 +90,7 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (_) => ClientEmailVerificationScreen(
-            email: _emailController.text.trim(),
+            email: Validators.sanitizeEmail(_emailController.text),
           ),
         ),
       );
@@ -205,6 +212,7 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
                   label: 'Full Name',
                   icon: Iconsax.user,
                   keyboardType: TextInputType.name,
+                  validator: Validators.validateName,
                 ),
 
                 const SizedBox(height: 14),
@@ -215,6 +223,7 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
                   label: 'Email Address',
                   icon: Iconsax.sms,
                   keyboardType: TextInputType.emailAddress,
+                  validator: Validators.validateEmail,
                 ),
 
                 const SizedBox(height: 14),
@@ -225,6 +234,7 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
                   label: 'Mobile Number (+91)',
                   icon: Iconsax.call,
                   keyboardType: TextInputType.phone,
+                  validator: Validators.validatePhone,
                 ),
 
                 const SizedBox(height: 18),
@@ -242,9 +252,10 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
                 // Password
                 AppTextField(
                   controller: _passwordController,
-                  label: 'Password',
+                  label: 'Password (8+ chars, Aa1@)',
                   icon: Iconsax.lock,
                   obscure: _obscurePassword,
+                  validator: Validators.validatePassword,
                   suffixIcon: IconButton(
                     icon: Icon(
                       _obscurePassword ? Iconsax.eye_slash : Iconsax.eye,
@@ -252,6 +263,16 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
                       color: const Color(0xFFAAAAAA),
                     ),
                     onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                  ),
+                ),
+
+                const SizedBox(height: 6),
+                Text(
+                  'Use at least 8 characters with uppercase, lowercase, number, and symbol.',
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: (11.0 * sf).clamp(10.0, 12.0),
+                    color: kGrey,
                   ),
                 ),
 
@@ -263,6 +284,10 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
                   label: 'Confirm Password',
                   icon: Iconsax.lock_1,
                   obscure: _obscureConfirmPassword,
+                  validator: (val) => Validators.validateConfirmPassword(
+                    _passwordController.text,
+                    val,
+                  ),
                   suffixIcon: IconButton(
                     icon: Icon(
                       _obscureConfirmPassword ? Iconsax.eye_slash : Iconsax.eye,

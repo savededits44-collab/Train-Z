@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../screens/trainer/trainer_dashboard.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../controllers/trainer_auth_controller.dart';
@@ -18,6 +19,7 @@ class TrainerLoginScreen extends StatefulWidget {
 }
 
 class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
+  final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _trainerAuthController = TrainerAuthController();
@@ -36,22 +38,15 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
   }
 
   Future<void> _handleLogin() async {
+    if (_isLoading || _googleLoading) return;
     setState(() {
       _inlineError = null;
     });
 
-    final email = _emailController.text.trim();
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final email = Validators.sanitizeEmail(_emailController.text);
     final password = _passwordController.text;
-
-    if (email.isEmpty) {
-      setState(() => _inlineError = 'Please enter your registered email address.');
-      return;
-    }
-
-    if (password.isEmpty) {
-      setState(() => _inlineError = 'Please enter your password.');
-      return;
-    }
 
     setState(() => _isLoading = true);
 
@@ -74,6 +69,7 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
   }
 
   Future<void> _handleGoogleLogin() async {
+    if (_isLoading || _googleLoading) return;
     setState(() {
       _inlineError = null;
       _googleLoading = true;
@@ -185,9 +181,11 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
       body: SafeArea(
         child: SingleChildScrollView(
           padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
               SizedBox(height: (h * 0.02 * sf).clamp(12.0, 24.0)),
 
               // Badge: Trainer Portal
@@ -277,6 +275,7 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
                 label: 'Trainer Email Address',
                 icon: Iconsax.sms,
                 keyboardType: TextInputType.emailAddress,
+                validator: Validators.validateEmail,
               ),
 
               SizedBox(height: (14.0 * sf).clamp(10.0, 18.0)),
@@ -287,6 +286,7 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
                 label: 'Password',
                 icon: Iconsax.lock,
                 obscure: _obscurePassword,
+                validator: Validators.validateLoginPassword,
                 suffixIcon: IconButton(
                   icon: Icon(
                     _obscurePassword ? Iconsax.eye_slash : Iconsax.eye,
@@ -433,7 +433,8 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
               ),
 
               const SizedBox(height: 24),
-            ],
+              ],
+            ),
           ),
         ),
       ),
