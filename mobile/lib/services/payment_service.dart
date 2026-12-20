@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import '../core/constants/app_constants.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/firestore_id_generator.dart';
 import '../shared/models/payment_model.dart';
 import '../shared/models/purchased_package_model.dart';
 import 'client_package_service.dart';
@@ -107,9 +108,7 @@ class PaymentService {
 
     // 2. Create payment record in Firestore (Status: INITIATED)
     final fs = _firestore;
-    final paymentDocId = fs != null
-        ? fs.collection(FirestoreCollections.payments).doc().id
-        : 'pay_doc_${DateTime.now().millisecondsSinceEpoch}';
+    final paymentDocId = FirestoreIdGenerator.payment();
     final receiptNumber =
         'REC-${DateTime.now().toIso8601String().substring(0, 10).replaceAll('-', '')}-${paymentDocId.substring(0, paymentDocId.length > 6 ? 6 : paymentDocId.length).toUpperCase()}';
 
@@ -291,9 +290,7 @@ class PaymentService {
     String paymentMethod = 'UPI / Card',
   }) async {
     final fs = _firestore;
-    final paymentDocId = fs != null
-        ? fs.collection(FirestoreCollections.payments).doc().id
-        : 'pay_doc_${DateTime.now().millisecondsSinceEpoch}';
+    final paymentDocId = FirestoreIdGenerator.payment();
     final txnId = 'TXN_${DateTime.now().millisecondsSinceEpoch}_${clientId.substring(0, clientId.length > 5 ? 5 : clientId.length)}';
 
     // 1. Create payment ledger record

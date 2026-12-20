@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/firestore_id_generator.dart';
 import '../shared/models/training_plan_model.dart';
 
 /// Dedicated service for Trainer Package & Plan Management.
@@ -123,9 +124,7 @@ class TrainerPackageService {
     final approvalStatus = submitForApproval ? PackageApprovalStatus.pending : PackageApprovalStatus.draft;
     final firestore = _firestore;
     final now = DateTime.now();
-    final planId = firestore != null
-        ? firestore.collection(FirestoreCollections.trainingPlans).doc().id
-        : 'plan_${DateTime.now().millisecondsSinceEpoch}';
+    final planId = FirestoreIdGenerator.trainingPlan();
 
     final plan = TrainingPlanModel(
       id: planId,

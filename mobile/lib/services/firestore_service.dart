@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
+import '../core/utils/firestore_id_generator.dart';
 import '../shared/models/booking_model.dart';
 import '../shared/models/city_model.dart';
 import '../shared/models/client_profile_model.dart';
@@ -648,7 +649,9 @@ class FirestoreService {
 
     // Create in-app notification for the client
     try {
-      final notifRef = _firestore.collection(FirestoreCollections.notifications).doc();
+      final notifRef = _firestore
+          .collection(FirestoreCollections.notifications)
+          .doc(FirestoreIdGenerator.notification());
       await notifRef.set({
         'id': notifRef.id,
         'userId': clientId,
@@ -669,7 +672,9 @@ class FirestoreService {
 
     // Create in-app notification for the trainer
     try {
-      final trainerNotifRef = _firestore.collection(FirestoreCollections.notifications).doc();
+      final trainerNotifRef = _firestore
+          .collection(FirestoreCollections.notifications)
+          .doc(FirestoreIdGenerator.notification());
       await trainerNotifRef.set({
         'id': trainerNotifRef.id,
         'userId': booking.trainerId,
@@ -826,7 +831,9 @@ class FirestoreService {
 
     // Create notification for client
     try {
-      final notifRef = _firestore.collection(FirestoreCollections.notifications).doc();
+      final notifRef = _firestore
+          .collection(FirestoreCollections.notifications)
+          .doc(FirestoreIdGenerator.notification());
       await notifRef.set({
         'id': notifRef.id,
         'userId': booking.clientId,
@@ -846,7 +853,9 @@ class FirestoreService {
 
     // Create notification for trainer
     try {
-      final trainerNotifRef = _firestore.collection(FirestoreCollections.notifications).doc();
+      final trainerNotifRef = _firestore
+          .collection(FirestoreCollections.notifications)
+          .doc(FirestoreIdGenerator.notification());
       await trainerNotifRef.set({
         'id': trainerNotifRef.id,
         'userId': booking.trainerId,
@@ -923,7 +932,9 @@ class FirestoreService {
     final lockDocId = '${trainerId}_${dateStr}_$safeTime';
 
     final slotLockRef = _firestore.collection(FirestoreCollections.slotLocks).doc(lockDocId);
-    final bookingRef = _firestore.collection(FirestoreCollections.bookings).doc();
+    final bookingRef = _firestore
+        .collection(FirestoreCollections.bookings)
+        .doc(FirestoreIdGenerator.booking());
 
     final now = DateTime.now();
     final expiresAt = now.add(const Duration(minutes: 15));
@@ -1341,7 +1352,9 @@ class FirestoreService {
         SetOptions(merge: true),
       );
 
-      final txRef = creditDocRef.collection(FirestoreCollections.creditTransactions).doc();
+      final txRef = creditDocRef
+          .collection(FirestoreCollections.creditTransactions)
+          .doc(FirestoreIdGenerator.creditTransaction());
       transaction.set(txRef, {
         'id': txRef.id,
         'clientId': payment.clientId,
@@ -1354,7 +1367,9 @@ class FirestoreService {
       });
 
       // 2. Activate purchased package record
-      final packageDocRef = _firestore.collection(FirestoreCollections.purchasedPackages).doc();
+      final packageDocRef = _firestore
+          .collection(FirestoreCollections.purchasedPackages)
+          .doc(FirestoreIdGenerator.purchasedPackage());
       final validity = payment.validityDays ?? 30;
       final expiryDate = now.add(Duration(days: validity));
 

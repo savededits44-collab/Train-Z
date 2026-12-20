@@ -222,9 +222,9 @@ class ClientAuthController extends ChangeNotifier {
       _currentClient = userModel;
       _setLoading(false);
 
-      // Routing evaluation: require email verification for email/password users
+      // Routing evaluation: require email verification (Firebase Auth, Google, or Brevo OTP)
       final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
-      final isVerified = user.emailVerified || isGoogle;
+      final isVerified = user.emailVerified || isGoogle || userModel.isEmailVerified;
 
       if (!isVerified) {
         return ClientAuthNavigationTarget.verifyEmail;

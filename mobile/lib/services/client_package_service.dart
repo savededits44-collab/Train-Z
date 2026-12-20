@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/firestore_id_generator.dart';
 import '../shared/models/purchased_package_model.dart';
 import 'notification_service.dart';
 
@@ -114,7 +115,9 @@ class ClientPackageService extends ChangeNotifier {
   }) async {
     final now = DateTime.now();
     final expiryDate = now.add(Duration(days: totalDays));
-    final docRef = _firestore.collection(FirestoreCollections.purchasedPackages).doc();
+    final docRef = _firestore
+        .collection(FirestoreCollections.purchasedPackages)
+        .doc(FirestoreIdGenerator.purchasedPackage());
 
     final package = PurchasedPackageModel(
       id: docRef.id,

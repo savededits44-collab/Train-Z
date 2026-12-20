@@ -602,7 +602,7 @@ class TrainerAuthController extends ChangeNotifier {
     _currentTrainerUser = userModel;
 
     final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
-    final isVerified = user.emailVerified || isGoogle;
+    final isVerified = user.emailVerified || isGoogle || userModel.isEmailVerified;
     if (!isVerified) {
       return TrainerAuthNavigationTarget.verifyEmail;
     }

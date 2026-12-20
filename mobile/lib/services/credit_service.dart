@@ -5,6 +5,7 @@ import '../core/constants/app_constants.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
 import '../core/utils/date_time_utils.dart';
+import '../core/utils/firestore_id_generator.dart';
 import '../shared/models/session_credit_model.dart';
 import '../shared/models/user_model.dart';
 
@@ -176,7 +177,7 @@ class CreditService {
           'lastUpdated': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
 
-        final newTxRef = txColRef.doc();
+        final newTxRef = txColRef.doc(FirestoreIdGenerator.creditTransaction());
         transaction.set(newTxRef, {
           'id': newTxRef.id,
           'clientId': clientId,
@@ -253,7 +254,7 @@ class CreditService {
           'lastUpdated': FieldValue.serverTimestamp(),
         });
 
-        final newTxRef = txColRef.doc();
+        final newTxRef = txColRef.doc(FirestoreIdGenerator.creditTransaction());
         transaction.set(newTxRef, {
           'id': newTxRef.id,
           'clientId': clientId,
@@ -319,7 +320,7 @@ class CreditService {
           'lastUpdated': FieldValue.serverTimestamp(),
         });
 
-        final newTxRef = txColRef.doc();
+        final newTxRef = txColRef.doc(FirestoreIdGenerator.creditTransaction());
         transaction.set(newTxRef, {
           'id': newTxRef.id,
           'clientId': clientId,
@@ -401,7 +402,7 @@ class CreditService {
               ? 'Credit returned due to trainer/platform cancellation'
               : 'Credit returned: cancelled >= ${AppConstants.cancellationWindowHours}h prior to session';
 
-          final newTxRef = txColRef.doc();
+          final newTxRef = txColRef.doc(FirestoreIdGenerator.creditTransaction());
           transaction.set(newTxRef, {
             'id': newTxRef.id,
             'clientId': clientId,
@@ -422,7 +423,7 @@ class CreditService {
             'lastUpdated': FieldValue.serverTimestamp(),
           });
 
-          final newTxRef = txColRef.doc();
+          final newTxRef = txColRef.doc(FirestoreIdGenerator.creditTransaction());
           transaction.set(newTxRef, {
             'id': newTxRef.id,
             'clientId': clientId,

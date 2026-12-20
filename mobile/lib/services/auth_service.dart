@@ -47,6 +47,7 @@ class AuthService {
 
   UserRole? _cachedRole;
   UserRole? get currentRole => _cachedRole;
+  bool _cachedEmailVerified = false;
 
   Stream<User?> get authStateChanges {
     try {
@@ -57,12 +58,13 @@ class AuthService {
   }
 
   /// Checks if current authenticated user has verified their email address
+  /// (via Firebase Auth, Google OAuth, or Brevo OTP verification in Firestore).
   bool get isEmailVerified {
     try {
       final user = _auth.currentUser;
       if (user == null) return false;
       final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
-      return user.emailVerified || isGoogle;
+      return user.emailVerified || isGoogle || _cachedEmailVerified;
     } catch (_) {
       return false;
     }
@@ -149,6 +151,9 @@ class AuthService {
         );
 
         final userMap = userModel.toMap();
+        userMap['displayTitle'] = requestedRole == UserRole.trainer
+            ? 'Trainer - $cleanName'
+            : 'Athlete - $cleanName';
         if (age != null) {
           userMap['age'] = age;
         }
@@ -165,6 +170,7 @@ class AuthService {
             _firestore.collection(FirestoreCollections.clientProfiles).doc(user.uid),
             {
               'uid': user.uid,
+              'displayTitle': 'Athlete - $cleanName',
               'fitnessGoals': <String>[],
               'fitnessLevel': null,
               'preferredCityId': null,
@@ -182,6 +188,7 @@ class AuthService {
             {
               'uid': user.uid,
               'displayName': cleanName,
+              'displayTitle': 'Trainer - $cleanName',
               'age': ?age,
               'category': (trainerCategory ?? TrainerCategory.trainer).toFirestore(),
               'verificationStatus': 'PENDING',
@@ -418,13 +425,19 @@ class AuthService {
           createdAt: DateTime.now(),
           lastLoginAt: DateTime.now(),
         );
-        batch.set(docRef, newUser.toMap());
+        final googleUserMap = newUser.toMap();
+        final labelName = cleanName.isNotEmpty ? cleanName : cleanEmail;
+        googleUserMap['displayTitle'] = requestedRole == UserRole.trainer
+            ? 'Trainer - $labelName'
+            : 'Athlete - $labelName';
+        batch.set(docRef, googleUserMap);
 
         if (requestedRole == UserRole.client) {
           batch.set(
             _firestore.collection(FirestoreCollections.clientProfiles).doc(user.uid),
             {
               'uid': user.uid,
+              'displayTitle': 'Athlete - $labelName',
               'fitnessGoals': <String>[],
               'fitnessLevel': null,
               'preferredCityId': null,
@@ -508,8 +521,8 @@ class AuthService {
     }
   }
 
-  /// Verifies the 6-digit Brevo OTP via backend Cloud Function, reloads Firebase Auth
-  /// claims, and returns true when verified.
+  /// Verifies the 6-digit Brevo OTP directly against Firestore, marks the user
+  /// verified in `users/{uid}`, and returns true when verified.
   Future<bool> verifyEmailOtp(String otp) async {
     final user = _auth.currentUser;
     if (user == null) {
@@ -517,19 +530,17 @@ class AuthService {
     }
 
     await EmailOtpService.instance.verifyVerificationOtp(otp);
+    _cachedEmailVerified = true;
 
     try {
       await user.reload();
-      await _auth.currentUser?.getIdToken(true);
     } catch (_) {}
 
-    final verified = await reloadAndCheckEmailVerification();
-    await getUserModel(user.uid);
-    return verified;
+    final model = await getUserModel(user.uid);
+    return (model?.isEmailVerified ?? true) || isEmailVerified;
   }
 
-  /// Reloads user from Firebase Authentication and checks if email is verified.
-  /// Strictly verifies against Firebase Auth and updates Firestore upon confirmation.
+  /// Reloads user from Firebase Authentication and Firestore to check if email is verified.
   Future<bool> reloadAndCheckEmailVerification() async {
     final user = _auth.currentUser;
     if (user == null) return false;
@@ -552,10 +563,12 @@ class AuthService {
     final updated = _auth.currentUser;
     if (updated == null) return false;
 
+    final userModel = await getUserModel(updated.uid);
     final isGoogle = updated.providerData.any((p) => p.providerId == 'google.com');
-    final verified = updated.emailVerified || isGoogle;
+    final verified = updated.emailVerified || isGoogle || (userModel?.isEmailVerified == true);
+    _cachedEmailVerified = verified;
 
-    if (verified) {
+    if (updated.emailVerified || isGoogle) {
       try {
         await _firestore
             .collection(FirestoreCollections.users)
@@ -680,6 +693,7 @@ class AuthService {
   /// Sign out from both Firebase and Google session and securely clear in-memory caches
   Future<void> signOut() async {
     _cachedRole = null;
+    _cachedEmailVerified = false;
     try {
       await Future.wait([
         _auth.signOut(),
@@ -717,6 +731,7 @@ class AuthService {
       if (doc.exists && doc.data() != null) {
         final model = UserModel.fromDocument(doc);
         _cachedRole = model.role;
+        _cachedEmailVerified = model.isEmailVerified;
         return model;
       }
     } catch (e) {

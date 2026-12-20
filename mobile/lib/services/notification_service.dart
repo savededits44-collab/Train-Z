@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/firestore_id_generator.dart';
 import '../shared/models/notification_model.dart';
 import '../shared/models/notification_preferences_model.dart';
 
@@ -231,8 +232,8 @@ class NotificationService extends ChangeNotifier {
       return;
     }
 
-    final docRef = _firestore?.collection(FirestoreCollections.notifications).doc();
-    final docId = docRef?.id ?? 'notif_${now.millisecondsSinceEpoch}';
+    final docId = FirestoreIdGenerator.notification();
+    final docRef = _firestore?.collection(FirestoreCollections.notifications).doc(docId);
     final notif = NotificationModel(
       id: docId,
       userId: userId,

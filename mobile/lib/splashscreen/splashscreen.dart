@@ -87,9 +87,11 @@ class _SplashScreenState extends State<SplashScreen>
         }
 
         final isGoogle = refreshedUser.providerData.any((p) => p.providerId == 'google.com');
-        final isVerified = refreshedUser.emailVerified || isGoogle;
-
         final profile = await AuthService().getUserProfile(refreshedUser.uid);
+        final isVerified = refreshedUser.emailVerified ||
+            isGoogle ||
+            (profile?['isEmailVerified'] == true);
+
         final role = profile?['role'] as String?;
         final isOnboarded = profile?['onboarded'] == true || profile?['isOnboarded'] == true;
 

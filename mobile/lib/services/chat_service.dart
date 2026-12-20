@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/firestore_id_generator.dart';
 import '../shared/models/conversation_model.dart';
 
 /// Exception thrown when an unauthorized user attempts to access or create a conversation.
@@ -384,13 +385,12 @@ class ChatService {
     }
 
     final now = DateTime.now();
+    final msgId = FirestoreIdGenerator.chatMessage();
     final msgRef = _firestore
         ?.collection(FirestoreCollections.conversations)
         .doc(conversationId)
         .collection(FirestoreCollections.messages)
-        .doc();
-
-    final msgId = msgRef?.id ?? 'msg_${now.millisecondsSinceEpoch}';
+        .doc(msgId);
     final chatMsg = ChatMessageModel(
       id: msgId,
       conversationId: conversationId,

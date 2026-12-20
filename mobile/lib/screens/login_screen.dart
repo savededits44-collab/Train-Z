@@ -134,7 +134,10 @@ class _LoginScreenState extends State<LoginScreen>
 
       if (user != null) {
         final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
-        final isVerified = user.emailVerified || isGoogle;
+        final profile = await AuthService().getUserProfile(user.uid);
+        final isVerified = user.emailVerified ||
+            isGoogle ||
+            (profile?['isEmailVerified'] == true);
 
         if (!isVerified) {
           if (!mounted) return;
@@ -147,7 +150,6 @@ class _LoginScreenState extends State<LoginScreen>
           return;
         }
 
-        final profile = await AuthService().getUserProfile(user.uid);
         if (profile != null) {
           role = profile['role'] as String?;
           isOnboarded = profile['onboarded'] == true || profile['isOnboarded'] == true;
@@ -209,7 +211,10 @@ class _LoginScreenState extends State<LoginScreen>
 
       if (user != null) {
         final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
-        final isVerified = user.emailVerified || isGoogle;
+        final profile = await AuthService().getUserProfile(user.uid);
+        final isVerified = user.emailVerified ||
+            isGoogle ||
+            (profile?['isEmailVerified'] == true);
 
         if (!isVerified) {
           if (!mounted) return;
@@ -222,7 +227,6 @@ class _LoginScreenState extends State<LoginScreen>
           return;
         }
 
-        final profile = await AuthService().getUserProfile(user.uid);
         if (profile != null) {
           role = profile['role'] as String?;
           isOnboarded = profile['onboarded'] == true || profile['isOnboarded'] == true;

@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
+import '../core/utils/firestore_id_generator.dart';
 import '../shared/models/support_ticket_model.dart';
 import 'notification_service.dart';
 
@@ -486,7 +487,9 @@ class SupportService {
         };
 
         if (supportNote != null && supportNote.trim().isNotEmpty) {
-          final msgRef = ticketRef.collection(FirestoreCollections.supportMessages).doc();
+          final msgRef = ticketRef
+              .collection(FirestoreCollections.supportMessages)
+              .doc(FirestoreIdGenerator.supportMessage());
           batch.set(msgRef, {
             'id': msgRef.id,
             'ticketId': ticketId,

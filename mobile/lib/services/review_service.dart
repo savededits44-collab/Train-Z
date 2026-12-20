@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
+import '../core/utils/firestore_id_generator.dart';
 import '../shared/models/booking_model.dart';
 import '../shared/models/review_model.dart';
 import 'booking_service.dart';
@@ -356,7 +357,9 @@ class ReviewService {
     final fs = _firestore;
     if (fs != null) {
       try {
-        final reportDocRef = fs.collection(FirestoreCollections.reviewReports).doc();
+        final reportDocRef = fs
+            .collection(FirestoreCollections.reviewReports)
+            .doc(FirestoreIdGenerator.reviewReport());
         await reportDocRef.set({
           'id': reportDocRef.id,
           'reviewId': reviewId,
