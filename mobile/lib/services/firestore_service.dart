@@ -226,15 +226,13 @@ class FirestoreService {
         .limit(limit);
 
     return query.snapshots().asyncMap((snap) async {
-      final List<TrainerDisplayModel> list = [];
-
-      for (final doc in snap.docs) {
+      final results = await Future.wait(snap.docs.map((doc) async {
         final profile = TrainerProfileModel.fromDocument(doc);
-        if (!profile.isActive) continue;
+        if (!profile.isActive) return null;
 
         // Inactive city guard: Never return trainers for inactive cities (Requirement 6)
         if (cityId != null && !LocationService.instance.isCityActive(cityId)) {
-          continue;
+          return null;
         }
 
         // Service city filtering: match cityId if specified
@@ -243,30 +241,37 @@ class FirestoreService {
             profile.cityId != null &&
             profile.cityId!.isNotEmpty &&
             profile.cityId != cityId) {
-          continue;
+          return null;
         }
 
-        // Fetch corresponding user record for name, photo and gender verification
-        if (profile.uid.trim().isEmpty) continue;
-        final userDoc = await _firestore.collection(FirestoreCollections.users).doc(profile.uid).get();
-        if (!userDoc.exists) continue;
+        if (profile.uid.trim().isEmpty) return null;
+
+        // Fetch user record and availability in parallel
+        final userFuture = _firestore
+            .collection(FirestoreCollections.users)
+            .doc(profile.uid)
+            .get();
+        final availFuture = _firestore
+            .collection(FirestoreCollections.trainerAvailability)
+            .where('trainerId', isEqualTo: profile.uid)
+            .limit(1)
+            .get()
+            .catchError((_) => throw Exception('avail_skip'));
+
+        final userDoc = await userFuture;
+        if (!userDoc.exists) return null;
 
         final user = UserModel.fromDocument(userDoc);
         // STRICT 1-ON-1 GENDER MATCHING: Male clients with Male trainers only, Female with Female
-        if (user.gender != clientGender) continue;
+        if (user.gender != clientGender) return null;
 
         final rawData = doc.data() as Map<String, dynamic>? ?? {};
         final gymName = rawData['gymName'] as String?;
         final serviceArea = rawData['serviceArea'] as String? ?? gymName;
 
-        // Fetch real availability from Firebase trainer_availability
         bool hasSlots = true;
         try {
-          final availSnap = await _firestore
-              .collection(FirestoreCollections.trainerAvailability)
-              .where('trainerId', isEqualTo: profile.uid)
-              .limit(1)
-              .get();
+          final availSnap = await availFuture;
           if (availSnap.docs.isNotEmpty) {
             final availModel = TrainerAvailabilityModel.fromDocument(availSnap.docs.first);
             hasSlots = availModel.timeSlots.isEmpty || availModel.timeSlots.any((s) => !s.isBooked);
@@ -281,7 +286,7 @@ class FirestoreService {
             (rawData['certifications'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
             <String>[];
 
-        list.add(TrainerDisplayModel(
+        return TrainerDisplayModel(
           profile: profile,
           uid: profile.uid,
           displayName: user.displayName ?? (rawData['fullName'] as String?) ?? 'Personal Trainer',
@@ -300,10 +305,10 @@ class FirestoreService {
           hasAvailableSlots: hasSlots,
           trainingGoals: trainingGoals,
           certifications: certs,
-        ));
-      }
+        );
+      }));
 
-      return list;
+      return results.whereType<TrainerDisplayModel>().toList();
     });
   }
 

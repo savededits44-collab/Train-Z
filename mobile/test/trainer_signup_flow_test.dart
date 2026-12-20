@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trainuspro/features/trainer/controllers/trainer_auth_controller.dart';
+import 'package:trainuspro/features/trainer/presentation/screens/trainer_category_selection_screen.dart';
 import 'package:trainuspro/features/trainer/presentation/screens/trainer_register_screen.dart';
 
 void main() {
@@ -67,6 +68,32 @@ void main() {
       expect(find.text('Sign Up with Google'), findsOneWidget);
       expect(find.text('OR CREATE ACCOUNT'), findsOneWidget);
       expect(find.text('Select Trainer Category'), findsOneWidget);
+    });
+
+    testWidgets('TrainerCategorySelectionScreen renders without horizontal overflow on 360px screen', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: TrainerCategorySelectionScreen(
+            fullName: 'Ayan Shaikh',
+            email: 'ayan@trainz.app',
+            phoneNumber: '+919876543210',
+            password: 'password123',
+            confirmPassword: 'password123',
+            age: 25,
+            initialExperienceYears: 4.0,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Select Trainer Category.'), findsOneWidget);
+      expect(find.text('Professional Trainer'), findsOneWidget);
+      expect(find.text('Coming Soon'), findsOneWidget);
     });
   });
 }

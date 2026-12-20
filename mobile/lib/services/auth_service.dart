@@ -197,9 +197,6 @@ class AuthService {
               'hourlyRate': 500,
               'verificationDocuments': <String>[],
               'certificationDocuments': <String>[],
-              'adminReviewNotes': null,
-              'approvedAt': null,
-              'approvedBy': null,
               'isActive': true,
               'ratingAvg': 5.0,
               'totalReviews': 0,
@@ -893,37 +890,62 @@ class AuthService {
     required double experienceYears,
     TrainerCategory category = TrainerCategory.trainer,
   }) async {
-    final batch = _firestore.batch();
     final userRef = _firestore.collection(FirestoreCollections.users).doc(uid);
-    batch.set(userRef, {
-      'role': 'TRAINER',
-      'displayName': name.trim(),
-      'age': age,
-      'isEmailVerified': true,
-      'onboarded': true,
-      'isOnboarded': true,
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
-
     final trainerProfileRef =
         _firestore.collection(FirestoreCollections.trainerProfiles).doc(uid);
-    batch.set(trainerProfileRef, {
-      'uid': uid,
-      'displayName': name.trim(),
-      'age': age,
-      'category': category.toFirestore(),
-      'experienceYears': experienceYears,
-      'verificationStatus': 'PENDING',
-      'specialties': <String>[],
-      'hourlyRate': 500,
-      'verificationDocuments': <String>[],
-      'certificationDocuments': <String>[],
-      'isActive': true,
-      'ratingAvg': 5.0,
-      'totalReviews': 0,
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+
+    final userSnap = await userRef.get();
+    final trainerSnap = await trainerProfileRef.get();
+
+    final batch = _firestore.batch();
+
+    if (!userSnap.exists || userSnap.data()?['role'] == null) {
+      batch.set(userRef, {
+        'role': 'TRAINER',
+        'displayName': name.trim(),
+        'age': age,
+        'isEmailVerified': true,
+        'onboarded': true,
+        'isOnboarded': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } else {
+      batch.set(userRef, {
+        'displayName': name.trim(),
+        'age': age,
+        'isEmailVerified': true,
+        'onboarded': true,
+        'isOnboarded': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    }
+
+    if (!trainerSnap.exists) {
+      batch.set(trainerProfileRef, {
+        'uid': uid,
+        'displayName': name.trim(),
+        'age': age,
+        'category': category.toFirestore(),
+        'experienceYears': experienceYears,
+        'verificationStatus': 'PENDING',
+        'specialties': <String>[],
+        'hourlyRate': 500,
+        'verificationDocuments': <String>[],
+        'certificationDocuments': <String>[],
+        'isActive': true,
+        'ratingAvg': 5.0,
+        'totalReviews': 0,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } else {
+      batch.set(trainerProfileRef, {
+        'displayName': name.trim(),
+        'age': age,
+        'experienceYears': experienceYears,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    }
 
     await batch.commit();
   }

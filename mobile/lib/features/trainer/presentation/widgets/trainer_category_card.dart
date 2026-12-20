@@ -70,7 +70,10 @@ class TrainerCategoryCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
                               category.displayName,
@@ -81,8 +84,7 @@ class TrainerCategoryCard extends StatelessWidget {
                                 color: isSelected ? Colors.white : kDark,
                               ),
                             ),
-                            if (isComingSoon) ...[
-                              const SizedBox(width: 8),
+                            if (isComingSoon)
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 8,
@@ -101,9 +103,8 @@ class TrainerCategoryCard extends StatelessWidget {
                                     color: Color(0xFFFF5252),
                                   ),
                                 ),
-                              ),
-                            ] else if (category == TrainerCategory.advancedTrainer) ...[
-                              const SizedBox(width: 8),
+                              )
+                            else if (category == TrainerCategory.advancedTrainer)
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 8,
@@ -125,7 +126,6 @@ class TrainerCategoryCard extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                            ],
                           ],
                         ),
                       ],

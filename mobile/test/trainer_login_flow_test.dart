@@ -26,16 +26,13 @@ void main() {
       // Tap login with empty email
       await tester.tap(find.text('Log In to Trainer Portal'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Please enter your registered email address.'),
-        findsOneWidget,
-      );
+      expect(find.text('Email address is required.'), findsOneWidget);
 
       // Enter email, leave password empty
       await tester.enterText(find.byType(TextFormField).first, 'coach@trainz.app');
       await tester.tap(find.text('Log In to Trainer Portal'));
       await tester.pumpAndSettle();
-      expect(find.text('Please enter your password.'), findsOneWidget);
+      expect(find.text('Password is required.'), findsOneWidget);
 
       // Tap Apply to Join -> TrainerRegisterScreen
       await tester.tap(find.text('Apply to Join'));

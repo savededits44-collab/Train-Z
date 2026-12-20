@@ -224,16 +224,6 @@ class TrainerAuthController extends ChangeNotifier {
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return false;
-    } on FirebaseException catch (e) {
-      _setLoading(false);
-      if (e.code == 'permission-denied') {
-        _setError(
-          'Database permission denied. Please publish firestore.rules in Firebase Console.',
-        );
-      } else {
-        _setError('Database error (${e.code}). Please try again.');
-      }
-      return false;
     } on TrainZException catch (e) {
       if (e is! AuthException || !e.message.startsWith('Too many attempts')) {
         await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
@@ -244,7 +234,13 @@ class TrainerAuthController extends ChangeNotifier {
     } on FirebaseException catch (e) {
       await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
       _setLoading(false);
-      _setError(e.message ?? 'Could not save your trainer profile. Please try again.');
+      if (e.code == 'permission-denied') {
+        _setError(
+          'Database permission denied. Please publish firestore.rules in Firebase Console.',
+        );
+      } else {
+        _setError(e.message ?? 'Could not save your trainer profile. Please try again.');
+      }
       return false;
     } catch (_) {
       await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);

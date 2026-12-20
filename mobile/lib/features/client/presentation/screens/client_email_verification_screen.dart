@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../../../core/utils/validators.dart';
+import '../../../../screens/onboarding/role_selection_screen.dart';
 import '../../../../services/auth_service.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../controllers/client_auth_controller.dart';
 import 'client_home_screen.dart';
-import 'client_login_screen.dart';
 import 'client_profile_setup_screen.dart';
 
 /// Screen requiring the client to verify their email address via a 6-digit
@@ -138,8 +138,9 @@ class _ClientEmailVerificationScreenState
   Future<void> _handleSignOut() async {
     await _authController.signOut();
     if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const ClientLoginScreen()),
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const RoleSelectionScreen()),
+      (route) => false,
     );
   }
 

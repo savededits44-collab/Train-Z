@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../screens/onboarding/role_selection_screen.dart';
 import '../../../../services/client_settings_service.dart';
 import '../../../../widgets/app_widgets.dart';
-import 'client_login_screen.dart';
 
 const Color kDanger = Color(0xFFDC2626);
 
@@ -122,7 +122,7 @@ class _ClientAccountDeletionScreenState
               onPressed: () {
                 Navigator.pop(ctx);
                 Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (_) => const ClientLoginScreen()),
+                  MaterialPageRoute(builder: (_) => const RoleSelectionScreen()),
                   (route) => false,
                 );
               },

@@ -7,11 +7,11 @@ import '../../../../services/firestore_service.dart';
 import '../../../../shared/models/client_profile_model.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../screens/onboarding/role_selection_screen.dart';
 import 'client_account_deletion_screen.dart';
 import 'client_account_security_screen.dart';
 import 'client_help_support_screen.dart';
 import 'client_legal_screen.dart';
-import 'client_login_screen.dart';
 import 'client_notification_preferences_screen.dart';
 import 'client_personal_info_screen.dart';
 import 'client_privacy_settings_screen.dart';
@@ -105,7 +105,7 @@ class _ClientSettingsScreenState extends State<ClientSettingsScreen> {
       await _settingsService.signOut();
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const ClientLoginScreen()),
+        MaterialPageRoute(builder: (_) => const RoleSelectionScreen()),
         (route) => false,
       );
     }

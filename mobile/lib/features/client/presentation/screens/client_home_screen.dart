@@ -56,19 +56,98 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
   String _selectedSpecialty = 'All';
   String _sortBy = 'rating'; // 'rating', 'experience', 'relevance'
   int _trainerLimit = 10;
+  DateTime? _lastLimitBumpAt;
   TrainerFilterState _filterState = const TrainerFilterState();
+
+  // Cached streams so setState (search, tabs, filters) never recreates Firestore listeners
+  Stream<UserModel?>? _userProfileStream;
+  Stream<List<TrainingPlanModel>>? _trainingPlansStream;
+
+  String? _cachedUid;
+  Stream<ClientProfileModel?>? _clientProfileStream;
+  Stream<List<BookingModel>>? _clientBookingsStream;
+  Stream<SessionCreditModel?>? _clientCreditsStream;
+  Stream<int>? _unreadCountStream;
+  Stream<List<ConversationModel>>? _conversationsStream;
+  Stream<List<SupportTicketModel>>? _supportTicketsStream;
+
+  Gender? _cachedHomeGender;
+  String? _cachedHomeCityId;
+  Stream<List<TrainerDisplayModel>>? _homeTrainersStream;
+
+  Gender? _cachedDiscoverGender;
+  String? _cachedDiscoverCityId;
+  int? _cachedDiscoverLimit;
+  Stream<List<TrainerDisplayModel>>? _discoverTrainersStream;
+
+  void _ensureUidStreams(String uid) {
+    if (_cachedUid == uid && _clientProfileStream != null) return;
+    _cachedUid = uid;
+    _clientProfileStream = FirestoreService().streamClientProfile(uid);
+    _clientBookingsStream = FirestoreService().streamClientBookings(uid);
+    _clientCreditsStream = CreditService().streamClientCredits(uid);
+    _unreadCountStream = ChatService.instance.streamClientTotalUnreadCount(uid);
+    _conversationsStream = ChatService.instance.streamClientConversations(uid);
+    _supportTicketsStream = SupportService.instance.streamClientTickets(uid);
+  }
+
+  Stream<List<TrainerDisplayModel>> _getHomeTrainersStream(
+    Gender gender,
+    String cityId,
+  ) {
+    if (_homeTrainersStream == null ||
+        _cachedHomeGender != gender ||
+        _cachedHomeCityId != cityId) {
+      _cachedHomeGender = gender;
+      _cachedHomeCityId = cityId;
+      _homeTrainersStream = FirestoreService().streamApprovedTrainersDisplay(
+        clientGender: gender,
+        cityId: cityId,
+      );
+    }
+    return _homeTrainersStream!;
+  }
+
+  Stream<List<TrainerDisplayModel>> _getDiscoverTrainersStream(
+    Gender gender,
+    String cityId,
+  ) {
+    if (_discoverTrainersStream == null ||
+        _cachedDiscoverGender != gender ||
+        _cachedDiscoverCityId != cityId ||
+        _cachedDiscoverLimit != _trainerLimit) {
+      _cachedDiscoverGender = gender;
+      _cachedDiscoverCityId = cityId;
+      _cachedDiscoverLimit = _trainerLimit;
+      _discoverTrainersStream = FirestoreService().streamApprovedTrainersDisplay(
+        clientGender: gender,
+        cityId: cityId,
+        limit: _trainerLimit,
+      );
+    }
+    return _discoverTrainersStream!;
+  }
 
   @override
   void initState() {
     super.initState();
     _currentTab = widget.initialTab;
+    _userProfileStream = AuthService().currentUserProfileStream;
+    _trainingPlansStream = FirestoreService().streamTrainingPlans();
     _findTrainerScrollController.addListener(_onFindTrainerScroll);
   }
 
   void _onFindTrainerScroll() {
+    if (_trainerLimit >= 100) return;
     if (_findTrainerScrollController.hasClients &&
         _findTrainerScrollController.position.pixels >=
             _findTrainerScrollController.position.maxScrollExtent - 200) {
+      final now = DateTime.now();
+      if (_lastLimitBumpAt != null &&
+          now.difference(_lastLimitBumpAt!).inMilliseconds < 600) {
+        return;
+      }
+      _lastLimitBumpAt = now;
       if (mounted) {
         setState(() {
           _trainerLimit += 10;
@@ -124,9 +203,10 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
       user = null;
     }
     final uid = user?.uid ?? '';
+    _ensureUidStreams(uid);
 
     return StreamBuilder<UserModel?>(
-      stream: AuthService().currentUserProfileStream,
+      stream: _userProfileStream,
       builder: (context, userSnap) {
         final clientUser = userSnap.data;
         final clientGender = clientUser?.gender ?? Gender.male;
@@ -140,7 +220,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
             final cityName = loc.currentCityName;
 
             return StreamBuilder<ClientProfileModel?>(
-              stream: FirestoreService().streamClientProfile(uid),
+              stream: _clientProfileStream,
               builder: (context, profileSnap) {
                 final clientProfile = profileSnap.data;
                 final preferredVenue = clientProfile?.preferredTrainingLocation ?? loc.currentVenue;
@@ -301,7 +381,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                 ],
               ),
               bottomNavigationBar: StreamBuilder<int>(
-                stream: ChatService.instance.streamClientTotalUnreadCount(uid),
+                stream: _unreadCountStream,
                 builder: (context, unreadSnap) {
                   return ClientBottomNav(
                     currentIndex: _currentTab,
@@ -465,7 +545,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
 
           // ── 2. Real-time Session Credits Card (Double-Entry Balance) ──
           StreamBuilder<SessionCreditModel?>(
-            stream: CreditService().streamClientCredits(uid),
+            stream: _clientCreditsStream,
             builder: (context, creditSnap) {
               final credits = creditSnap.data;
               final available = credits?.availableBalance ?? 0;
@@ -627,7 +707,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
           const SizedBox(height: 12),
 
           StreamBuilder<List<BookingModel>>(
-            stream: FirestoreService().streamClientBookings(uid),
+            stream: _clientBookingsStream,
             builder: (context, bookingSnap) {
               if (bookingSnap.connectionState == ConnectionState.waiting) {
                 return const Center(
@@ -736,10 +816,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
           const SizedBox(height: 12),
 
           StreamBuilder<List<TrainerDisplayModel>>(
-            stream: FirestoreService().streamApprovedTrainersDisplay(
-              clientGender: clientGender,
-              cityId: selectedCityId,
-            ),
+            stream: _getHomeTrainersStream(clientGender, selectedCityId),
             builder: (context, trainerSnap) {
               if (trainerSnap.connectionState == ConnectionState.waiting) {
                 return const Center(
@@ -822,7 +899,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
           const SizedBox(height: 14),
 
           StreamBuilder<List<TrainingPlanModel>>(
-            stream: FirestoreService().streamTrainingPlans(),
+            stream: _trainingPlansStream,
             builder: (context, planSnap) {
               List<TrainingPlanModel> plans = planSnap.data ?? [];
 
@@ -1204,10 +1281,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
           // ── Live Trainer Stream List ──
           Expanded(
             child: StreamBuilder<List<TrainerDisplayModel>>(
-              stream: FirestoreService().streamApprovedTrainersDisplay(
-                clientGender: clientGender,
-                cityId: effectiveCityId,
-              ),
+              stream: _getDiscoverTrainersStream(clientGender, effectiveCityId),
               builder: (context, trainerSnap) {
                 if (trainerSnap.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator(color: kDark));
@@ -1560,14 +1634,14 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
           // Message Thread Previews
           Expanded(
             child: StreamBuilder<List<ConversationModel>>(
-              stream: ChatService.instance.streamClientConversations(uid),
+              stream: _conversationsStream,
               builder: (context, snap) {
                 final conversations = snap.data ?? [];
 
                 if (conversations.isEmpty) {
                   // Check if client has any booked trainers to start conversations with
                   return StreamBuilder<List<BookingModel>>(
-                    stream: FirestoreService().streamClientBookings(uid),
+                    stream: _clientBookingsStream,
                     builder: (context, bookingSnap) {
                       final bookings = bookingSnap.data ?? [];
                       final uniqueBookedTrainers = <String, BookingModel>{};
@@ -2293,7 +2367,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                 ),
                 const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF3F4F6)),
                 StreamBuilder<List<SupportTicketModel>>(
-                  stream: SupportService.instance.streamClientTickets(uid),
+                  stream: _supportTicketsStream,
                   builder: (context, snap) {
                     final tickets = snap.data ?? [];
                     final activeCount = tickets.where((t) => t.isActive).length;

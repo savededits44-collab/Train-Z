@@ -17,19 +17,15 @@ void main() async {
     debugPrint('Firebase initialization notice: $e');
   }
 
-  // Initialize central application-wide location service (defaults to Pune, Maharashtra)
-  try {
-    await LocationService.instance.initialize();
-  } catch (e) {
-    debugPrint('LocationService initialization notice: $e');
-  }
-
-  // Initialize push notification service (FCM)
-  try {
-    await PushNotificationService.instance.initialize();
-  } catch (e) {
-    debugPrint('PushNotificationService initialization notice: $e');
-  }
+  // Initialize LocationService & PushNotificationService in parallel without blocking cold start unnecessarily
+  await Future.wait([
+    LocationService.instance.initialize().catchError((e) {
+      debugPrint('LocationService initialization notice: $e');
+    }),
+    PushNotificationService.instance.initialize().catchError((e) {
+      debugPrint('PushNotificationService initialization notice: $e');
+    }),
+  ]);
 
   // Set system UI style for ultra-clean edge-to-edge light luxury
   SystemChrome.setSystemUIOverlayStyle(
