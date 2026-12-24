@@ -5,8 +5,11 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../features/client/client_feature.dart';
 import '../features/trainer/trainer_feature.dart';
 import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
 import '../services/trainer_profile_service.dart';
+import '../shared/models/client_profile_model.dart';
 import '../shared/models/trainer_profile_model.dart';
+import '../shared/models/user_model.dart';
 import '../widgets/app_widgets.dart';
 import 'onboarding/role_selection_screen.dart';
 import 'trainer/trainer_dashboard.dart';
@@ -36,8 +39,11 @@ class _LoginScreenState extends State<LoginScreen>
       const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.white,
+        statusBarBrightness: Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarDividerColor: Colors.transparent,
         systemNavigationBarIconBrightness: Brightness.dark,
+        systemNavigationBarContrastEnforced: false,
       ),
     );
 
@@ -86,16 +92,55 @@ class _LoginScreenState extends State<LoginScreen>
           return;
         }
       }
-      Navigator.of(context).pushReplacement(
+      if (role.toLowerCase() == 'client') {
+        final uid = FirebaseAuth.instance.currentUser?.uid;
+        if (uid != null && uid.isNotEmpty) {
+          Future.wait([
+            AuthService().getUserModel(uid),
+            FirestoreService().getClientProfile(uid),
+          ]).then((results) {
+            if (!mounted) return;
+            final userModel = results[0] as UserModel?;
+            final clientProfile = results[1] as ClientProfileModel?;
+            final hasAllDetails = ClientProfileModel.hasRequiredDetails(
+              user: userModel,
+              profile: clientProfile,
+            );
+            Navigator.of(context).pushAndRemoveUntil(
+              MaterialPageRoute(
+                builder: (_) => hasAllDetails
+                    ? const ClientHomeScreen()
+                    : ClientRequiredProfileScreen(
+                        initialUser: userModel,
+                        initialProfile: clientProfile,
+                      ),
+              ),
+              (route) => false,
+            );
+          }).catchError((_) {
+            if (!mounted) return;
+            Navigator.of(context).pushAndRemoveUntil(
+              MaterialPageRoute(
+                builder: (_) => const ClientRequiredProfileScreen(),
+              ),
+              (route) => false,
+            );
+          });
+          return;
+        }
+      }
+      Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(
           builder: (_) => const ClientHomeScreen(),
         ),
+        (route) => false,
       );
     } else if (role?.toLowerCase() == 'client') {
-      Navigator.of(context).pushReplacement(
+      Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(
-          builder: (_) => const ClientProfileSetupScreen(),
+          builder: (_) => const ClientRequiredProfileScreen(),
         ),
+        (route) => false,
       );
     } else {
       // Role selection and onboarding needed

@@ -614,7 +614,9 @@ class TrainerAuthController extends ChangeNotifier {
     }
 
     switch (trainerProfile.verificationStatus) {
+      case TrainerVerificationStatus.draft:
       case TrainerVerificationStatus.pending:
+      case TrainerVerificationStatus.changesRequested:
         return TrainerAuthNavigationTarget.pendingApproval;
       case TrainerVerificationStatus.rejected:
         return TrainerAuthNavigationTarget.rejected;

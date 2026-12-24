@@ -2,17 +2,20 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
-import '../../../../core/errors/app_exceptions.dart';
 import '../../../../services/booking_service.dart';
+import '../../../../services/client_address_service.dart';
 import '../../../../services/firestore_service.dart';
 import '../../../../services/location_service.dart';
-import '../../../../shared/models/gym_model.dart';
+import '../../../../shared/models/client_address_model.dart';
 import '../../../../shared/models/trainer_availability_model.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../shared/models/training_plan_model.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 import 'client_booking_confirmation_screen.dart';
+import 'saved_locations_screen.dart';
+import 'workout_location_screen.dart';
 
 /// Supported training location modes
 enum TrainingLocationMode {
@@ -50,15 +53,10 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
   String? _selectedEndTime;
   late TextEditingController _notesController;
 
-  // Commercial Gym Selection State
-  late List<GymModel> _partnerGyms;
-  GymModel? _selectedGym;
-  late TextEditingController _gymNameController;
-  late TextEditingController _gymAddressController;
-  late TextEditingController _gymMapsUrlController;
-  double? _gymLat;
-  double? _gymLng;
-  bool _isCustomGym = false;
+  // Saved Client Workout Location State (required before booking; exact address revealed post-payment)
+  ClientAddressModel? _selectedWorkoutAddress;
+  bool _isLoadingWorkoutAddress = true;
+  String? _workoutAddressLoadError;
 
   bool _isSubmitting = false;
   String? _errorMessage;
@@ -83,97 +81,90 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
     _selectedEndTime = '08:00 AM';
     _notesController = TextEditingController();
 
-    // Curated commercial partner gyms for trainer's city
-    final gyms = LocationService.instance.getCommercialGymsForCity(widget.trainer.cityId);
-    final baseGyms = gyms.isNotEmpty ? List<GymModel>.from(gyms) : List<GymModel>.from(LocationService.curatedPartnerGyms);
-    if (widget.trainer.gymName != null && widget.trainer.gymName!.trim().isNotEmpty) {
-      final tGymName = widget.trainer.gymName!.trim();
-      if (!baseGyms.any((g) => g.name.toLowerCase() == tGymName.toLowerCase())) {
-        baseGyms.insert(
-          0,
-          GymModel(
-            id: 'gym_trainer_primary',
-            name: tGymName,
-            address: widget.trainer.profile.primaryGymAddress ?? '$tGymName Commercial Facility, Pune',
-            city: widget.trainer.cityId ?? 'Pune',
-            latitude: widget.trainer.effectiveLat ?? 18.5204,
-            longitude: widget.trainer.effectiveLng ?? 73.8567,
-            mapsUrl: 'https://maps.google.com/?q=${widget.trainer.effectiveLat ?? 18.5204},${widget.trainer.effectiveLng ?? 73.8567}',
-            partnershipStatus: GymPartnershipStatus.active,
-          ),
-        );
-      }
-    }
-    _partnerGyms = baseGyms;
-    _selectedGym = _partnerGyms.isNotEmpty ? _partnerGyms.first : null;
-
-    _gymNameController = TextEditingController(
-      text: _selectedGym?.name ?? widget.trainer.gymName ?? 'Gold\'s Gym Kalyani Nagar',
-    );
-    _gymAddressController = TextEditingController(
-      text: _selectedGym?.address ?? 'Kalyani Nagar, Pune, Maharashtra 411006',
-    );
-    _gymMapsUrlController = TextEditingController(
-      text: _selectedGym?.mapsUrl ?? 'https://maps.google.com/?q=18.5463,73.9033',
-    );
-    _gymLat = _selectedGym?.latitude ?? 18.5463;
-    _gymLng = _selectedGym?.longitude ?? 73.9033;
+    _loadDefaultWorkoutAddress();
   }
 
   @override
   void dispose() {
-    _gymNameController.dispose();
-    _gymAddressController.dispose();
-    _gymMapsUrlController.dispose();
     _notesController.dispose();
     super.dispose();
   }
 
-  /// Accurate distance in km between trainer active location and selected gym using Haversine formula
-  double? get calculatedTravelDistanceKm {
-    final gLat = _gymLat ?? _selectedGym?.latitude;
-    final gLng = _gymLng ?? _selectedGym?.longitude;
-    final tLat = widget.trainer.effectiveLat;
-    final tLng = widget.trainer.effectiveLng;
-    if (gLat == null || gLng == null || tLat == null || tLng == null) return null;
-    return calculateHaversineDistanceKm(tLat, tLng, gLat, gLng);
+  Future<void> _loadDefaultWorkoutAddress() async {
+    setState(() {
+      _isLoadingWorkoutAddress = true;
+      _workoutAddressLoadError = null;
+    });
+    try {
+      final address = await ClientAddressService.instance
+          .getDefaultAddress(widget.clientId);
+      if (!mounted) return;
+      setState(() {
+        _selectedWorkoutAddress = address;
+        _isLoadingWorkoutAddress = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingWorkoutAddress = false;
+        _workoutAddressLoadError =
+            'Could not load your saved workout location. Please retry.';
+      });
+    }
   }
 
-  /// Whether selected gym is within trainer's travel radius
+  Future<void> _openChangeWorkoutLocation() async {
+    HapticFeedback.lightImpact();
+    final picked = await Navigator.of(context).push<ClientAddressModel>(
+      appleRoute(
+        SavedLocationsScreen(
+          clientId: widget.clientId,
+          selectMode: true,
+          selectedAddressId: _selectedWorkoutAddress?.id,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (picked != null) {
+      setState(() {
+        _selectedWorkoutAddress = picked;
+        _workoutAddressLoadError = null;
+        _errorMessage = null;
+      });
+    } else {
+      // Refresh in case the default was edited/deleted while on Saved Locations.
+      _loadDefaultWorkoutAddress();
+    }
+  }
+
+  Future<void> _openAddWorkoutLocation() async {
+    HapticFeedback.lightImpact();
+    final saved = await Navigator.of(context).push<ClientAddressModel>(
+      appleRoute(const WorkoutLocationScreen(popWithAddress: true)),
+    );
+    if (!mounted || saved == null) return;
+    setState(() {
+      _selectedWorkoutAddress = saved;
+      _workoutAddressLoadError = null;
+      _errorMessage = null;
+    });
+  }
+
+  /// Accurate distance in km between trainer active location and selected workout address
+  /// computed strictly in-memory so exact client coordinates are never saved pre-payment.
+  double? get calculatedTravelDistanceKm {
+    final addr = _selectedWorkoutAddress;
+    final tLat = widget.trainer.effectiveLat;
+    final tLng = widget.trainer.effectiveLng;
+    if (addr == null || tLat == null || tLng == null) return null;
+    return calculateHaversineDistanceKm(tLat, tLng, addr.latitude, addr.longitude);
+  }
+
+  /// Whether selected workout address is within trainer's travel radius
   bool get isWithinTravelRadius {
     final dist = calculatedTravelDistanceKm;
     if (dist == null) return true;
     return dist <= widget.trainer.travelRadiusKm;
-  }
-
-  /// Select a partner gym
-  void _selectPartnerGym(GymModel gym) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      _selectedGym = gym;
-      _isCustomGym = false;
-      _gymNameController.text = gym.name;
-      _gymAddressController.text = gym.address;
-      _gymMapsUrlController.text = gym.mapsUrl ?? 'https://maps.google.com/?q=${gym.latitude},${gym.longitude}';
-      _gymLat = gym.latitude;
-      _gymLng = gym.longitude;
-      _errorMessage = null;
-    });
-  }
-
-  /// Switch to custom commercial gym entry
-  void _enableCustomGym() {
-    HapticFeedback.selectionClick();
-    setState(() {
-      _selectedGym = null;
-      _isCustomGym = true;
-      _gymNameController.clear();
-      _gymAddressController.clear();
-      _gymMapsUrlController.clear();
-      _gymLat = widget.trainer.effectiveLat;
-      _gymLng = widget.trainer.effectiveLng;
-      _errorMessage = null;
-    });
   }
 
   /// Min booking date (today)
@@ -257,26 +248,28 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
       return;
     }
 
-    // 4. Gym name and address check
-    final gymName = _gymNameController.text.trim();
-    final gymAddress = _gymAddressController.text.trim();
-    if (gymName.isEmpty || gymAddress.isEmpty) {
-      setState(() => _errorMessage = 'Please specify both commercial gym name and complete address.');
-      return;
-    }
-
-    // 5. Commercial Gym verification: reject residential / outdoor addresses
-    if (isProhibitedTrainingLocation(gymName) || isProhibitedTrainingLocation(gymAddress)) {
+    // 4. Saved Workout Location is required before booking (bypasses legacy gym-only restriction).
+    final workoutAddress = _selectedWorkoutAddress;
+    if (workoutAddress == null) {
       setState(() => _errorMessage =
-          'All TRAIN Z personal training sessions take place exclusively at commercial gyms. Please select or enter a verified commercial gym facility.');
+          'Please add or select a Workout Location before booking.');
       return;
     }
 
-    // 6. Travel Radius check
+    // 5. Service area check on selected workout city
+    if (!ClientAddressModel.isCityInServiceArea(
+      workoutAddress.city,
+      LocationService.instance.activeCities,
+    )) {
+      setState(() => _errorMessage = ClientAddressModel.outOfServiceAreaMessage);
+      return;
+    }
+
+    // 6. Travel Radius check (computed in-memory without exposing exact coords pre-payment)
     final dist = calculatedTravelDistanceKm;
     if (dist != null && dist > widget.trainer.travelRadiusKm) {
       setState(() => _errorMessage =
-          'Selected gym is ${dist.toStringAsFixed(1)} km away, which exceeds Coach ${widget.trainer.displayName}\'s travel radius of ${widget.trainer.travelRadiusKm.toStringAsFixed(0)} km. Please select a gym closer to the coach.');
+          'Selected location is ${dist.toStringAsFixed(1)} km away, which exceeds Coach ${widget.trainer.displayName}\'s travel radius of ${widget.trainer.travelRadiusKm.toStringAsFixed(0)} km. Please choose a closer location or another coach.');
       return;
     }
 
@@ -313,9 +306,8 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
           : 'TRAIN Z Athlete';
       final athletePhone = currentUser?.phoneNumber;
 
-      final fullLocation = '$gymName, $gymAddress';
-
-      // 1. Create booking request with status PENDING (No charge at this stage)
+      // 1. Create booking request with status PENDING.
+      // Store ONLY area & city pre-payment; exact address is revealed by Cloud Function post-payment.
       final bookingRequest = await BookingService.instance.createBookingRequest(
         clientName: athleteName,
         clientPhone: athletePhone ?? '+919820154321',
@@ -323,13 +315,8 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
         startTime: _selectedStartTime!,
         endTime: _selectedEndTime!,
         workoutType: widget.plan.title,
-        meetingLocation: fullLocation,
-        gymId: _selectedGym?.id,
-        gymName: gymName,
-        gymAddress: gymAddress,
-        gymLat: _gymLat ?? _selectedGym?.latitude,
-        gymLng: _gymLng ?? _selectedGym?.longitude,
-        gymMapsUrl: _gymMapsUrlController.text.trim(),
+        meetingLocation: workoutAddress.publicAreaCity,
+        workoutLocation: workoutAddress.toPublicBookingMap(),
         trainerTravelDistanceKm: dist,
         packageId: widget.plan.id,
         packagePrice: widget.plan.price,
@@ -448,7 +435,6 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
       ),
       // ── BOTTOM ACTION BAR ──
       bottomSheet: Container(
-        padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 20),
         decoration: BoxDecoration(
           color: Colors.white,
           border: const Border(top: BorderSide(color: Color(0xFFEEEEEE))),
@@ -461,7 +447,10 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
           ],
         ),
         child: SafeArea(
-          child: Row(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 12),
+            child: Row(
             children: [
               Expanded(
                 child: Column(
@@ -535,6 +524,7 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),
@@ -1068,8 +1058,9 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
     );
   }
 
-  // ── 4. Training Location & Commercial Gym Selection ──
+  // ── 4. Saved Workout Location (Area & City shown pre-payment) ──
   Widget _buildTrainingLocationSection(double sf) {
+    final addr = _selectedWorkoutAddress;
     final dist = calculatedTravelDistanceKm;
     final maxRadius = widget.trainer.travelRadiusKm;
     final withinRadius = isWithinTravelRadius;
@@ -1081,7 +1072,7 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              'Commercial Gym Location',
+              'Workout Location',
               style: TextStyle(
                 fontFamily: 'Outfit',
                 fontSize: (15.0 * sf).clamp(13.5, 17.0),
@@ -1089,252 +1080,306 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
                 color: kDark,
               ),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: const Color(0xFFDCFCE7),
-                borderRadius: BorderRadius.circular(6),
+            TextButton(
+              onPressed: _isLoadingWorkoutAddress
+                  ? null
+                  : (addr != null
+                      ? _openChangeWorkoutLocation
+                      : _openAddWorkoutLocation),
+              style: TextButton.styleFrom(
+                foregroundColor: kDark,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              child: const Row(
-                children: [
-                  Icon(Icons.verified, size: 12, color: Color(0xFF16A34A)),
-                  SizedBox(width: 4),
-                  Text(
-                    'Gym Exclusive',
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF16A34A),
-                    ),
-                  ),
-                ],
+              child: Text(
+                addr != null ? 'Change' : 'Add Location',
+                style: const TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  decoration: TextDecoration.underline,
+                ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 4),
-        Text(
-          'Choose the commercial gym where you want to train. Coach travels to your gym.',
-          style: TextStyle(
-            fontFamily: 'Outfit',
-            fontSize: (11.0 * sf).clamp(10.0, 12.0),
-            color: kGrey,
-          ),
-        ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
 
-        // Quick Selector: Verified Commercial Partner Gyms
-        SizedBox(
-          height: 38,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              ..._partnerGyms.map((gym) {
-                final isSelected = !_isCustomGym && _selectedGym?.id == gym.id;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(
-                      gym.name,
-                      style: TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: 11.5,
-                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                        color: isSelected ? kLime : kDark,
-                      ),
-                    ),
-                    selected: isSelected,
-                    onSelected: (_) => _selectPartnerGym(gym),
-                    selectedColor: kDark,
-                    backgroundColor: Colors.white,
-                    side: BorderSide(
-                      color: isSelected ? kDark : const Color(0xFFE5E7EB),
-                    ),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                );
-              }),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(
-                    '+ Other Commercial Gym',
-                    style: TextStyle(
+        if (_isLoadingWorkoutAddress)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE5E7EB)),
+            ),
+            child: const Row(
+              children: [
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: kDark),
+                ),
+                SizedBox(width: 12),
+                Text(
+                  'Loading your workout location...',
+                  style: TextStyle(fontFamily: 'Outfit', fontSize: 13, color: kGrey),
+                ),
+              ],
+            ),
+          )
+        else if (_workoutAddressLoadError != null)
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFFCA5A5)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.error_outline, size: 18, color: Color(0xFFDC2626)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _workoutAddressLoadError!,
+                    style: const TextStyle(
                       fontFamily: 'Outfit',
-                      fontSize: 11.5,
-                      fontWeight: _isCustomGym ? FontWeight.w600 : FontWeight.w500,
-                      color: _isCustomGym ? kLime : kDark,
+                      fontSize: 12,
+                      color: Color(0xFFB91C1C),
                     ),
                   ),
-                  selected: _isCustomGym,
-                  onSelected: (_) => _enableCustomGym(),
-                  selectedColor: kDark,
-                  backgroundColor: Colors.white,
-                  side: BorderSide(
-                    color: _isCustomGym ? kDark : const Color(0xFFE5E7EB),
-                  ),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Gym Name Input
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE5E5E5)),
-          ),
-          child: TextField(
-            controller: _gymNameController,
-            onChanged: (_) => setState(() {}),
-            style: const TextStyle(fontFamily: 'Outfit', fontSize: 13, color: kDark),
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Iconsax.building, color: kDark, size: 20),
-              hintText: 'Commercial gym name (e.g. Gold\'s Gym, Cult.fit)',
-              hintStyle: TextStyle(fontFamily: 'Outfit', fontSize: 12, color: kGrey),
-              border: InputBorder.none,
-              contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                TextButton(
+                  onPressed: _loadDefaultWorkoutAddress,
+                  child: const Text('Retry'),
+                ),
+              ],
             ),
-          ),
-        ),
-        const SizedBox(height: 8),
-
-        // Gym Complete Address Input
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE5E5E5)),
-          ),
-          child: TextField(
-            controller: _gymAddressController,
-            onChanged: (_) => setState(() {}),
-            style: const TextStyle(fontFamily: 'Outfit', fontSize: 13, color: kDark),
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Iconsax.location, color: kDark, size: 20),
-              hintText: 'Complete commercial gym address & area',
-              hintStyle: TextStyle(fontFamily: 'Outfit', fontSize: 12, color: kGrey),
-              border: InputBorder.none,
-              contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          )
+        else if (addr == null)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFFDE68A)),
             ),
-          ),
-        ),
-        const SizedBox(height: 8),
-
-        // Google Maps Link / Pin Input
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE5E5E5)),
-          ),
-          child: TextField(
-            controller: _gymMapsUrlController,
-            onChanged: (_) => setState(() {}),
-            style: const TextStyle(fontFamily: 'Outfit', fontSize: 13, color: kDark),
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Iconsax.map, color: kDark, size: 20),
-              hintText: 'Google Maps pin / link (optional for navigation)',
-              hintStyle: TextStyle(fontFamily: 'Outfit', fontSize: 12, color: kGrey),
-              border: InputBorder.none,
-              contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-
-        // ── LIVE TRAVEL DISTANCE & TRAVEL RADIUS INDICATOR ──
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: withinRadius ? const Color(0xFFF0FDF4) : const Color(0xFFFFFBEB),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: withinRadius ? const Color(0xFFBBF7D0) : const Color(0xFFFDE68A),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    withinRadius ? Iconsax.routing_2 : Iconsax.warning_2,
-                    size: 16,
-                    color: withinRadius ? const Color(0xFF15803D) : const Color(0xFFB45309),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      withinRadius
-                          ? 'Within Coach Travel Radius (${dist?.toStringAsFixed(1) ?? '...'} km / max ${maxRadius.toStringAsFixed(0)} km)'
-                          : 'Exceeds Coach Travel Radius (${dist?.toStringAsFixed(1) ?? '...'} km / max ${maxRadius.toStringAsFixed(0)} km)',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Iconsax.location_cross, size: 18, color: Color(0xFFB45309)),
+                    SizedBox(width: 8),
+                    Text(
+                      'Location required before booking',
                       style: TextStyle(
                         fontFamily: 'Outfit',
-                        fontSize: 12,
+                        fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: withinRadius ? const Color(0xFF15803D) : const Color(0xFFB45309),
+                        color: Color(0xFF92400E),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                withinRadius
-                    ? 'Coach ${widget.trainer.displayName} will travel from ${widget.trainer.effectiveLocationName} to your chosen gym. Travel expenses are included in your package pricing.'
-                    : 'The selected gym is beyond Coach ${widget.trainer.displayName}\'s travel radius of ${maxRadius.toStringAsFixed(0)} km from ${widget.trainer.effectiveLocationName}. Please select a gym closer to the coach or pick another coach.',
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: 11,
-                  color: withinRadius ? const Color(0xFF166534) : const Color(0xFF92400E),
-                  height: 1.35,
+                  ],
                 ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-
-        // Commercial Gym Policy Callout
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF3F4F6),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.shield_outlined, size: 16, color: Color(0xFF16A34A)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'All TRAIN Z personal training sessions take place exclusively at verified commercial gym facilities. TRAIN Z establishes commercial arrangements and pays participating gyms for session hosting.',
+                const SizedBox(height: 6),
+                const Text(
+                  'Add where your trainer should come. Your exact address stays hidden until payment is confirmed.',
                   style: TextStyle(
                     fontFamily: 'Outfit',
-                    fontSize: (10.0 * sf).clamp(9.0, 11.5),
-                    color: const Color(0xFF4B5563),
-                    fontWeight: FontWeight.w500,
+                    fontSize: 11.5,
+                    color: Color(0xFF78350F),
+                    height: 1.35,
                   ),
                 ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: _openAddWorkoutLocation,
+                    icon: const Icon(Iconsax.add, size: 16),
+                    label: const Text(
+                      'Add Workout Location',
+                      style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: kDark,
+                      foregroundColor: kLime,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      elevation: 0,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else ...[
+          Material(
+            color: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: const BorderSide(color: Color(0xFFE5E7EB)),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: _openChangeWorkoutLocation,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF3F4F6),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            addr.isHomeLabel ? Iconsax.home_2 : Iconsax.location,
+                            size: 18,
+                            color: kDark,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    addr.label,
+                                    style: const TextStyle(
+                                      fontFamily: 'Outfit',
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: kDark,
+                                    ),
+                                  ),
+                                  if (addr.isDefault) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFDCFCE7),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: const Text(
+                                        'Default',
+                                        style: TextStyle(
+                                          fontFamily: 'Outfit',
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF15803D),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                addr.publicAreaCity,
+                                style: const TextStyle(
+                                  fontFamily: 'Outfit',
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: Color(0xFF4B5563),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.arrow_forward_ios,
+                          size: 13,
+                          color: Color(0xFF9CA3AF),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF3F4F6),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.lock_outline, size: 14, color: Color(0xFF16A34A)),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Your trainer sees only your area and city until payment is confirmed.',
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: 10.5,
+                                color: Color(0xFF4B5563),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ],
+            ),
           ),
-        ),
+          const SizedBox(height: 10),
+
+          // ── Live Travel Distance & Coach Radius Indicator ──
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: withinRadius ? const Color(0xFFF0FDF4) : const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: withinRadius ? const Color(0xFFBBF7D0) : const Color(0xFFFDE68A),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  withinRadius ? Iconsax.routing_2 : Iconsax.warning_2,
+                  size: 16,
+                  color: withinRadius ? const Color(0xFF15803D) : const Color(0xFFB45309),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    withinRadius
+                        ? 'Within Coach Travel Radius (${dist?.toStringAsFixed(1) ?? '...'} km / max ${maxRadius.toStringAsFixed(0)} km)'
+                        : 'Exceeds Coach Travel Radius (${dist?.toStringAsFixed(1) ?? '...'} km / max ${maxRadius.toStringAsFixed(0)} km)',
+                    style: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: withinRadius ? const Color(0xFF15803D) : const Color(0xFFB45309),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
 
   // ── 5. Booking Summary Breakdown ──
   Widget _buildBookingSummaryCard(double sf) {
-    final gymName = _gymNameController.text.trim().isNotEmpty
-        ? _gymNameController.text.trim()
-        : 'Selected Commercial Gym';
+    final locationSummary = _selectedWorkoutAddress?.publicAreaCity ?? 'Not selected';
     final dist = calculatedTravelDistanceKm;
 
     return Container(
@@ -1369,7 +1414,7 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
           _buildSummaryLine('Session Duration', '60 Minutes'),
           _buildSummaryLine('Scheduled Date', '${_selectedDate.day} ${_getShortMonth(_selectedDate.month)} ${_selectedDate.year}'),
           _buildSummaryLine('Time Slot', _selectedStartTime != null ? '$_selectedStartTime - $_selectedEndTime' : 'Pending Selection'),
-          _buildSummaryLine('Training Gym', gymName),
+          _buildSummaryLine('Workout Location', locationSummary),
           if (dist != null)
             _buildSummaryLine('Coach Travel Distance', '${dist.toStringAsFixed(1)} km (Included)'),
           const Divider(height: 18, color: Color(0xFFF0F0F0)),

@@ -6,6 +6,7 @@ import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../controllers/client_auth_controller.dart';
 import '../widgets/client_gender_selector.dart';
+import '../widgets/client_workout_time_selector.dart';
 import 'client_email_verification_screen.dart';
 import 'client_login_screen.dart';
 
@@ -28,6 +29,7 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
   final ClientAuthController _authController = ClientAuthController();
 
   Gender? _selectedGender;
+  String? _selectedWorkoutTime;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _agreeToTerms = true;
@@ -74,6 +76,11 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
       return;
     }
 
+    if (_selectedWorkoutTime == null || _selectedWorkoutTime!.trim().isEmpty) {
+      _showToast('Please select your preferred workout time.');
+      return;
+    }
+
     final success = await _authController.registerClient(
       name: _nameController.text.trim(),
       email: Validators.sanitizeEmail(_emailController.text),
@@ -81,18 +88,20 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
       password: _passwordController.text,
       confirmPassword: _confirmPasswordController.text,
       gender: _selectedGender,
+      preferredWorkoutTime: _selectedWorkoutTime,
     );
 
     if (!mounted) return;
 
     if (success) {
       HapticFeedback.mediumImpact();
-      Navigator.of(context).pushReplacement(
+      Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(
           builder: (_) => ClientEmailVerificationScreen(
             email: Validators.sanitizeEmail(_emailController.text),
           ),
         ),
+        (route) => false,
       );
     } else if (_authController.errorMessage != null) {
       HapticFeedback.heavyImpact();
@@ -244,6 +253,16 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
                   selectedGender: _selectedGender,
                   onGenderSelected: (gender) {
                     setState(() => _selectedGender = gender);
+                  },
+                ),
+
+                const SizedBox(height: 18),
+
+                // Preferred Workout Time
+                ClientWorkoutTimeSelector(
+                  selectedTime: _selectedWorkoutTime,
+                  onTimeSelected: (time) {
+                    setState(() => _selectedWorkoutTime = time);
                   },
                 ),
 

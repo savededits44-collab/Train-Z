@@ -236,7 +236,6 @@ Powered by Razorpay & TRAIN Z Platform
         ),
       ),
       bottomSheet: Container(
-        padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 20),
         decoration: BoxDecoration(
           color: Colors.white,
           boxShadow: [
@@ -248,7 +247,10 @@ Powered by Razorpay & TRAIN Z Platform
           ],
         ),
         child: SafeArea(
-          child: Row(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 12),
+            child: Row(
             children: [
               Expanded(
                 child: OutlinedButton(
@@ -289,6 +291,7 @@ Powered by Razorpay & TRAIN Z Platform
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),

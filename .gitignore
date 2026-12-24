@@ -52,3 +52,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Local Google Maps API keys (keep out of git)
+mobile/ios/Flutter/MapsKey.xcconfig
+mobile/android/local.properties
+mobile/.env

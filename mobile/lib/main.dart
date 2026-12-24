@@ -10,6 +10,10 @@ import 'theme/app_theme.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Increase image cache to prevent re-decoding avatars/banners while scrolling
+  PaintingBinding.instance.imageCache.maximumSize = 300;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 150 << 20;
+
   // Initialize Firebase with native configurations (google-services.json)
   try {
     await Firebase.initializeApp();
@@ -27,16 +31,10 @@ void main() async {
     }),
   ]);
 
-  // Set system UI style for ultra-clean edge-to-edge light luxury
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-      statusBarBrightness: Brightness.light,
-      systemNavigationBarColor: Colors.white,
-      systemNavigationBarIconBrightness: Brightness.dark,
-    ),
-  );
+  // Enforce unified edge-to-edge display across Android 15/16+ and iOS so
+  // system status and navigation bars match the app surface seamlessly.
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(AppTheme.lightOverlayStyle);
 
   runApp(const TrainusproApp());
 }
@@ -51,9 +49,39 @@ class TrainusproApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       navigatorKey: PushNotificationService.navigatorKey,
       theme: AppTheme.lightTheme,
-      themeMode: ThemeMode.light, // Unified light theme across the entire application
+      darkTheme: AppTheme.darkTheme,
+      themeMode: ThemeMode.system,
+      scrollBehavior: const _SmoothScrollBehavior(),
+      builder: (context, child) {
+        // Most screens use the light luxury surface; dark-aware screens override
+        // this region with AppTheme.darkOverlayStyle when rendering dark backgrounds.
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: AppTheme.lightOverlayStyle,
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const SplashScreen(),
       onGenerateRoute: AppRouter.onGenerateRoute,
     );
+  }
+}
+
+class _SmoothScrollBehavior extends MaterialScrollBehavior {
+  const _SmoothScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    return const BouncingScrollPhysics(
+      parent: AlwaysScrollableScrollPhysics(),
+    );
+  }
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    return child;
   }
 }

@@ -104,6 +104,10 @@ class BookingModel {
   final String? gymMapsUrl;
   final double? trainerTravelDistanceKm;
 
+  // Client Saved Workout Location (area & city before payment; exact revealed post-payment via Cloud Function)
+  final Map<String, dynamic>? workoutLocation;
+  final String? exactAddress;
+
   // Gym Partnership & Settlement Tracking
   final String? gymSettlementStatus; // 'pending', 'settled', 'exempt'
   final double? gymCompensationAmount;
@@ -164,6 +168,8 @@ class BookingModel {
     this.gymLng,
     this.gymMapsUrl,
     this.trainerTravelDistanceKm,
+    this.workoutLocation,
+    this.exactAddress,
     this.gymSettlementStatus = 'pending',
     this.gymCompensationAmount = 0.0,
     this._isRescheduled = false,
@@ -276,8 +282,17 @@ class BookingModel {
   /// Explicit 60-minute duration string
   String get sessionDurationDisplay => '60 Minutes (Personal 1-on-1)';
 
-  /// Formatted commercial gym training venue
+  /// Formatted training venue — for saved workout locations, shows only area & city
+  /// until the backend marks `isExactShared == true` after payment confirmation.
   String get displayLocation {
+    if (hasWorkoutLocation) {
+      if (isExactAddressShared) {
+        final full = (exactAddress ?? workoutLocation?['fullAddress']?.toString() ?? '').trim();
+        if (full.isNotEmpty) return full;
+      }
+      final areaCity = workoutAreaCity;
+      if (areaCity.isNotEmpty) return areaCity;
+    }
     if (gymName != null && gymName!.trim().isNotEmpty) {
       if (gymAddress != null && gymAddress!.trim().isNotEmpty) {
         return '${gymName!.trim()} (${gymAddress!.trim()})';
@@ -291,6 +306,20 @@ class BookingModel {
       return locationReference!.trim();
     }
     return 'Commercial Partner Gym';
+  }
+
+  bool get hasWorkoutLocation =>
+      workoutLocation != null &&
+      ((workoutLocation!['addressId']?.toString().trim().isNotEmpty ?? false) ||
+          workoutAreaCity.isNotEmpty);
+
+  bool get isExactAddressShared => workoutLocation?['isExactShared'] == true;
+
+  String get workoutAreaCity {
+    if (workoutLocation == null) return '';
+    final area = (workoutLocation!['area'] ?? '').toString().trim();
+    final city = (workoutLocation!['city'] ?? '').toString().trim();
+    return [area, city].where((e) => e.isNotEmpty).join(', ');
   }
 
   /// Prominent display gym name
@@ -532,6 +561,8 @@ class BookingModel {
     double? gymLng,
     String? gymMapsUrl,
     double? trainerTravelDistanceKm,
+    Map<String, dynamic>? workoutLocation,
+    String? exactAddress,
     String? gymSettlementStatus,
     double? gymCompensationAmount,
     bool? isRescheduled,
@@ -590,6 +621,8 @@ class BookingModel {
       gymLng: gymLng ?? this.gymLng,
       gymMapsUrl: gymMapsUrl ?? this.gymMapsUrl,
       trainerTravelDistanceKm: trainerTravelDistanceKm ?? this.trainerTravelDistanceKm,
+      workoutLocation: workoutLocation ?? this.workoutLocation,
+      exactAddress: exactAddress ?? this.exactAddress,
       gymSettlementStatus: gymSettlementStatus ?? this.gymSettlementStatus,
       gymCompensationAmount: gymCompensationAmount ?? this.gymCompensationAmount,
       isRescheduled: isRescheduled ?? this.isRescheduled,
@@ -654,6 +687,8 @@ class BookingModel {
       'gymLng': gymLng,
       'gymMapsUrl': gymMapsUrl,
       'trainerTravelDistanceKm': trainerTravelDistanceKm,
+      if (workoutLocation != null) 'workoutLocation': workoutLocation,
+      if (exactAddress != null) 'exactAddress': exactAddress,
       'gymSettlementStatus': gymSettlementStatus,
       'gymCompensationAmount': gymCompensationAmount,
       'isRescheduled': isRescheduled,
@@ -721,6 +756,10 @@ class BookingModel {
       gymLng: (map['gymLng'] as num?)?.toDouble(),
       gymMapsUrl: map['gymMapsUrl'] as String?,
       trainerTravelDistanceKm: (map['trainerTravelDistanceKm'] as num?)?.toDouble(),
+      workoutLocation: map['workoutLocation'] is Map
+          ? Map<String, dynamic>.from(map['workoutLocation'] as Map)
+          : null,
+      exactAddress: map['exactAddress'] as String?,
       gymSettlementStatus: map['gymSettlementStatus'] as String? ?? 'pending',
       gymCompensationAmount: (map['gymCompensationAmount'] as num?)?.toDouble() ?? 0.0,
       isRescheduled: map['isRescheduled'] as bool? ?? false,

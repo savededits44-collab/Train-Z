@@ -1,14 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
-import '../../../../services/credit_service.dart';
 import '../../../../services/firestore_service.dart';
 import '../../../../services/location_service.dart';
 import '../../../../services/review_service.dart';
 import '../../../../shared/models/booking_model.dart';
 import '../../../../shared/models/notification_model.dart';
 import '../../../../shared/models/review_model.dart';
-import '../../../../shared/models/session_credit_model.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../widgets/client_review_modal.dart';
 import 'client_booking_confirmation_screen.dart';
@@ -37,7 +35,6 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final _firestoreService = FirestoreService();
-  final _creditService = CreditService();
 
   @override
   void initState() {
@@ -128,13 +125,8 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
             ),
           ),
 
-        // ── 1. SESSION CREDITS OVERVIEW CARD ──
-        Padding(
-          padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 12),
-          child: _buildSessionCreditsSummary(sf),
-        ),
-
-        // ── 2. REAL-TIME BOOKINGS STREAM & 4 TABS ──
+        // ── REAL-TIME BOOKINGS STREAM & 4 TABS ──
+        const SizedBox(height: 6),
         Expanded(
           child: StreamBuilder<List<BookingModel>>(
             stream: _firestoreService.streamClientBookings(widget.clientId),
@@ -319,215 +311,6 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
           ],
         ),
       ),
-    );
-  }
-
-  // ── 1. SESSION CREDITS CARD (DOUBLE-ENTRY TRUTH FROM FIREBASE) ──
-  Widget _buildSessionCreditsSummary(double sf) {
-    return StreamBuilder<SessionCreditModel?>(
-      stream: _creditService.streamClientCredits(widget.clientId),
-      builder: (context, snapshot) {
-        final credits = snapshot.data;
-        final available = credits?.availableBalance ?? 0;
-        final purchased = credits?.totalPurchased ?? 0;
-        final reserved = credits?.totalReserved ?? 0;
-        final consumed = credits?.totalConsumed ?? 0;
-        final forfeited = credits?.totalForfeited ?? 0;
-
-        return Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF111111),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Iconsax.ticket, size: 15, color: kLime),
-                      const SizedBox(width: 6),
-                      Text(
-                        'SESSION CREDITS',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (10.5 * sf).clamp(9.5, 12.0),
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF999999),
-                          letterSpacing: 0.8,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: kLime.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '60 Min / Session',
-                      style: TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: (9.5 * sf).clamp(8.5, 10.5),
-                        fontWeight: FontWeight.w700,
-                        color: kLime,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '$available',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: (32.0 * sf).clamp(26.0, 38.0),
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                            height: 1.0,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'Available to Book',
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: Color(0xFFD1D5DB),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    width: 1,
-                    height: 40,
-                    color: const Color(0xFF262626),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    flex: 4,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildCreditSubRow('Total Purchased', '$purchased', sf),
-                        const SizedBox(height: 3),
-                        _buildCreditSubRow('Reserved (In Hold)', '$reserved', sf),
-                        const SizedBox(height: 3),
-                        _buildCreditSubRow('Completed / Consumed', '$consumed', sf),
-                        if (forfeited > 0) ...[
-                          const SizedBox(height: 3),
-                          _buildCreditSubRow('Late Forfeited (<12h)', '$forfeited', sf, isWarning: true),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              if (credits?.activePackageName != null || credits?.packageExpiryDate != null) ...[
-                const SizedBox(height: 12),
-                const Divider(height: 1, color: Color(0xFF262626)),
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          const Icon(Iconsax.box_1, size: 13, color: Color(0xFF9CA3AF)),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              credits?.activePackageName ?? 'TRAIN Z Package',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontFamily: 'Outfit',
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFFE5E7EB),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (credits?.packageExpiryDate != null) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: credits!.isPackageExpired
-                              ? const Color(0xFF7F1D1D)
-                              : const Color(0xFF1E293B),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          credits.isPackageExpired
-                              ? 'Package Expired'
-                              : 'Expires ${_formatDate(credits.packageExpiryDate!)} (${credits.daysUntilExpiry}d left)',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: credits.isPackageExpired ? const Color(0xFFFCA5A5) : const Color(0xFF93C5FD),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildCreditSubRow(String label, String value, double sf, {bool isWarning = false}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: (10.0 * sf).clamp(9.0, 11.0),
-              color: isWarning ? const Color(0xFFFCA5A5) : const Color(0xFF9CA3AF),
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          value,
-          style: TextStyle(
-            fontFamily: 'Outfit',
-            fontSize: (11.0 * sf).clamp(10.0, 12.0),
-            fontWeight: FontWeight.w700,
-            color: isWarning ? const Color(0xFFEF4444) : Colors.white,
-          ),
-        ),
-      ],
     );
   }
 

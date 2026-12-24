@@ -8,6 +8,7 @@ import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../../../screens/onboarding/role_selection_screen.dart';
 import '../../controllers/client_profile_controller.dart';
+import '../widgets/client_workout_time_selector.dart';
 import 'client_home_screen.dart';
 
 /// Comprehensive Client Profile Setup & Edit Screen for TRAIN Z.
@@ -41,6 +42,7 @@ class _ClientProfileSetupScreenState extends State<ClientProfileSetupScreen> {
   final Set<String> _selectedInterests = {'Core Strength'};
   String _selectedCityId = LocationService.instance.currentCityId;
   String _preferredLocation = 'Commercial Gym';
+  String? _preferredWorkoutTime;
 
   bool _initialized = false;
 
@@ -127,6 +129,9 @@ class _ClientProfileSetupScreenState extends State<ClientProfileSetupScreen> {
         }
         if (p.preferredTrainingLocation != null) {
           _preferredLocation = p.preferredTrainingLocation!;
+        }
+        if (p.preferredWorkoutTime != null && p.preferredWorkoutTime!.trim().isNotEmpty) {
+          _preferredWorkoutTime = p.preferredWorkoutTime!.trim();
         }
         _addressController.text = p.privateAddress ?? '';
         _emergencyController.text = p.emergencyContact ?? '';
@@ -250,6 +255,7 @@ class _ClientProfileSetupScreenState extends State<ClientProfileSetupScreen> {
       fitnessInterests: _selectedInterests.toList(),
       preferredCityId: _selectedCityId,
       preferredTrainingLocation: _preferredLocation,
+      preferredWorkoutTime: _preferredWorkoutTime,
       privateAddress: _addressController.text.trim().isNotEmpty
           ? _addressController.text.trim()
           : null,
@@ -921,6 +927,16 @@ class _ClientProfileSetupScreenState extends State<ClientProfileSetupScreen> {
                       },
                     ),
                   ),
+                ),
+
+                const SizedBox(height: 16),
+
+                // Preferred Workout Time
+                ClientWorkoutTimeSelector(
+                  selectedTime: _preferredWorkoutTime,
+                  onTimeSelected: (time) {
+                    setState(() => _preferredWorkoutTime = time);
+                  },
                 ),
 
                 const SizedBox(height: 16),

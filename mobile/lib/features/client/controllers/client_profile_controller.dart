@@ -97,6 +97,7 @@ class ClientProfileController extends ChangeNotifier {
     required List<String> fitnessInterests,
     required String preferredCityId,
     required String? preferredTrainingLocation,
+    String? preferredWorkoutTime,
     required String? privateAddress,
     required String? emergencyContact,
   }) async {
@@ -135,6 +136,13 @@ class ClientProfileController extends ChangeNotifier {
       return false;
     }
 
+    final effectiveWorkoutTime =
+        (preferredWorkoutTime ?? _profile?.preferredWorkoutTime)?.trim();
+    if (effectiveWorkoutTime == null || effectiveWorkoutTime.isEmpty) {
+      _setError('Please select your preferred workout time.');
+      return false;
+    }
+
     final uid = _authService.currentUser?.uid;
     if (uid == null) {
       _setError('No active user session found.');
@@ -158,9 +166,13 @@ class ClientProfileController extends ChangeNotifier {
         _isUploadingPhoto = false;
       }
 
-      // 3. Assemble ClientProfileModel
+      // 3. Assemble ClientProfileModel (preserving required onboarding details)
       final updatedProfile = ClientProfileModel(
         uid: uid,
+        age: _profile?.age,
+        gymName: _profile?.gymName,
+        gymAddress: _profile?.gymAddress,
+        preferredWorkoutTime: effectiveWorkoutTime,
         fitnessGoals: fitnessGoals,
         fitnessLevel: fitnessLevel,
         preferredTrainingTypes: preferredTrainingTypes,

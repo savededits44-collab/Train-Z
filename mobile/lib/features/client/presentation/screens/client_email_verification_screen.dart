@@ -5,13 +5,16 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../screens/onboarding/role_selection_screen.dart';
 import '../../../../services/auth_service.dart';
+import '../../../../services/firestore_service.dart';
+import '../../../../shared/models/client_profile_model.dart';
+import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../controllers/client_auth_controller.dart';
 import 'client_home_screen.dart';
-import 'client_profile_setup_screen.dart';
+import 'client_required_profile_screen.dart';
 
 /// Screen requiring the client to verify their email address via a 6-digit
-/// Brevo SMTP OTP before accessing protected trainer features.
+/// OTP before accessing protected trainer features.
 class ClientEmailVerificationScreen extends StatefulWidget {
   final String email;
 
@@ -94,19 +97,32 @@ class _ClientEmailVerificationScreenState
       _showToast('Email verified successfully! Welcome to TRAIN Z.');
 
       final user = AuthService.instance.currentUser;
-      bool isOnboarded = false;
+      bool hasAllDetails = false;
+      UserModel? userModel;
+      ClientProfileModel? clientProfile;
       if (user != null) {
-        final profile = await AuthService.instance.getUserProfile(user.uid);
-        isOnboarded = profile?['onboarded'] == true || profile?['isOnboarded'] == true;
+        final rawProfile = await AuthService.instance.getUserProfile(user.uid);
+        if (rawProfile != null) {
+          userModel = UserModel.fromMap(rawProfile, uid: user.uid);
+          clientProfile = await FirestoreService().getClientProfile(user.uid);
+          hasAllDetails = ClientProfileModel.hasRequiredDetails(
+            user: userModel,
+            profile: clientProfile,
+          );
+        }
       }
 
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(
+      Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(
-          builder: (_) => isOnboarded
+          builder: (_) => hasAllDetails
               ? const ClientHomeScreen()
-              : const ClientProfileSetupScreen(),
+              : ClientRequiredProfileScreen(
+                  initialUser: userModel,
+                  initialProfile: clientProfile,
+                ),
         ),
+        (route) => false,
       );
     } else {
       HapticFeedback.heavyImpact();

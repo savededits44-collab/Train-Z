@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
-import '../../../../services/location_service.dart';
 import '../../../../widgets/app_widgets.dart';
 
 /// Filter state parameters for discovering trainers
@@ -12,6 +11,9 @@ class TrainerFilterState {
   final String? cityId; // null = any or client's current city
   final bool availableSlotsOnly;
   final Set<String> trainingGoals;
+  final String gender; // 'All', 'Male', 'Female'
+  final int? dayOfWeek; // null = Any, 1=Mon .. 7=Sun
+  final String timeSlot; // 'All', 'Morning', 'Afternoon', 'Evening'
 
   const TrainerFilterState({
     this.specializations = const {},
@@ -20,6 +22,9 @@ class TrainerFilterState {
     this.cityId,
     this.availableSlotsOnly = false,
     this.trainingGoals = const {},
+    this.gender = 'All',
+    this.dayOfWeek,
+    this.timeSlot = 'All',
   });
 
   bool get hasActiveFilters =>
@@ -28,7 +33,10 @@ class TrainerFilterState {
       minRating > 0.0 ||
       (cityId != null && cityId!.isNotEmpty) ||
       availableSlotsOnly ||
-      trainingGoals.isNotEmpty;
+      trainingGoals.isNotEmpty ||
+      gender != 'All' ||
+      dayOfWeek != null ||
+      timeSlot != 'All';
 
   int get activeFilterCount {
     int count = 0;
@@ -38,8 +46,13 @@ class TrainerFilterState {
     if (cityId != null && cityId!.isNotEmpty) count += 1;
     if (availableSlotsOnly) count += 1;
     if (trainingGoals.isNotEmpty) count += trainingGoals.length;
+    if (gender != 'All') count += 1;
+    if (dayOfWeek != null) count += 1;
+    if (timeSlot != 'All') count += 1;
     return count;
   }
+
+  static const _unset = Object();
 
   TrainerFilterState copyWith({
     Set<String>? specializations,
@@ -48,6 +61,9 @@ class TrainerFilterState {
     String? cityId,
     bool? availableSlotsOnly,
     Set<String>? trainingGoals,
+    String? gender,
+    Object? dayOfWeek = _unset,
+    String? timeSlot,
   }) {
     return TrainerFilterState(
       specializations: specializations ?? this.specializations,
@@ -56,6 +72,9 @@ class TrainerFilterState {
       cityId: cityId ?? this.cityId,
       availableSlotsOnly: availableSlotsOnly ?? this.availableSlotsOnly,
       trainingGoals: trainingGoals ?? this.trainingGoals,
+      gender: gender ?? this.gender,
+      dayOfWeek: identical(dayOfWeek, _unset) ? this.dayOfWeek : dayOfWeek as int?,
+      timeSlot: timeSlot ?? this.timeSlot,
     );
   }
 }
@@ -101,34 +120,35 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
   late String? _cityId;
   late bool _availableSlotsOnly;
   late Set<String> _trainingGoals;
+  late String _gender;
+  late int? _dayOfWeek;
+  late String _timeSlot;
+
+  final List<String> _genderOptions = const ['All', 'Male', 'Female'];
+  final List<(int?, String)> _dayOptions = const [
+    (null, 'Any'),
+    (1, 'Mon'),
+    (2, 'Tue'),
+    (3, 'Wed'),
+    (4, 'Thu'),
+    (5, 'Fri'),
+    (6, 'Sat'),
+    (7, 'Sun'),
+  ];
+  final List<(String, String)> _timeSlotOptions = const [
+    ('All', 'Any Time'),
+    ('Morning', 'Morning (6–11 AM)'),
+    ('Afternoon', 'Afternoon (12–4 PM)'),
+    ('Evening', 'Evening (4–9 PM)'),
+  ];
 
   final List<String> _specialtyOptions = [
-    'Hypertrophy & Strength',
-    'Calisthenics',
-    'HIIT & Conditioning',
-    'Fat Loss',
-    'Core & Mobility',
-    'Form Correction',
-    'Boxing & Martial Arts',
-    'Yoga & Mobility',
+    'Weight Loss',
+    'Muscle Gain',
+    'Strength',
+    'Yoga',
+    'Cardio & HIIT',
   ];
-
-  final List<String> _goalOptions = [
-    'Build Muscle & Strength',
-    'Fat Loss & Body Recomp',
-    'Cardio & Stamina',
-    'Functional Mobility',
-    'Athletic Peak Performance',
-  ];
-
-  final List<String> _experienceOptions = [
-    'All',
-    '1-3 years',
-    '3-5 years',
-    '5+ years',
-  ];
-
-  final List<double> _ratingOptions = [0.0, 4.0, 4.5, 4.8];
 
   @override
   void initState() {
@@ -139,6 +159,9 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
     _cityId = widget.initialFilter.cityId;
     _availableSlotsOnly = widget.initialFilter.availableSlotsOnly;
     _trainingGoals = Set.from(widget.initialFilter.trainingGoals);
+    _gender = widget.initialFilter.gender;
+    _dayOfWeek = widget.initialFilter.dayOfWeek;
+    _timeSlot = widget.initialFilter.timeSlot;
   }
 
   void _reset() {
@@ -150,6 +173,9 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
       _cityId = null;
       _availableSlotsOnly = false;
       _trainingGoals.clear();
+      _gender = 'All';
+      _dayOfWeek = null;
+      _timeSlot = 'All';
     });
   }
 
@@ -162,6 +188,9 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
       cityId: _cityId,
       availableSlotsOnly: _availableSlotsOnly,
       trainingGoals: _trainingGoals,
+      gender: _gender,
+      dayOfWeek: _dayOfWeek,
+      timeSlot: _timeSlot,
     );
     widget.onApply(filter);
     Navigator.of(context).pop();
@@ -236,87 +265,20 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
             ),
             const Divider(height: 1, color: Color(0xFFEEEEEE)),
 
-            // Filter Content
+            // Filter Content (Simple & Focused)
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
                 physics: const BouncingScrollPhysics(),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 1. Availability Switch
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: _availableSlotsOnly,
-                      activeThumbColor: kDark,
-                      activeTrackColor: kLime,
-                      title: Text(
-                        'Available Slots Only',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (13.5 * sf).clamp(12.5, 15.0),
-                          fontWeight: FontWeight.w700,
-                          color: kDark,
-                        ),
-                      ),
-                      subtitle: const Text(
-                        'Show only trainers with open booking slots.',
-                        style: TextStyle(fontFamily: 'Outfit', fontSize: 11, color: kGrey),
-                      ),
-                      onChanged: (val) {
-                        HapticFeedback.selectionClick();
-                        setState(() => _availableSlotsOnly = val);
-                      },
-                    ),
-
-                    const SizedBox(height: 14),
-
-                    // 2. Training Goals
-                    _FilterSectionTitle(title: 'TARGET TRAINING GOALS', sf: sf),
-                    const SizedBox(height: 8),
+                    // 1. What trainer they want
+                    _FilterSectionTitle(title: 'WHAT TRAINER DO YOU WANT?', sf: sf),
+                    const SizedBox(height: 10),
                     Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: _goalOptions.map((goal) {
-                        final isSelected = _trainingGoals.contains(goal);
-                        return FilterChip(
-                          label: Text(goal),
-                          selected: isSelected,
-                          selectedColor: kDark,
-                          backgroundColor: const Color(0xFFF7F7F7),
-                          labelStyle: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: (11.0 * sf).clamp(10.0, 12.5),
-                            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                            color: isSelected ? Colors.white : kDark,
-                          ),
-                          checkmarkColor: kLime,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            side: BorderSide(color: isSelected ? kLime : const Color(0xFFEEEEEE)),
-                          ),
-                          onSelected: (selected) {
-                            HapticFeedback.selectionClick();
-                            setState(() {
-                              if (selected) {
-                                _trainingGoals.add(goal);
-                              } else {
-                                _trainingGoals.remove(goal);
-                              }
-                            });
-                          },
-                        );
-                      }).toList(),
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    // 3. Training Specialization
-                    _FilterSectionTitle(title: 'FITNESS SPECIALIZATION', sf: sf),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
+                      spacing: 8,
+                      runSpacing: 8,
                       children: _specialtyOptions.map((spec) {
                         final isSelected = _specializations.contains(spec);
                         return FilterChip(
@@ -326,8 +288,8 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
                           backgroundColor: const Color(0xFFF7F7F7),
                           labelStyle: TextStyle(
                             fontFamily: 'Outfit',
-                            fontSize: (11.0 * sf).clamp(10.0, 12.5),
-                            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                            fontSize: (12.0 * sf).clamp(11.0, 13.5),
+                            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                             color: isSelected ? Colors.white : kDark,
                           ),
                           checkmarkColor: kLime,
@@ -349,29 +311,29 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
                       }).toList(),
                     ),
 
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 22),
 
-                    // 4. Experience Level
-                    _FilterSectionTitle(title: 'YEARS OF COACHING EXPERIENCE', sf: sf),
-                    const SizedBox(height: 8),
+                    // 2. Trainer Gender
+                    _FilterSectionTitle(title: 'TRAINER GENDER', sf: sf),
+                    const SizedBox(height: 10),
                     Row(
-                      children: _experienceOptions.map((exp) {
-                        final isSelected = _experienceLevel == exp;
+                      children: _genderOptions.map((g) {
+                        final isSelected = _gender == g;
                         return Expanded(
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
                             child: InkWell(
                               onTap: () {
                                 HapticFeedback.selectionClick();
-                                setState(() => _experienceLevel = exp);
+                                setState(() => _gender = g);
                               },
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(12),
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 150),
-                                padding: const EdgeInsets.symmetric(vertical: 9),
+                                padding: const EdgeInsets.symmetric(vertical: 11),
                                 decoration: BoxDecoration(
                                   color: isSelected ? kDark : const Color(0xFFF7F7F7),
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
                                     color: isSelected ? kLime : const Color(0xFFEEEEEE),
                                     width: isSelected ? 1.5 : 1.0,
@@ -379,57 +341,10 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
                                 ),
                                 child: Center(
                                   child: Text(
-                                    exp,
+                                    g,
                                     style: TextStyle(
                                       fontFamily: 'Outfit',
-                                      fontSize: (11.0 * sf).clamp(10.0, 12.5),
-                                      fontWeight: FontWeight.w700,
-                                      color: isSelected ? Colors.white : kDark,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    // 5. Minimum Rating
-                    _FilterSectionTitle(title: 'MINIMUM RATING', sf: sf),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: _ratingOptions.map((rating) {
-                        final isSelected = _minRating == rating;
-                        final label = rating == 0.0 ? 'All Ratings' : '${rating.toStringAsFixed(1)}+ ★';
-
-                        return Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 3),
-                            child: InkWell(
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                setState(() => _minRating = rating);
-                              },
-                              borderRadius: BorderRadius.circular(10),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(vertical: 9),
-                                decoration: BoxDecoration(
-                                  color: isSelected ? kDark : const Color(0xFFF7F7F7),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: isSelected ? kLime : const Color(0xFFEEEEEE),
-                                    width: isSelected ? 1.5 : 1.0,
-                                  ),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    label,
-                                    style: TextStyle(
-                                      fontFamily: 'Outfit',
-                                      fontSize: (11.0 * sf).clamp(10.0, 12.5),
+                                      fontSize: (12.0 * sf).clamp(11.0, 13.5),
                                       fontWeight: FontWeight.w700,
                                       color: isSelected ? kLime : kDark,
                                     ),
@@ -442,52 +357,74 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
                       }).toList(),
                     ),
 
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 22),
 
-                    // 6. Launch City Filter
-                    _FilterSectionTitle(title: 'SERVICE CITY', sf: sf),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF7F7F7),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFEEEEEE)),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String?>(
-                          value: _cityId,
-                          isExpanded: true,
-                          hint: Text('Current City (${LocationService.instance.currentCityName})', style: const TextStyle(fontFamily: 'Outfit', fontSize: 13)),
-                          items: [
-                            DropdownMenuItem<String?>(
-                              value: null,
-                              child: Text('Current City (${LocationService.instance.currentCityName})', style: const TextStyle(fontFamily: 'Outfit', fontSize: 13)),
-                            ),
-                            ...LocationService.instance.allCities.map((city) {
-                              return DropdownMenuItem<String?>(
-                                value: city.id,
-                                enabled: city.isActive,
-                                child: Text(
-                                  city.isActive
-                                      ? '${city.name} (${city.state})'
-                                      : '${city.name} (${city.state}) - Coming Soon',
-                                  style: TextStyle(
-                                    fontFamily: 'Outfit',
-                                    fontSize: 13,
-                                    color: city.isActive ? kDark : const Color(0xFF999999),
-                                  ),
-                                ),
-                              );
-                            }),
-                          ],
-                          onChanged: (val) {
-                            if (val == null || LocationService.instance.isCityActive(val)) {
-                              setState(() => _cityId = val);
-                            }
+                    // 3. Preferred Day
+                    _FilterSectionTitle(title: 'WHICH DAY?', sf: sf),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _dayOptions.map((entry) {
+                        final dow = entry.$1;
+                        final label = entry.$2;
+                        final isSelected = _dayOfWeek == dow;
+                        return ChoiceChip(
+                          label: Text(label),
+                          selected: isSelected,
+                          selectedColor: kDark,
+                          backgroundColor: const Color(0xFFF7F7F7),
+                          labelStyle: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: (12.0 * sf).clamp(11.0, 13.5),
+                            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                            color: isSelected ? Colors.white : kDark,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            side: BorderSide(color: isSelected ? kLime : const Color(0xFFEEEEEE)),
+                          ),
+                          onSelected: (_) {
+                            HapticFeedback.selectionClick();
+                            setState(() => _dayOfWeek = dow);
                           },
-                        ),
-                      ),
+                        );
+                      }).toList(),
+                    ),
+
+                    const SizedBox(height: 22),
+
+                    // 4. Preferred Time
+                    _FilterSectionTitle(title: 'WHAT TIME?', sf: sf),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _timeSlotOptions.map((entry) {
+                        final value = entry.$1;
+                        final label = entry.$2;
+                        final isSelected = _timeSlot == value;
+                        return ChoiceChip(
+                          label: Text(label),
+                          selected: isSelected,
+                          selectedColor: kDark,
+                          backgroundColor: const Color(0xFFF7F7F7),
+                          labelStyle: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: (12.0 * sf).clamp(11.0, 13.5),
+                            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                            color: isSelected ? Colors.white : kDark,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            side: BorderSide(color: isSelected ? kLime : const Color(0xFFEEEEEE)),
+                          ),
+                          onSelected: (_) {
+                            HapticFeedback.selectionClick();
+                            setState(() => _timeSlot = value);
+                          },
+                        );
+                      }).toList(),
                     ),
 
                     const SizedBox(height: 24),

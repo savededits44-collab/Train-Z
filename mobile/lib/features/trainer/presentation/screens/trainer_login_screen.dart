@@ -94,15 +94,16 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
   }) {
     switch (target) {
       case TrainerAuthNavigationTarget.verifyEmail:
-        Navigator.of(context).pushReplacement(
+        Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(
             builder: (_) => TrainerEmailVerificationScreen(email: email),
           ),
+          (route) => false,
         );
         break;
 
       case TrainerAuthNavigationTarget.categorySelection:
-        Navigator.of(context).pushReplacement(
+        Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(
             builder: (_) => TrainerCategorySelectionScreen(
               fullName:
@@ -115,14 +116,16 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
               confirmPassword: '',
             ),
           ),
+          (route) => false,
         );
         break;
 
       case TrainerAuthNavigationTarget.pendingApproval:
-        Navigator.of(context).pushReplacement(
+        Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(
             builder: (_) => const TrainerPendingApprovalScreen(),
           ),
+          (route) => false,
         );
         break;
 
@@ -130,20 +133,22 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
         final profile = _trainerAuthController.currentTrainerProfile;
         final uid =
             profile?.uid ?? _trainerAuthController.currentTrainerUser?.uid;
-        Navigator.of(context).pushReplacement(
+        Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(
             builder: (_) => TrainerDashboard(trainerId: uid),
           ),
+          (route) => false,
         );
         break;
 
       case TrainerAuthNavigationTarget.rejected:
         final profile = _trainerAuthController.currentTrainerProfile;
         if (profile != null) {
-          Navigator.of(context).pushReplacement(
+          Navigator.of(context).pushAndRemoveUntil(
             MaterialPageRoute(
               builder: (_) => TrainerRejectedScreen(profile: profile),
             ),
+            (route) => false,
           );
         }
         break;

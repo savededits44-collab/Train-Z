@@ -190,20 +190,24 @@ class EmailOtpService {
         fromEmail: fromEmail,
         fromName: fromName,
         toEmail: email,
-        subject: '$otp is your TRAIN Z verification code',
+        subject: 'Your Train Z verification code: $otp',
         textBody:
             'Hi $recipientName,\n\n'
-            'Your TRAIN Z verification code is: $otp\n\n'
-            'This code expires in 10 minutes. Never share this code with anyone.\n\n'
-            'If you did not request this, you can safely ignore this email.\n\n'
-            '-- Team TRAIN Z',
+            'Your Train Z verification code is $otp.\n'
+            'Please enter this code in the app to verify your email address. It expires in 10 minutes.\n\n'
+            'If you did not create a Train Z account, you can safely ignore this message.\n\n'
+            'Thanks,\n'
+            'Train Z Team',
         htmlBody:
-            '<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #eee;border-radius:12px;">'
-            '<h2 style="margin:0 0 12px;color:#111;">Verify your email</h2>'
-            '<p style="color:#444;font-size:14px;line-height:1.5;">Hi ${_escapeHtml(recipientName)}, use the 6-digit code below to verify your TRAIN Z account:</p>'
-            '<div style="margin:24px 0;padding:16px;background:#f7f7f7;border-radius:10px;text-align:center;font-size:32px;font-weight:700;letter-spacing:8px;color:#111;">$otp</div>'
-            '<p style="color:#666;font-size:12px;line-height:1.5;">This code expires in 10 minutes. For your security, never share this code with anyone.</p>'
-            '</div>',
+            '<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#222;line-height:1.5;">'
+            '<div style="max-width:480px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:10px;">'
+            '<h2 style="margin:0 0 12px;font-size:18px;color:#111;">Verify your email address</h2>'
+            '<p style="margin:0 0 16px;font-size:14px;">Hi ${_escapeHtml(recipientName)},</p>'
+            '<p style="margin:0 0 16px;font-size:14px;">Use this verification code in the Train Z app to finish verifying your account:</p>'
+            '<div style="margin:20px 0;padding:14px 16px;background:#f3f4f6;border-radius:8px;text-align:center;font-size:26px;font-weight:700;letter-spacing:4px;color:#111;">$otp</div>'
+            '<p style="margin:0 0 8px;font-size:13px;color:#555;">This code expires in 10 minutes.</p>'
+            '<p style="margin:0;font-size:12px;color:#777;">If you did not request this code, you can ignore this email.</p>'
+            '</div></body></html>',
       );
     } catch (e) {
       // Roll back cooldown lock on SMTP transport failure so user can retry
@@ -377,12 +381,21 @@ class EmailOtpService {
       await sendCmd(activeSocket, 'DATA');
       await reader.expectCode(354);
 
-      final boundary = 'trainz_${DateTime.now().millisecondsSinceEpoch}';
+      final nowUtc = DateTime.now().toUtc();
+      final boundary = 'trainz_${nowUtc.millisecondsSinceEpoch}';
       final safeFromName = fromName.replaceAll(RegExp(r'[\r\n"]'), '');
       final safeSubject = subject.replaceAll(RegExp(r'[\r\n]'), '');
+      final senderDomain = fromEmail.contains('@')
+          ? fromEmail.split('@').last.trim()
+          : 'trainz.app';
+      final messageId = '<${nowUtc.millisecondsSinceEpoch}.${_generateSalt()}@$senderDomain>';
+      final dateHeader = HttpDate.format(nowUtc);
 
       final mimeMessage = StringBuffer()
+        ..write('Date: $dateHeader\r\n')
+        ..write('Message-ID: $messageId\r\n')
         ..write('From: "$safeFromName" <$fromEmail>\r\n')
+        ..write('Reply-To: <$fromEmail>\r\n')
         ..write('To: <$toEmail>\r\n')
         ..write('Subject: $safeSubject\r\n')
         ..write('MIME-Version: 1.0\r\n')

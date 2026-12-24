@@ -7,8 +7,8 @@ import '../../controllers/client_auth_controller.dart';
 import 'client_email_verification_screen.dart';
 import 'client_forgot_password_screen.dart';
 import 'client_home_screen.dart';
-import 'client_profile_setup_screen.dart';
 import 'client_register_screen.dart';
+import 'client_required_profile_screen.dart';
 
 /// Premium Login Screen specifically tailored for TRAIN Z Clients.
 class ClientLoginScreen extends StatefulWidget {
@@ -62,26 +62,29 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
       HapticFeedback.mediumImpact();
       switch (target) {
         case ClientAuthNavigationTarget.verifyEmail:
-          Navigator.of(context).pushReplacement(
+          Navigator.of(context).pushAndRemoveUntil(
             MaterialPageRoute(
               builder: (_) => ClientEmailVerificationScreen(
                 email: _emailController.text.trim(),
               ),
             ),
+            (route) => false,
           );
           break;
         case ClientAuthNavigationTarget.profileCompletion:
-          Navigator.of(context).pushReplacement(
+          Navigator.of(context).pushAndRemoveUntil(
             MaterialPageRoute(
-              builder: (_) => const ClientProfileSetupScreen(),
+              builder: (_) => const ClientRequiredProfileScreen(),
             ),
+            (route) => false,
           );
           break;
         case ClientAuthNavigationTarget.clientHome:
-          Navigator.of(context).pushReplacement(
+          Navigator.of(context).pushAndRemoveUntil(
             MaterialPageRoute(
               builder: (_) => const ClientHomeScreen(),
             ),
+            (route) => false,
           );
           break;
       }
@@ -101,26 +104,29 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
       HapticFeedback.mediumImpact();
       switch (target) {
         case ClientAuthNavigationTarget.verifyEmail:
-          Navigator.of(context).pushReplacement(
+          Navigator.of(context).pushAndRemoveUntil(
             MaterialPageRoute(
               builder: (_) => ClientEmailVerificationScreen(
                 email: _authController.currentClient?.email ?? '',
               ),
             ),
+            (route) => false,
           );
           break;
         case ClientAuthNavigationTarget.profileCompletion:
-          Navigator.of(context).pushReplacement(
+          Navigator.of(context).pushAndRemoveUntil(
             MaterialPageRoute(
-              builder: (_) => const ClientProfileSetupScreen(),
+              builder: (_) => const ClientRequiredProfileScreen(),
             ),
+            (route) => false,
           );
           break;
         case ClientAuthNavigationTarget.clientHome:
-          Navigator.of(context).pushReplacement(
+          Navigator.of(context).pushAndRemoveUntil(
             MaterialPageRoute(
               builder: (_) => const ClientHomeScreen(),
             ),
+            (route) => false,
           );
           break;
       }

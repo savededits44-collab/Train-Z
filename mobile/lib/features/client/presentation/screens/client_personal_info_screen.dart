@@ -8,6 +8,7 @@ import '../../../../services/client_settings_service.dart';
 import '../../../../shared/models/client_profile_model.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../widgets/client_workout_time_selector.dart';
 
 class ClientPersonalInfoScreen extends StatefulWidget {
   final String clientId;
@@ -37,6 +38,7 @@ class _ClientPersonalInfoScreenState extends State<ClientPersonalInfoScreen> {
   File? _newPhotoFile;
   DateTime? _selectedDob;
   String? _preferredVenue;
+  String? _preferredWorkoutTime;
   String? _fitnessLevel;
   final List<String> _fitnessGoals = [];
 
@@ -71,6 +73,7 @@ class _ClientPersonalInfoScreenState extends State<ClientPersonalInfoScreen> {
     _emergencyContactController = TextEditingController(text: widget.profileModel?.emergencyContact ?? '');
     _selectedDob = widget.profileModel?.dateOfBirth;
     _preferredVenue = widget.profileModel?.preferredTrainingLocation ?? _venueOptions.first;
+    _preferredWorkoutTime = widget.profileModel?.preferredWorkoutTime;
     _fitnessLevel = widget.profileModel?.fitnessLevel ?? _fitnessLevelOptions.first;
     _fitnessGoals.addAll(widget.profileModel?.fitnessGoals ?? []);
   }
@@ -181,6 +184,7 @@ class _ClientPersonalInfoScreenState extends State<ClientPersonalInfoScreen> {
         phoneNumber: _phoneController.text.trim().isNotEmpty ? _phoneController.text.trim() : null,
         dateOfBirth: _selectedDob,
         preferredVenue: _preferredVenue,
+        preferredWorkoutTime: _preferredWorkoutTime,
         emergencyContact: _emergencyContactController.text.trim(),
         fitnessGoals: _fitnessGoals,
         fitnessLevel: _fitnessLevel,
@@ -490,6 +494,15 @@ class _ClientPersonalInfoScreenState extends State<ClientPersonalInfoScreen> {
                 items: _venueOptions.map((v) => DropdownMenuItem(value: v, child: Text(v, style: const TextStyle(fontFamily: 'Outfit', fontSize: 13)))).toList(),
                 onChanged: (val) => setState(() => _preferredVenue = val),
                 decoration: _buildInputDecoration(hint: 'Select venue', icon: Iconsax.location),
+              ),
+
+              const SizedBox(height: 16),
+
+              // ── 7. Preferred Workout Time ──
+              ClientWorkoutTimeSelector(
+                label: 'Preferred Workout Time',
+                selectedTime: _preferredWorkoutTime,
+                onTimeSelected: (time) => setState(() => _preferredWorkoutTime = time),
               ),
 
               const SizedBox(height: 16),

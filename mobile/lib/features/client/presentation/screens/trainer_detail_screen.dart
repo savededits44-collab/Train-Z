@@ -1,6 +1,9 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/constants/firestore_collections.dart';
 import '../../../../services/firestore_service.dart';
 import '../../../../services/review_service.dart';
 import '../../../../shared/models/review_model.dart';
@@ -33,8 +36,64 @@ class TrainerDetailScreen extends StatefulWidget {
 
 class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
   int _selectedDateOffset = 0; // 0 = Today, 1 = Tomorrow, etc.
+  StreamSubscription<DocumentSnapshot>? _liveStatusSub;
+  bool _isTrainerLive = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _watchTrainerLiveStatus();
+  }
+
+  void _watchTrainerLiveStatus() {
+    try {
+      _liveStatusSub = FirebaseFirestore.instance
+          .collection(FirestoreCollections.trainerProfiles)
+          .doc(widget.trainer.uid)
+          .snapshots()
+          .listen(
+        (doc) {
+          if (!mounted) return;
+          if (!doc.exists) {
+            setState(() => _isTrainerLive = false);
+            return;
+          }
+          final d = doc.data() ?? {};
+          final st = (d['verificationStatus'] ?? '').toString().toUpperCase();
+          final active = d['isActive'] == true;
+          final live = st == 'APPROVED' && active;
+          if (_isTrainerLive != live) {
+            setState(() => _isTrainerLive = live);
+          }
+        },
+        onError: (_) {
+          // Firestore rules deny reads when a trainer is suspended or deactivated.
+          if (mounted && _isTrainerLive) {
+            setState(() => _isTrainerLive = false);
+          }
+        },
+      );
+    } catch (_) {
+      // Safe fallback if Firebase isn't initialized in unit tests
+    }
+  }
+
+  @override
+  void dispose() {
+    _liveStatusSub?.cancel();
+    super.dispose();
+  }
 
   void _navigateToPackageSelection(BuildContext context) {
+    if (!_isTrainerLive) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This trainer is currently unavailable for bookings.'),
+          backgroundColor: Color(0xFFDC2626),
+        ),
+      );
+      return;
+    }
     if (widget.trainer.category == TrainerCategory.professionalTrainer) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -200,6 +259,73 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
     final w = MediaQuery.of(context).size.width;
     final hPad = (w * 0.065).clamp(18.0, 28.0);
     final trainer = widget.trainer;
+
+    // ── LIVE AVAILABILITY GUARD: trainer suspended/deactivated mid-view ──
+    if (!_isTrainerLive) {
+      return Scaffold(
+        backgroundColor: Colors.white,
+        appBar: AppBar(
+          elevation: 0,
+          backgroundColor: Colors.white,
+          leading: IconButton(
+            icon: const Icon(Iconsax.arrow_left, color: kDark),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFFEF2F2),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.block_rounded, size: 48, color: Color(0xFFDC2626)),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'Trainer Unavailable',
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                    color: kDark,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'This trainer is no longer active or accepting new bookings. Please choose another verified trainer.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: 13,
+                    color: Color(0xFF666666),
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 22),
+                ElevatedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: kDark,
+                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text(
+                    'Browse Other Trainers',
+                    style: TextStyle(fontFamily: 'Outfit', color: Colors.white, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     // ── STRICT SECURITY GUARD: 1-ON-1 GENDER MATCHING ──
     if (trainer.gender != widget.clientGender) {
@@ -1273,7 +1399,6 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
         ),
       ),
       bottomSheet: Container(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
         decoration: BoxDecoration(
           color: Colors.white,
           border: const Border(top: BorderSide(color: Color(0xFFEEEEEE))),
@@ -1286,7 +1411,10 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
           ],
         ),
         child: SafeArea(
-          child: Row(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+            child: Row(
             children: [
               Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1337,6 +1465,7 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),

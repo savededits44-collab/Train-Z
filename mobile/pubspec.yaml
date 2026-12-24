@@ -44,6 +44,12 @@ dependencies:
   firebase_messaging: ^17.0.1
   file_picker: ^13.3.3
   url_launcher: ^6.3.3
+  cloud_functions: ^7.2.0
+  google_maps_flutter: ^2.20.1
+  geolocator: ^14.1.1
+  geocoding: ^5.0.1
+  flutter_local_notifications: ^23.2.0
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:
@@ -69,6 +75,7 @@ flutter:
 
   assets:
     - .env
+    - assets/audio/
 
   fonts:
     - family: Outfit

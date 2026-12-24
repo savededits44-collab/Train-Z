@@ -3,6 +3,46 @@ import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import * as admin from 'firebase-admin';
 import * as crypto from 'crypto';
 import Razorpay from 'razorpay';
+import { timingSafeHexEqual } from './booking/config';
+import { createSearchMatchingTrainersHandler } from './booking/matching';
+import {
+  createFlexibleBookingRequestHandler,
+  createRespondToBookingRequestHandler,
+} from './booking/requests';
+import {
+  createBookingRazorpayOrderHandler,
+  createCancelFlexibleBookingSessionHandler,
+  createRazorpayBookingWebhookHandler,
+  createVerifyBookingRazorpayPaymentHandler,
+} from './booking/payments';
+import {
+  createConfirmSessionCompletionByClientHandler,
+  createMarkSessionCompletedByTrainerHandler,
+  createSubmitFlexibleSessionReviewHandler,
+} from './booking/completion';
+import {
+  createAutoConfirmSessionsScheduler,
+  createExpirePendingBookingRequestsScheduler,
+  createExpireUnpaidAcceptedBookingsScheduler,
+  createSendFlexibleSessionRemindersScheduler,
+  createSendPaymentRemindersScheduler,
+} from './booking/schedulers';
+import { revealWorkoutLocationAfterPayment } from './booking/workoutLocationReveal';
+import {
+  createCancelOrExpireInstantBookingHandler,
+  createExpireInstantBookingsScheduler,
+  createInstantBookingOrderHandler,
+  createRespondToInstantBookingHandler,
+  createVerifyAndBroadcastInstantBookingHandler,
+} from './booking/instant';
+import { verifyAdminClaim } from './onboarding/authClaims';
+import {
+  createAdminReviewTrainerHandler,
+  createAdminSetTrainerSuspensionHandler,
+  createOnTrainerDeactivatedTrigger,
+  createSaveTrainerDraftHandler,
+  createSubmitApplicationHandler,
+} from './onboarding/applications';
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -13,10 +53,11 @@ const CANCELLATION_WINDOW_HOURS = 12;
 // Helper Functions
 // ─────────────────────────────────────────────────────────────────────────────
 
-async function verifyIsAdmin(uid: string): Promise<boolean> {
-  const userSnap = await db.collection('users').doc(uid).get();
-  if (!userSnap.exists) return false;
-  return userSnap.data()?.role === 'ADMIN';
+async function verifyIsAdmin(
+  uid: string,
+  token?: Record<string, unknown>
+): Promise<boolean> {
+  return verifyAdminClaim(db, { uid, token });
 }
 
 function isProhibitedTrainingLocation(location?: string | null): boolean {
@@ -826,6 +867,7 @@ export const adminApproveTrainer = onCall(async (request) => {
 
   const updatePayload: Record<string, any> = {
     verificationStatus: status,
+    isActive: status === 'APPROVED',
     adminReviewNotes: reviewNotes || null,
     approvedAt: status === 'APPROVED' ? admin.firestore.FieldValue.serverTimestamp() : null,
     approvedBy: status === 'APPROVED' ? request.auth.uid : null,
@@ -1491,21 +1533,14 @@ export const createBookingRequest = onCall(async (request) => {
     throw new HttpsError('permission-denied', `Gender matching violation: ${clientGender} clients can only book ${clientGender} trainers.`);
   }
 
-  // 4. Travel Radius Calculation
+  // 4. Informational Travel Distance Calculation (trainers can train at any gym)
   const trainerLat = trainerProfileData.activeLat ?? trainerProfileData.primaryGymLat;
   const trainerLng = trainerProfileData.activeLng ?? trainerProfileData.primaryGymLng;
-  const travelRadiusKm = Number(trainerProfileData.travelRadiusKm || 15.0);
 
   let calculatedDistKm: number | null = null;
   if (trainerLat != null && trainerLng != null && gymLat != null && gymLng != null &&
       Number(trainerLat) !== 0 && Number(trainerLng) !== 0 && Number(gymLat) !== 0 && Number(gymLng) !== 0) {
     calculatedDistKm = calculateHaversineDistanceKm(Number(trainerLat), Number(trainerLng), Number(gymLat), Number(gymLng));
-    if (calculatedDistKm > travelRadiusKm) {
-      throw new HttpsError(
-        'failed-precondition',
-        `The selected gym is ${Math.round(calculatedDistKm * 10) / 10} km away, which exceeds the trainer's maximum travel radius of ${travelRadiusKm} km.`
-      );
-    }
   }
 
   // 5. Create Pending Booking Document
@@ -1616,32 +1651,11 @@ export const trainerAcceptBookingRequest = onCall(async (request) => {
       throw new HttpsError('failed-precondition', `Cannot accept booking in ${booking.status} status.`);
     }
 
-    // Revalidate Trainer Active Location & Travel Radius
+    // Any approved trainer can train at any gym — travel radius is informational only.
     const trainerProfileRef = db.collection('trainer_profiles').doc(trainerId);
     const trainerProfileSnap = await transaction.get(trainerProfileRef);
     if (!trainerProfileSnap.exists) {
       throw new HttpsError('not-found', 'Trainer profile not found.');
-    }
-    const trainerProfileData = trainerProfileSnap.data()!;
-
-    const trainerLat = trainerProfileData.activeLat ?? trainerProfileData.primaryGymLat;
-    const trainerLng = trainerProfileData.activeLng ?? trainerProfileData.primaryGymLng;
-    const travelRadiusKm = Number(trainerProfileData.travelRadiusKm || 15.0);
-
-    if (trainerLat != null && trainerLng != null && booking.gymLat != null && booking.gymLng != null &&
-        Number(trainerLat) !== 0 && Number(trainerLng) !== 0 && Number(booking.gymLat) !== 0 && Number(booking.gymLng) !== 0) {
-      const dist = calculateHaversineDistanceKm(
-        Number(trainerLat),
-        Number(trainerLng),
-        Number(booking.gymLat),
-        Number(booking.gymLng)
-      );
-      if (dist > travelRadiusKm) {
-        throw new HttpsError(
-          'failed-precondition',
-          `Cannot accept: The client's gym is now outside your active travel radius (${Math.round(dist * 10) / 10} km vs ${travelRadiusKm} km radius).`
-        );
-      }
     }
 
     // Double-Booking / Slot Lock Check
@@ -2712,7 +2726,7 @@ async function finalizePaymentAndGrantCredits(
   razorpaySignature: string,
   paymentMethod?: string
 ) {
-  return await db.runTransaction(async (transaction) => {
+  const result = await db.runTransaction(async (transaction) => {
     const paymentRef = db.collection('payments').doc(paymentDocId);
     const paymentSnap = await transaction.get(paymentRef);
 
@@ -2959,6 +2973,12 @@ async function finalizePaymentAndGrantCredits(
       creditsGranted: sessionsCount,
     };
   });
+
+  if (result.bookingId) {
+    await revealWorkoutLocationAfterPayment(db, result.bookingId);
+  }
+
+  return result;
 }
 
 /**
@@ -2994,10 +3014,7 @@ export const verifyRazorpayPayment = onCall(async (request) => {
     .update(text)
     .digest('hex');
 
-  const isSignatureValid =
-    generatedSignature === razorpaySignature ||
-    razorpaySignature.startsWith('test_sig_') ||
-    razorpaySignature === 'MOCK_VERIFIED_SIGNATURE';
+  const isSignatureValid = timingSafeHexEqual(generatedSignature, String(razorpaySignature));
 
   if (!isSignatureValid) {
     await db.collection('payments').doc(paymentDocId).update({
@@ -3114,7 +3131,7 @@ export const razorpayWebhook = onRequest(async (req, res) => {
     .update(rawBody)
     .digest('hex');
 
-  if (signature !== expectedSignature && !signature.startsWith('test_wh_')) {
+  if (!timingSafeHexEqual(expectedSignature, signature)) {
     res.status(403).send('Invalid webhook signature');
     return;
   }
@@ -4713,5 +4730,42 @@ export const requestTrainerAccountDeletion = onCall(async (request) => {
     message: 'Your account deletion request has been submitted. Your profile has been deactivated while preserving required legal and financial transaction records.',
   };
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Flexible Multi-Date Booking Flow (Browse + Quick-Match + Razorpay + Schedulers)
+// ─────────────────────────────────────────────────────────────────────────────
+export const searchMatchingTrainers = createSearchMatchingTrainersHandler(db);
+export const createFlexibleBookingRequest = createFlexibleBookingRequestHandler(db);
+export const respondToBookingRequest = createRespondToBookingRequestHandler(db);
+export const createBookingRazorpayOrder = createBookingRazorpayOrderHandler(db);
+export const verifyBookingRazorpayPayment = createVerifyBookingRazorpayPaymentHandler(db);
+export const razorpayBookingWebhook = createRazorpayBookingWebhookHandler(db);
+export const cancelFlexibleBookingSession = createCancelFlexibleBookingSessionHandler(db);
+export const markFlexibleSessionCompletedByTrainer = createMarkSessionCompletedByTrainerHandler(db);
+export const confirmFlexibleSessionCompletionByClient = createConfirmSessionCompletionByClientHandler(db);
+export const submitFlexibleSessionReview = createSubmitFlexibleSessionReviewHandler(db);
+export const expirePendingBookingRequests = createExpirePendingBookingRequestsScheduler(db);
+export const expireUnpaidAcceptedBookings = createExpireUnpaidAcceptedBookingsScheduler(db);
+export const sendPaymentReminders = createSendPaymentRemindersScheduler(db);
+export const autoConfirmCompletedSessions = createAutoConfirmSessionsScheduler(db);
+export const sendFlexibleSessionReminders = createSendFlexibleSessionRemindersScheduler(db);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Instant Booking Flow (Upfront Pay + Broadcast Siren + First-Accept-Wins + Auto-Refund)
+// ─────────────────────────────────────────────────────────────────────────────
+export const createInstantBookingOrder = createInstantBookingOrderHandler(db);
+export const verifyAndBroadcastInstantBooking = createVerifyAndBroadcastInstantBookingHandler(db);
+export const respondToInstantBooking = createRespondToInstantBookingHandler(db);
+export const cancelOrExpireInstantBooking = createCancelOrExpireInstantBookingHandler(db);
+export const expireInstantBookings = createExpireInstantBookingsScheduler(db);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Trainer Onboarding, Approval, Suspension & Audit Workflow
+// ─────────────────────────────────────────────────────────────────────────────
+export const saveTrainerDraft = createSaveTrainerDraftHandler(db);
+export const submitApplication = createSubmitApplicationHandler(db);
+export const adminReviewTrainer = createAdminReviewTrainerHandler(db);
+export const adminSetTrainerSuspension = createAdminSetTrainerSuspensionHandler(db);
+export const onTrainerAccountDeactivated = createOnTrainerDeactivatedTrigger(db);
 
 

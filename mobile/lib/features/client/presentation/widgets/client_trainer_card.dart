@@ -4,6 +4,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 import '../../../../widgets/book_session_sheet.dart';
 import '../screens/trainer_detail_screen.dart';
 
@@ -26,8 +27,8 @@ class ClientTrainerCard extends StatelessWidget {
     HapticFeedback.lightImpact();
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => TrainerDetailScreen(
+      appleRoute(
+        TrainerDetailScreen(
           trainer: trainer,
           clientGender: clientGender,
           clientId: clientId ?? '',
@@ -56,55 +57,86 @@ class ClientTrainerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sf = scaleFactor(context);
+    final expYears = trainer.experienceYears % 1 == 0
+        ? trainer.experienceYears.toInt().toString()
+        : trainer.experienceYears.toStringAsFixed(1);
+    final metaLine = trainer.experienceYears > 0
+        ? '${trainer.primarySpecialty} · $expYears+ yrs'
+        : trainer.primarySpecialty;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
+    return ApplePressScale(
+      scaleDown: 0.975,
+      pressedOpacity: 0.95,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFEEEEEE)),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFECECEC)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(18),
         child: InkWell(
           onTap: () => _openDetail(context),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // ── Top Row: Avatar, Name, Verified Badge & Rating ──
+                // ── Top Row: Avatar, Name / Specialty / Location & Clean Rating ──
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    CircleAvatar(
-                      radius: (26.0 * sf).clamp(22.0, 30.0),
-                      backgroundColor: const Color(0xFF111111),
-                      backgroundImage: (trainer.photoUrl != null && trainer.photoUrl!.isNotEmpty)
-                          ? NetworkImage(trainer.photoUrl!)
-                          : null,
-                      child: (trainer.photoUrl == null || trainer.photoUrl!.isEmpty)
-                          ? Text(
-                              trainer.displayName.isNotEmpty
-                                  ? trainer.displayName[0].toUpperCase()
-                                  : 'T',
-                              style: TextStyle(
-                                fontFamily: 'Outfit',
-                                fontSize: (18.0 * sf).clamp(16.0, 22.0),
-                                fontWeight: FontWeight.w600,
-                                color: kLime,
-                              ),
-                            )
-                          : null,
+                    Stack(
+                      children: [
+                        CircleAvatar(
+                          radius: (26.0 * sf).clamp(23.0, 29.0),
+                          backgroundColor: kDark,
+                          backgroundImage: (trainer.photoUrl != null &&
+                                  trainer.photoUrl!.isNotEmpty)
+                              ? NetworkImage(trainer.photoUrl!)
+                              : null,
+                          child: (trainer.photoUrl == null ||
+                                  trainer.photoUrl!.isEmpty)
+                              ? Text(
+                                  trainer.displayName.isNotEmpty
+                                      ? trainer.displayName[0].toUpperCase()
+                                      : 'T',
+                                  style: TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: (18.0 * sf).clamp(16.0, 21.0),
+                                    fontWeight: FontWeight.w600,
+                                    color: kLime,
+                                  ),
+                                )
+                              : null,
+                        ),
+                        Positioned(
+                          right: -1,
+                          bottom: -1,
+                          child: Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.verified_rounded,
+                              size: 14,
+                              color: Color(0xFF16A34A),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -113,41 +145,84 @@ class ClientTrainerCard extends StatelessWidget {
                         children: [
                           Row(
                             children: [
-                              Flexible(
+                              Expanded(
                                 child: Text(
                                   trainer.displayName,
+                                  maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontFamily: 'Outfit',
-                                    fontSize: (15.5 * sf).clamp(14.0, 17.5),
+                                    fontSize: (15.5 * sf).clamp(14.5, 17.5),
                                     fontWeight: FontWeight.w600,
                                     color: kDark,
+                                    letterSpacing: -0.2,
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              const Icon(
-                                Icons.verified,
-                                size: 16,
-                                color: Color(0xFF16A34A),
+                              const SizedBox(width: 8),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.star_rounded,
+                                    size: 15,
+                                    color: Color(0xFFF59E0B),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    trainer.ratingText,
+                                    style: TextStyle(
+                                      fontFamily: 'Outfit',
+                                      fontSize: (12.5 * sf).clamp(11.5, 14.0),
+                                      fontWeight: FontWeight.w600,
+                                      color: kDark,
+                                    ),
+                                  ),
+                                  if (trainer.totalReviews > 0) ...[
+                                    const SizedBox(width: 2),
+                                    Text(
+                                      '(${trainer.totalReviews})',
+                                      style: TextStyle(
+                                        fontFamily: 'Outfit',
+                                        fontSize: (11.0 * sf).clamp(10.0, 12.0),
+                                        color: kGrey,
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ],
                           ),
-                          const SizedBox(height: 2),
-                          // Service area / Location
+                          const SizedBox(height: 3),
+                          Text(
+                            metaLine,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: (12.5 * sf).clamp(11.5, 13.5),
+                              fontWeight: FontWeight.w500,
+                              color: const Color(0xFF555555),
+                            ),
+                          ),
+                          const SizedBox(height: 3),
                           Row(
                             children: [
-                              const Icon(Iconsax.location, size: 12, color: Color(0xFF888888)),
+                              const Icon(
+                                Iconsax.location,
+                                size: 12,
+                                color: Color(0xFF9CA3AF),
+                              ),
                               const SizedBox(width: 4),
                               Expanded(
                                 child: Text(
                                   trainer.displayLocation,
+                                  maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontFamily: 'Outfit',
-                                    fontSize: (11.0 * sf).clamp(10.0, 12.5),
+                                    fontSize: (11.5 * sf).clamp(10.5, 12.5),
                                     color: kGrey,
-                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               ),
@@ -156,228 +231,93 @@ class ClientTrainerCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    // Rating Chip & Slot indicator column
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFFBEB),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: const Color(0xFFFDE68A)),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.star_rounded, size: 14, color: Color(0xFFD97706)),
-                              const SizedBox(width: 4),
-                              Text(
-                                trainer.ratingText,
-                                style: TextStyle(
-                                  fontFamily: 'Outfit',
-                                  fontSize: (11.5 * sf).clamp(10.5, 13.0),
-                                  fontWeight: FontWeight.w600,
-                                  color: const Color(0xFF92400E),
-                                ),
-                              ),
-                              const SizedBox(width: 2),
-                              Text(
-                                '(${trainer.totalReviews})',
-                                style: TextStyle(
-                                  fontFamily: 'Outfit',
-                                  fontSize: (9.5 * sf).clamp(8.5, 11.0),
-                                  color: const Color(0xFFB45309),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        // Live Slot status badge
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: trainer.hasAvailableSlots
-                                ? const Color(0xFFECFDF5)
-                                : const Color(0xFFF3F4F6),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: trainer.hasAvailableSlots
-                                  ? const Color(0xFFA7F3D0)
-                                  : const Color(0xFFE5E7EB),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 5,
-                                height: 5,
-                                decoration: BoxDecoration(
-                                  color: trainer.hasAvailableSlots
-                                      ? const Color(0xFF10B981)
-                                      : const Color(0xFF9CA3AF),
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                trainer.availabilityText,
-                                style: TextStyle(
-                                  fontFamily: 'Outfit',
-                                  fontSize: 8.5 * sf,
-                                  fontWeight: FontWeight.w600,
-                                  color: trainer.hasAvailableSlots
-                                      ? const Color(0xFF047857)
-                                      : const Color(0xFF6B7280),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
                   ],
                 ),
 
-                const SizedBox(height: 12),
-
-                // ── Specialties & Experience Pills ──
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF4F9F2),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: kLime.withValues(alpha: 0.6)),
-                      ),
-                      child: Text(
-                        trainer.experienceText,
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (10.0 * sf).clamp(9.0, 11.5),
-                          fontWeight: FontWeight.w700,
-                          color: kDark,
-                        ),
-                      ),
-                    ),
-                    ...trainer.specialties.take(3).map((spec) => Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF7F7F7),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFFEEEEEE)),
-                          ),
-                          child: Text(
-                            spec,
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: (10.0 * sf).clamp(9.0, 11.5),
-                              fontWeight: FontWeight.w500,
-                              color: const Color(0xFF555555),
-                            ),
-                          ),
-                        )),
-                  ],
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Divider(height: 1, thickness: 1, color: Color(0xFFF3F4F6)),
                 ),
 
-                if (trainer.profile.bio != null && trainer.profile.bio!.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    trainer.profile.bio!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: (11.0 * sf).clamp(10.0, 12.5),
-                      color: const Color(0xFF666666),
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-
-                const SizedBox(height: 14),
-
-                // ── Bottom Action Row: Pricing & Buttons ──
+                // ── Bottom Row: Clear Price & Single Book Action ──
                 Row(
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Starting from',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: (10.0 * sf).clamp(9.0, 11.5),
-                            color: kGrey,
+                    RichText(
+                      text: TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '₹${trainer.hourlyRate}',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: (16.0 * sf).clamp(14.5, 18.0),
+                              fontWeight: FontWeight.w700,
+                              color: kDark,
+                            ),
                           ),
-                        ),
-                        Text(
-                          '₹${trainer.hourlyRate} / Session',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: (13.5 * sf).clamp(12.5, 15.0),
-                            fontWeight: FontWeight.w600,
-                            color: kDark,
+                          TextSpan(
+                            text: ' / session',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: (12.0 * sf).clamp(11.0, 13.0),
+                              color: kGrey,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                     const Spacer(),
-                    // View Profile Button
-                    OutlinedButton(
-                      onPressed: () => _openDetail(context),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        side: const BorderSide(color: Color(0xFFD4D4D8)),
-                        shape: RoundedRectangleBorder(
+                    if (trainer.hasAvailableSlots)
+                      SizedBox(
+                        height: 36,
+                        child: ElevatedButton(
+                          onPressed: () => _openBookingSheet(context),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: kLime,
+                            foregroundColor: kDark,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          child: const Text(
+                            'Book',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: kDark,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF3F4F6),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                      ),
-                      child: const Text(
-                        'View Profile',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
-                          color: kDark,
+                        child: const Text(
+                          'Fully Booked',
+                          style: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF6B7280),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    // Book Session Button
-                    ElevatedButton.icon(
-                      onPressed: () => _openBookingSheet(context),
-                      icon: const Icon(Iconsax.calendar_add, size: 15, color: kDark),
-                      label: const Text(
-                        'Book',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
-                          color: kDark,
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: kLime,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ],
             ),
           ),
         ),
+      ),
       ),
     );
   }

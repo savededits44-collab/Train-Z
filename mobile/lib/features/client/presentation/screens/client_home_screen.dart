@@ -2,10 +2,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
-import '../../../../core/constants/app_constants.dart';
 import '../../../../services/auth_service.dart';
 import '../../../../services/chat_service.dart';
-import '../../../../services/credit_service.dart';
 import '../../../../services/firestore_service.dart';
 import '../../../../services/location_service.dart';
 import '../../../../services/notification_service.dart';
@@ -13,26 +11,27 @@ import '../../../../services/support_service.dart';
 import '../../../../shared/models/booking_model.dart';
 import '../../../../shared/models/client_profile_model.dart';
 import '../../../../shared/models/conversation_model.dart';
-import '../../../../shared/models/session_credit_model.dart';
 import '../../../../shared/models/support_ticket_model.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
-import '../../../../shared/models/training_plan_model.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 import '../../../../widgets/logout_dialog.dart';
 import '../widgets/client_bottom_nav.dart';
 import '../widgets/client_location_sheet.dart';
-import '../widgets/client_package_card.dart';
 import '../widgets/client_trainer_card.dart';
 import '../widgets/client_upcoming_session_card.dart';
 import '../widgets/trainer_filter_sheet.dart';
 import 'client_chat_screen.dart';
+import 'client_flexible_booking_screen.dart';
 import 'client_help_support_screen.dart';
+import 'client_instant_booking_screen.dart';
 import 'client_my_bookings_screen.dart';
 import 'client_notifications_screen.dart';
 import 'client_profile_setup_screen.dart';
 import 'client_settings_screen.dart';
 import 'client_support_tickets_screen.dart';
+import 'saved_locations_screen.dart';
 
 /// Comprehensive Client Home Dashboard for TRAIN Z.
 /// Features 5 main navigation tabs: Home, Find Trainer, Bookings, Messages, Profile.
@@ -44,29 +43,31 @@ class ClientHomeScreen extends StatefulWidget {
   State<ClientHomeScreen> createState() => _ClientHomeScreenState();
 }
 
-class _ClientHomeScreenState extends State<ClientHomeScreen> {
+class _ClientHomeScreenState extends State<ClientHomeScreen>
+    with SingleTickerProviderStateMixin {
   late int _currentTab;
-  final TextEditingController _homeSearchController = TextEditingController();
+  late final Set<int> _visitedTabs;
+  late final AnimationController _tabAnimController;
+  late final Animation<double> _tabFade;
+  late final Animation<Offset> _tabSlide;
   final TextEditingController _findTrainerSearchController = TextEditingController();
   final ScrollController _homeScrollController = ScrollController();
   final ScrollController _findTrainerScrollController = ScrollController();
-  final GlobalKey _packagesKey = GlobalKey();
 
   String _searchFilter = '';
   String _selectedSpecialty = 'All';
-  String _sortBy = 'rating'; // 'rating', 'experience', 'relevance'
+  final String _sortBy = 'rating'; // 'rating', 'experience', 'relevance'
   int _trainerLimit = 10;
   DateTime? _lastLimitBumpAt;
+  DateTime? _lastBackPressedAt;
   TrainerFilterState _filterState = const TrainerFilterState();
 
   // Cached streams so setState (search, tabs, filters) never recreates Firestore listeners
   Stream<UserModel?>? _userProfileStream;
-  Stream<List<TrainingPlanModel>>? _trainingPlansStream;
 
   String? _cachedUid;
   Stream<ClientProfileModel?>? _clientProfileStream;
   Stream<List<BookingModel>>? _clientBookingsStream;
-  Stream<SessionCreditModel?>? _clientCreditsStream;
   Stream<int>? _unreadCountStream;
   Stream<List<ConversationModel>>? _conversationsStream;
   Stream<List<SupportTicketModel>>? _supportTicketsStream;
@@ -85,7 +86,6 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
     _cachedUid = uid;
     _clientProfileStream = FirestoreService().streamClientProfile(uid);
     _clientBookingsStream = FirestoreService().streamClientBookings(uid);
-    _clientCreditsStream = CreditService().streamClientCredits(uid);
     _unreadCountStream = ChatService.instance.streamClientTotalUnreadCount(uid);
     _conversationsStream = ChatService.instance.streamClientConversations(uid);
     _supportTicketsStream = SupportService.instance.streamClientTickets(uid);
@@ -132,8 +132,22 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
   void initState() {
     super.initState();
     _currentTab = widget.initialTab;
+    _visitedTabs = {_currentTab};
+    _tabAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+      value: 1.0,
+    );
+    final tabCurve = CurvedAnimation(
+      parent: _tabAnimController,
+      curve: kAppleCurve,
+    );
+    _tabFade = Tween<double>(begin: 0.72, end: 1.0).animate(tabCurve);
+    _tabSlide = Tween<Offset>(
+      begin: const Offset(0, 0.012),
+      end: Offset.zero,
+    ).animate(tabCurve);
     _userProfileStream = AuthService().currentUserProfileStream;
-    _trainingPlansStream = FirestoreService().streamTrainingPlans();
     _findTrainerScrollController.addListener(_onFindTrainerScroll);
   }
 
@@ -158,7 +172,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
 
   @override
   void dispose() {
-    _homeSearchController.dispose();
+    _tabAnimController.dispose();
     _findTrainerSearchController.dispose();
     _homeScrollController.dispose();
     _findTrainerScrollController.dispose();
@@ -166,23 +180,17 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
   }
 
   void _switchTab(int tabIndex, {String? searchQuery}) {
+    final changed = _currentTab != tabIndex;
     setState(() {
       _currentTab = tabIndex;
+      _visitedTabs.add(tabIndex);
       if (searchQuery != null) {
         _findTrainerSearchController.text = searchQuery;
         _searchFilter = searchQuery;
       }
     });
-  }
-
-  void _scrollToPackages() {
-    final ctx = _packagesKey.currentContext;
-    if (ctx != null) {
-      Scrollable.ensureVisible(
-        ctx,
-        duration: const Duration(milliseconds: 500),
-        curve: Curves.easeInOut,
-      );
+    if (changed) {
+      _tabAnimController.forward(from: 0.0);
     }
   }
 
@@ -205,7 +213,34 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
     final uid = user?.uid ?? '';
     _ensureUidStreams(uid);
 
-    return StreamBuilder<UserModel?>(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_currentTab != 0) {
+          setState(() => _currentTab = 0);
+          return;
+        }
+        final now = DateTime.now();
+        if (_lastBackPressedAt == null ||
+            now.difference(_lastBackPressedAt!) > const Duration(seconds: 2)) {
+          _lastBackPressedAt = now;
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Press back again to exit',
+                  style: TextStyle(fontFamily: 'Outfit'),
+                ),
+                duration: Duration(seconds: 2),
+              ),
+            );
+          return;
+        }
+        SystemNavigator.pop();
+      },
+      child: StreamBuilder<UserModel?>(
       stream: _userProfileStream,
       builder: (context, userSnap) {
         final clientUser = userSnap.data;
@@ -324,61 +359,92 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                       const SizedBox(width: 8),
                     ],
                   ),
-              body: IndexedStack(
+              body: FadeTransition(
+                opacity: _tabFade,
+                child: SlideTransition(
+                  position: _tabSlide,
+                  child: IndexedStack(
                 index: _currentTab,
                 children: [
                   // TAB 0: Home Dashboard
-                  _buildHomeTab(
-                    context: context,
-                    sf: sf,
-                    uid: uid,
-                    clientUser: clientUser,
-                    clientProfile: clientProfile,
-                    displayName: displayName,
-                    clientGender: clientGender,
-                    selectedCityId: selectedCityId,
-                    cityName: cityName,
-                    preferredVenue: preferredVenue,
-                  ),
+                  if (_visitedTabs.contains(0))
+                    RepaintBoundary(
+                      child: _buildHomeTab(
+                        context: context,
+                        sf: sf,
+                        uid: uid,
+                        clientUser: clientUser,
+                        clientProfile: clientProfile,
+                        displayName: displayName,
+                        clientGender: clientGender,
+                        selectedCityId: selectedCityId,
+                        cityName: cityName,
+                        preferredVenue: preferredVenue,
+                      ),
+                    )
+                  else
+                    const SizedBox.shrink(),
 
                   // TAB 1: Find Trainer
-                  _buildFindTrainerTab(
-                    context: context,
-                    sf: sf,
-                    uid: uid,
-                    clientGender: clientGender,
-                    selectedCityId: selectedCityId,
-                    cityName: cityName,
-                  ),
+                  if (_visitedTabs.contains(1))
+                    RepaintBoundary(
+                      child: _buildFindTrainerTab(
+                        context: context,
+                        sf: sf,
+                        uid: uid,
+                        clientGender: clientGender,
+                        selectedCityId: selectedCityId,
+                        cityName: cityName,
+                      ),
+                    )
+                  else
+                    const SizedBox.shrink(),
 
                   // TAB 2: Bookings (Full My Bookings section)
-                  ClientMyBookingsScreen(
-                    clientId: uid,
-                    onBookNew: () => _switchTab(1),
-                  ),
+                  if (_visitedTabs.contains(2))
+                    RepaintBoundary(
+                      child: ClientMyBookingsScreen(
+                        clientId: uid,
+                        onBookNew: () => _switchTab(1),
+                      ),
+                    )
+                  else
+                    const SizedBox.shrink(),
 
                   // TAB 3: Messages
-                  _buildMessagesTab(
-                    context: context,
-                    sf: sf,
-                    uid: uid,
-                    displayName: displayName,
-                    clientGender: clientGender,
-                  ),
+                  if (_visitedTabs.contains(3))
+                    RepaintBoundary(
+                      child: _buildMessagesTab(
+                        context: context,
+                        sf: sf,
+                        uid: uid,
+                        displayName: displayName,
+                        clientGender: clientGender,
+                      ),
+                    )
+                  else
+                    const SizedBox.shrink(),
 
                   // TAB 4: Profile
-                  _buildProfileTab(
-                    context: context,
-                    sf: sf,
-                    uid: uid,
-                    clientUser: clientUser,
-                    clientProfile: clientProfile,
-                    displayName: displayName,
-                    clientGender: clientGender,
-                    cityName: cityName,
-                    preferredVenue: preferredVenue,
-                  ),
+                  if (_visitedTabs.contains(4))
+                    RepaintBoundary(
+                      child: _buildProfileTab(
+                        context: context,
+                        sf: sf,
+                        uid: uid,
+                        clientUser: clientUser,
+                        clientProfile: clientProfile,
+                        displayName: displayName,
+                        clientGender: clientGender,
+                        cityName: cityName,
+                        preferredVenue: preferredVenue,
+                      ),
+                    )
+                  else
+                    const SizedBox.shrink(),
                 ],
+              ),
+                ),
               ),
               bottomNavigationBar: StreamBuilder<int>(
                 stream: _unreadCountStream,
@@ -386,7 +452,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                   return ClientBottomNav(
                     currentIndex: _currentTab,
                     unreadMessageCount: unreadSnap.data ?? 0,
-                    onTap: (index) => setState(() => _currentTab = index),
+                    onTap: _switchTab,
                   );
                 },
               ),
@@ -396,7 +462,8 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
       },
     );
   },
-);
+),
+    );
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -505,218 +572,11 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
 
           const SizedBox(height: 16),
 
-          // ── 2. Prominent Search Bar ──
-          Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFFF7F7F7),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFEEEEEE)),
-            ),
-            child: TextField(
-              controller: _homeSearchController,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (query) {
-                if (query.trim().isNotEmpty) {
-                  _switchTab(1, searchQuery: query.trim());
-                }
-              },
-              decoration: InputDecoration(
-                hintText: 'Search trainers by name, specialty, or gym...',
-                hintStyle: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (12.0 * sf).clamp(11.0, 13.5),
-                  color: const Color(0xFFA0A0A0),
-                ),
-                prefixIcon: const Icon(Iconsax.search_normal_1, color: kDark, size: 18),
-                suffixIcon: IconButton(
-                  icon: const Icon(Iconsax.arrow_right_3, color: kDark, size: 18),
-                  onPressed: () {
-                    final query = _homeSearchController.text.trim();
-                    _switchTab(1, searchQuery: query.isNotEmpty ? query : null);
-                  },
-                ),
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          // ── 2. Real-time Session Credits Card (Double-Entry Balance) ──
-          StreamBuilder<SessionCreditModel?>(
-            stream: _clientCreditsStream,
-            builder: (context, creditSnap) {
-              final credits = creditSnap.data;
-              final available = credits?.availableBalance ?? 0;
-              final reserved = credits?.totalReserved ?? 0;
-              final consumed = credits?.totalConsumed ?? 0;
-
-              return Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF111111),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.12),
-                      blurRadius: 18,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'SESSION CREDITS',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: (11.0 * sf).clamp(10.0, 12.0),
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFFAAAAAA),
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: kLime.withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            '60 Min / Session',
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: (9.5 * sf).clamp(9.0, 11.0),
-                              fontWeight: FontWeight.w700,
-                              color: kLime,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            Text(
-                              '$available',
-                              style: TextStyle(
-                                fontFamily: 'Outfit',
-                                fontSize: (38.0 * sf).clamp(30.0, 44.0),
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Available Sessions',
-                              style: TextStyle(
-                                fontFamily: 'Outfit',
-                                fontSize: (12.0 * sf).clamp(11.0, 13.5),
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFFCCCCCC),
-                              ),
-                            ),
-                          ],
-                        ),
-                        InkWell(
-                          onTap: _scrollToPackages,
-                          borderRadius: BorderRadius.circular(10),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: kLime,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Text(
-                              '+ Add Credits',
-                              style: TextStyle(
-                                fontFamily: 'Outfit',
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: kDark,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    const Divider(color: Color(0xFF262626), height: 1),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Reserved: $reserved',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: (11.0 * sf).clamp(10.0, 12.5),
-                            color: const Color(0xFF999999),
-                          ),
-                        ),
-                        Text(
-                          'Completed: $consumed',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: (11.0 * sf).clamp(10.0, 12.5),
-                            color: const Color(0xFF999999),
-                          ),
-                        ),
-                        InkWell(
-                          onTap: _scrollToPackages,
-                          child: Text(
-                            'View Plans',
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: (11.0 * sf).clamp(10.0, 12.5),
-                              fontWeight: FontWeight.w700,
-                              color: kLime,
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-
-          const SizedBox(height: 20),
-
-          // ── 3. Upcoming Sessions Section ──
-          _SectionHeader(
-            title: 'UPCOMING SESSIONS',
-            actionLabel: 'View All',
-            sf: sf,
-            onAction: () => _switchTab(2),
-          ),
-          const SizedBox(height: 12),
-
+          // ── 2. Upcoming Sessions (Only shown when the client has upcoming sessions) ──
           StreamBuilder<List<BookingModel>>(
             stream: _clientBookingsStream,
             builder: (context, bookingSnap) {
-              if (bookingSnap.connectionState == ConnectionState.waiting) {
-                return const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(20.0),
-                    child: CircularProgressIndicator(color: kDark, strokeWidth: 2),
-                  ),
-                );
-              }
+              if (!bookingSnap.hasData) return const SizedBox.shrink();
 
               final now = DateTime.now();
               final todayStart = DateTime(now.year, now.month, now.day);
@@ -727,89 +587,175 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                       !b.sessionDate.isBefore(todayStart))
                   .toList();
 
-              if (upcoming.isEmpty) {
-                return Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF9FAFB),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFEEEEEE)),
-                  ),
-                  child: Column(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: const Color(0xFFE5E5E5)),
-                        ),
-                        child: const Icon(Iconsax.calendar_remove, size: 24, color: Color(0xFF888888)),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'No upcoming workouts scheduled',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (13.5 * sf).clamp(12.5, 15.0),
-                          fontWeight: FontWeight.w700,
-                          color: kDark,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Book a personal trainer to schedule your next workout session.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (11.0 * sf).clamp(10.0, 12.5),
-                          color: kGrey,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      ElevatedButton.icon(
-                        onPressed: () => _switchTab(1),
-                        icon: const Icon(Iconsax.calendar_add, size: 15, color: kDark),
-                        label: const Text(
-                          'Schedule Workout',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: kDark,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: kLime,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }
+              if (upcoming.isEmpty) return const SizedBox.shrink();
 
               return Column(
-                children: upcoming.take(2).map((booking) {
-                  return ClientUpcomingSessionCard(
-                    booking: booking,
-                    clientId: uid,
-                    onCancelled: () => setState(() {}),
-                  );
-                }).toList(),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _SectionHeader(
+                    title: 'UPCOMING SESSIONS',
+                    actionLabel: 'View All',
+                    sf: sf,
+                    onAction: () => _switchTab(2),
+                  ),
+                  const SizedBox(height: 12),
+                  ...upcoming.take(2).map((booking) {
+                    return ClientUpcomingSessionCard(
+                      booking: booking,
+                      clientId: uid,
+                      onCancelled: () => setState(() {}),
+                    );
+                  }),
+                  const SizedBox(height: 22),
+                ],
               );
             },
           ),
 
-          const SizedBox(height: 26),
+          // ── 3. Separate, Simple & Classic "Book flexible dates" Card ──
+          AppleEntrance(
+            index: 1,
+            offsetY: 0.035,
+            child: ApplePressScale(
+              scaleDown: 0.982,
+              pressedOpacity: 0.88,
+              child: Material(
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: Color(0xFFE8EAEE), width: 0.9),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.push(
+                      context,
+                      appleRoute(const ClientFlexibleBookingScreen()),
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF4F5F7),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          child: const Icon(
+                            Iconsax.calendar_add,
+                            size: 18,
+                            color: kDark,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Book flexible dates',
+                                style: TextStyle(
+                                  fontFamily: 'Outfit',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: kDark,
+                                  letterSpacing: -0.1,
+                                ),
+                              ),
+                              SizedBox(height: 1),
+                              Text(
+                                'Schedule sessions on your preferred days',
+                                style: TextStyle(
+                                  fontFamily: 'Outfit',
+                                  fontSize: 11.5,
+                                  color: Color(0xFF6B7280),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: Color(0xFF9CA3AF),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
 
-          // ── 7. Featured Trainers Section ──
+          const SizedBox(height: 24),
+
+          // ── 4. Paired Choice: Instant Booking (Premium Glow) OR Verified Trainers ──
+          AppleEntrance(
+            index: 2,
+            offsetY: 0.04,
+            child: _GlowingInstantBookingCard(
+              onTap: () {
+                HapticFeedback.lightImpact();
+                Navigator.push(
+                  context,
+                  appleRoute(const ClientInstantBookingScreen()),
+                );
+              },
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          // ── Hairline "OR" Divider connecting Instant Booking & Verified Trainers ──
+          AppleEntrance(
+            index: 3,
+            offsetY: 0.02,
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Divider(
+                    height: 0.8,
+                    thickness: 0.8,
+                    color: Color(0xFFE2E5EA),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Text(
+                    'OR',
+                    style: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: (10.5 * sf).clamp(10.0, 11.5),
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF9CA3AF),
+                      letterSpacing: 1.6,
+                    ),
+                  ),
+                ),
+                const Expanded(
+                  child: Divider(
+                    height: 0.8,
+                    thickness: 0.8,
+                    color: Color(0xFFE2E5EA),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          // ── Verified Personal Trainers ──
           _SectionHeader(
-            title: 'VERIFIED PERSONAL TRAINERS',
-            actionLabel: 'See All',
+            title: 'VERIFIED TRAINERS',
+            actionLabel: 'See all',
             sf: sf,
             onAction: () => _switchTab(1),
           ),
@@ -823,6 +769,43 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                   child: Padding(
                     padding: EdgeInsets.all(24.0),
                     child: CircularProgressIndicator(color: kDark, strokeWidth: 2),
+                  ),
+                );
+              }
+
+              if (trainerSnap.hasError) {
+                return Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Column(
+                    children: [
+                      const Icon(Icons.error_outline, size: 28, color: Color(0xFFEF4444)),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Unable to load trainers',
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: (13.5 * sf).clamp(12.5, 15.0),
+                          fontWeight: FontWeight.w700,
+                          color: kDark,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${trainerSnap.error}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: (11.0 * sf).clamp(10.0, 12.5),
+                          color: kGrey,
+                        ),
+                      ),
+                    ],
                   ),
                 );
               }
@@ -866,78 +849,24 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                 );
               }
 
+              final featured = trainers.take(4).toList();
               return Column(
-                children: trainers.take(4).map((trainer) {
-                  return ClientTrainerCard(
-                    trainer: trainer,
-                    clientGender: clientGender,
-                    clientId: uid,
-                    onBooked: () => setState(() {}),
-                  );
-                }).toList(),
-              );
-            },
-          ),
-
-          const SizedBox(height: 26),
-
-          // ── 8. Training Packages Section (Fetched from Firestore) ──
-          Container(key: _packagesKey),
-          _SectionHeader(
-            title: 'PLATFORM PACKAGES & PRICING',
-            sf: sf,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Fixed rates from ₹500. Credits never expire during validity window.',
-            style: TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: (11.0 * sf).clamp(10.0, 12.5),
-              color: kGrey,
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          StreamBuilder<List<TrainingPlanModel>>(
-            stream: _trainingPlansStream,
-            builder: (context, planSnap) {
-              List<TrainingPlanModel> plans = planSnap.data ?? [];
-
-              // Fallback to platform presets if Firestore collection has not yet been seeded
-              if (plans.isEmpty) {
-                plans = AppConstants.fixedTrainingPlans.map((p) {
-                  return TrainingPlanModel(
-                    id: p['id'] as String,
-                    title: p['title'] as String,
-                    price: p['price'] as int,
-                    sessionsCount: p['sessions'] as int,
-                    validityDays: p['validityDays'] as int,
-                    description: p['description'] as String,
-                    popular: p['popular'] as bool? ?? false,
-                  );
-                }).toList();
-              }
-
-              return SizedBox(
-                height: (310.0 * sf).clamp(285.0, 345.0),
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  itemCount: plans.length,
-                  itemBuilder: (context, index) {
-                    final plan = plans[index];
-                    return ClientPackageCard(
-                      plan: plan,
+                children: List.generate(featured.length, (i) {
+                  return AppleEntrance(
+                    index: i,
+                    child: ClientTrainerCard(
+                      trainer: featured[i],
+                      clientGender: clientGender,
                       clientId: uid,
-                      onPurchased: () => setState(() {}),
-                    );
-                  },
-                ),
+                      onBooked: () => setState(() {}),
+                    ),
+                  );
+                }),
               );
             },
           ),
 
-          const SizedBox(height: 28),
+          const SizedBox(height: 24),
         ],
       ),
     );
@@ -957,177 +886,49 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
   }) {
     final effectiveCityId = _filterState.cityId ?? selectedCityId;
 
-    final quickSpecialties = [
-      'All',
-      'Hypertrophy & Strength',
-      'Calisthenics',
-      'HIIT & Conditioning',
-      'Fat Loss',
-      'Core & Mobility',
-      'Form Correction',
-    ];
-
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Title & Matching Banner ──
+          // ── Classic Single Search Bar + Filter Button ──
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Discover Trainers',
-                      style: TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: (22.0 * sf).clamp(18.0, 26.0),
-                        fontWeight: FontWeight.w600,
-                        color: kDark,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Explore professional trainers, compare experience and find training that fits your fitness goals.',
-                      style: TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: (11.5 * sf).clamp(10.5, 13.0),
-                        color: kGrey,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 12),
-
-          // ── Search Bar ──
-          Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFFF7F7F7),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFEEEEEE)),
-            ),
-            child: TextField(
-              controller: _findTrainerSearchController,
-              onChanged: (val) => setState(() => _searchFilter = val.trim().toLowerCase()),
-              decoration: InputDecoration(
-                hintText: 'Search by trainer name, specialization, goal or gym...',
-                hintStyle: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (12.0 * sf).clamp(11.0, 13.5),
-                  color: const Color(0xFFA0A0A0),
-                ),
-                prefixIcon: const Icon(Iconsax.search_normal_1, color: kDark, size: 18),
-                suffixIcon: _searchFilter.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.close, size: 18, color: kGrey),
-                        onPressed: () {
-                          _findTrainerSearchController.clear();
-                          setState(() => _searchFilter = '');
-                        },
-                      )
-                    : null,
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 10),
-
-          // ── Action Row: Sort Dropdown & Filter Sheet Trigger ──
-          Row(
-            children: [
-              // Sort Menu Button
-              PopupMenuButton<String>(
-                initialValue: _sortBy,
-                onSelected: (val) {
-                  HapticFeedback.selectionClick();
-                  setState(() => _sortBy = val);
-                },
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                itemBuilder: (context) => [
-                  const PopupMenuItem(
-                    value: 'rating',
-                    child: Row(
-                      children: [
-                        Icon(Icons.star_rounded, size: 18, color: Color(0xFFD97706)),
-                        SizedBox(width: 8),
-                        Text('Highest Rating', style: TextStyle(fontFamily: 'Outfit', fontSize: 13)),
-                      ],
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'experience',
-                    child: Row(
-                      children: [
-                        Icon(Iconsax.award, size: 18, color: kDark),
-                        SizedBox(width: 8),
-                        Text('Most Experience', style: TextStyle(fontFamily: 'Outfit', fontSize: 13)),
-                      ],
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'relevance',
-                    child: Row(
-                      children: [
-                        Icon(Iconsax.magicpen, size: 18, color: kDark),
-                        SizedBox(width: 8),
-                        Text('Relevance', style: TextStyle(fontFamily: 'Outfit', fontSize: 13)),
-                      ],
-                    ),
-                  ),
-                ],
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  height: 48,
                   decoration: BoxDecoration(
                     color: const Color(0xFFF7F7F7),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFE5E5E5)),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFEEEEEE)),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _sortBy == 'rating'
-                            ? Icons.star_rounded
-                            : _sortBy == 'experience'
-                                ? Iconsax.award
-                                : Iconsax.magicpen,
-                        size: 14,
-                        color: _sortBy == 'rating' ? const Color(0xFFD97706) : kDark,
+                  child: TextField(
+                    controller: _findTrainerSearchController,
+                    onChanged: (val) => setState(() => _searchFilter = val.trim().toLowerCase()),
+                    decoration: InputDecoration(
+                      hintText: 'Search trainers...',
+                      hintStyle: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (13.0 * sf).clamp(12.0, 14.5),
+                        color: const Color(0xFFA0A0A0),
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        _sortBy == 'rating'
-                            ? 'Top Rated'
-                            : _sortBy == 'experience'
-                                ? 'Experience'
-                                : 'Relevance',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (11.0 * sf).clamp(10.0, 12.5),
-                          fontWeight: FontWeight.w700,
-                          color: kDark,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.arrow_drop_down, size: 16, color: kDark),
-                    ],
+                      prefixIcon: const Icon(Iconsax.search_normal_1, color: kDark, size: 18),
+                      suffixIcon: _searchFilter.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.close, size: 18, color: kGrey),
+                              onPressed: () {
+                                _findTrainerSearchController.clear();
+                                setState(() => _searchFilter = '');
+                              },
+                            )
+                          : null,
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                    ),
                   ),
                 ),
               ),
-
-              const SizedBox(width: 8),
-
-              // Filter Sheet Trigger Button
+              const SizedBox(width: 10),
               InkWell(
                 onTap: () {
                   HapticFeedback.lightImpact();
@@ -1137,55 +938,46 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                     onApply: (applied) {
                       setState(() {
                         _filterState = applied;
-                        if (applied.specializations.isNotEmpty) {
-                          _selectedSpecialty = applied.specializations.first;
-                        }
+                        _selectedSpecialty = applied.specializations.isNotEmpty
+                            ? applied.specializations.first
+                            : 'All';
                       });
                     },
                   );
                 },
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(14),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  height: 48,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
                   decoration: BoxDecoration(
                     color: _filterState.hasActiveFilters ? kDark : const Color(0xFFF7F7F7),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: _filterState.hasActiveFilters ? kDark : const Color(0xFFE5E5E5),
+                      color: _filterState.hasActiveFilters ? kDark : const Color(0xFFEEEEEE),
                     ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Iconsax.filter_search,
-                        size: 14,
+                        Iconsax.setting_4,
+                        size: 18,
                         color: _filterState.hasActiveFilters ? kLime : kDark,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Filters',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (11.0 * sf).clamp(10.0, 12.5),
-                          fontWeight: FontWeight.w700,
-                          color: _filterState.hasActiveFilters ? Colors.white : kDark,
-                        ),
                       ),
                       if (_filterState.activeFilterCount > 0) ...[
                         const SizedBox(width: 6),
                         Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: const BoxDecoration(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
                             color: kLime,
-                            shape: BoxShape.circle,
+                            borderRadius: BorderRadius.circular(10),
                           ),
                           child: Text(
                             '${_filterState.activeFilterCount}',
                             style: const TextStyle(
                               fontFamily: 'Outfit',
-                              fontSize: 9,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
                               color: kDark,
                             ),
                           ),
@@ -1195,88 +987,10 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                   ),
                 ),
               ),
-
-              const Spacer(),
-
-              // Reset All shortcut if active
-              if (_filterState.hasActiveFilters || _searchFilter.isNotEmpty || _selectedSpecialty != 'All')
-                TextButton(
-                  onPressed: () {
-                    HapticFeedback.selectionClick();
-                    _findTrainerSearchController.clear();
-                    setState(() {
-                      _searchFilter = '';
-                      _selectedSpecialty = 'All';
-                      _filterState = const TrainerFilterState();
-                    });
-                  },
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: const Text(
-                    'Reset',
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: Color(0xFFEF4444),
-                    ),
-                  ),
-                ),
             ],
           ),
 
-          const SizedBox(height: 10),
-
-          // ── Quick Specialty Chips ──
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: quickSpecialties.map((spec) {
-                final isSelected = _selectedSpecialty == spec;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: FilterChip(
-                    label: Text(spec),
-                    selected: isSelected,
-                    selectedColor: kDark,
-                    backgroundColor: const Color(0xFFF7F7F7),
-                    labelStyle: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: (10.5 * sf).clamp(9.5, 12.0),
-                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w400,
-                      color: isSelected ? Colors.white : kDark,
-                    ),
-                    checkmarkColor: kLime,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      side: BorderSide(
-                        color: isSelected ? kLime : const Color(0xFFEEEEEE),
-                      ),
-                    ),
-                    onSelected: (selected) {
-                      if (selected) {
-                        HapticFeedback.selectionClick();
-                        setState(() {
-                          _selectedSpecialty = spec;
-                          if (spec != 'All') {
-                            _filterState = _filterState.copyWith(specializations: {spec});
-                          } else {
-                            _filterState = _filterState.copyWith(specializations: {});
-                          }
-                        });
-                      }
-                    },
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
           // ── Live Trainer Stream List ──
           Expanded(
@@ -1356,13 +1070,31 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                   }).toList();
                 }
 
-                // ── Specialization Filter ──
+                // ── Gender Filter ──
+                if (_filterState.gender != 'All') {
+                  final targetGender = _filterState.gender == 'Male' ? Gender.male : Gender.female;
+                  list = list.where((t) => t.gender == targetGender).toList();
+                }
+
+                // ── Day & Time Filter ──
+                if (_filterState.dayOfWeek != null || _filterState.timeSlot != 'All') {
+                  list = list
+                      .where(
+                        (t) => t.isAvailableOn(
+                          dayOfWeek: _filterState.dayOfWeek,
+                          timePeriod: _filterState.timeSlot,
+                        ),
+                      )
+                      .toList();
+                }
+
+                // ── Specialization Filter (friendly keyword match) ──
                 if (_filterState.specializations.isNotEmpty) {
                   list = list.where((t) {
-                    return _filterState.specializations.any((spec) => t.specialties.contains(spec));
+                    return _filterState.specializations.any((spec) => _matchesTrainerType(t, spec));
                   }).toList();
                 } else if (_selectedSpecialty != 'All') {
-                  list = list.where((t) => t.specialties.contains(_selectedSpecialty)).toList();
+                  list = list.where((t) => _matchesTrainerType(t, _selectedSpecialty)).toList();
                 }
 
                 // ── Experience Filter ──
@@ -1591,45 +1323,8 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
               color: kDark,
             ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            'Direct communication with your booked 1-on-1 trainers.',
-            style: TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: (11.5 * sf).clamp(10.5, 13.0),
-              color: kGrey,
-            ),
-          ),
 
-          const SizedBox(height: 16),
-
-          // Security & Safety Notice
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF9FAFB),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFEEEEEE)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.shield_outlined, size: 18, color: Color(0xFF16A34A)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Direct chat is active with your booked trainers. Discuss scheduling, fitness goals, and session details.',
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: (10.5 * sf).clamp(9.5, 12.0),
-                      color: const Color(0xFF555555),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
 
           // Message Thread Previews
           Expanded(
@@ -2027,14 +1722,6 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
     required String cityName,
     required String preferredVenue,
   }) {
-    final completion = clientProfile?.calculateCompletion(
-          hasName: clientUser?.displayName != null && clientUser!.displayName!.trim().length >= 2,
-          hasPhone: clientUser?.phoneNumber != null && clientUser!.phoneNumber!.trim().isNotEmpty,
-          hasPhoto: clientUser?.photoUrl != null && clientUser!.photoUrl!.isNotEmpty,
-          hasGender: clientUser?.gender != null,
-        ) ??
-        (clientUser?.isOnboarded == true ? 100 : 40);
-
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       physics: const BouncingScrollPhysics(),
@@ -2144,96 +1831,6 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
                           style: const TextStyle(fontFamily: 'Outfit', fontSize: 11, color: Color(0xFF666666)),
                         ),
                       ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 14),
-
-          // Profile Completion Bar
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFEEEEEE)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Profile Completion',
-                      style: TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: (12.0 * sf).clamp(11.0, 13.5),
-                        fontWeight: FontWeight.w700,
-                        color: kDark,
-                      ),
-                    ),
-                    Text(
-                      '$completion%',
-                      style: const TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF16A34A),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: completion / 100.0,
-                    minHeight: 6,
-                    backgroundColor: const Color(0xFFEEEEEE),
-                    valueColor: const AlwaysStoppedAnimation<Color>(kLime),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 14),
-
-          // Account Profile Verified Badge
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF7F7F7),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFEEEEEE)),
-            ),
-            child: const Row(
-              children: [
-                Icon(Iconsax.shield_tick, size: 20, color: kDark),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            'Account Profile Verified',
-                            style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, fontSize: 13, color: kDark),
-                          ),
-                          SizedBox(width: 6),
-                          Icon(Icons.verified, size: 14, color: Color(0xFF16A34A)),
-                        ],
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        'Platform profile verified for 1-on-1 personal training.',
-                        style: TextStyle(fontFamily: 'Outfit', fontSize: 10.5, color: kGrey),
-                      ),
                     ],
                   ),
                 ),
@@ -2433,6 +2030,43 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
             ),
           ),
 
+          // ── Saved Workout Locations ──
+          Material(
+            color: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: Color(0xFFEEEEEE)),
+            ),
+            child: ListTile(
+              leading: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF9FAFB),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Iconsax.location, size: 20, color: kDark),
+              ),
+              title: const Text(
+                'Saved Locations',
+                style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, fontSize: 13, color: kDark),
+              ),
+              subtitle: const Text(
+                'Add, edit, or set default workout address',
+                style: TextStyle(fontFamily: 'Outfit', fontSize: 11, color: Color(0xFF6B7280)),
+              ),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Color(0xFF9CA3AF)),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                Navigator.push(
+                  context,
+                  appleRoute(SavedLocationsScreen(clientId: uid)),
+                );
+              },
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
           // ── Settings & Account Preferences ──
           Material(
             color: Colors.white,
@@ -2499,6 +2133,18 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
       ),
     );
   }
+
+  bool _matchesTrainerType(TrainerDisplayModel t, String selected) {
+    final haystack = [...t.specialties, ...t.trainingGoals].join(' ').toLowerCase();
+    return switch (selected) {
+      'Weight Loss' => haystack.contains('weight loss') || haystack.contains('fat loss'),
+      'Muscle Gain' => haystack.contains('muscle') || haystack.contains('hypertrophy'),
+      'Strength' => haystack.contains('strength') || haystack.contains('calisthenics'),
+      'Yoga' => haystack.contains('yoga'),
+      'Cardio & HIIT' => haystack.contains('cardio') || haystack.contains('hiit') || haystack.contains('conditioning'),
+      _ => haystack.contains(selected.toLowerCase()),
+    };
+  }
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -2552,6 +2198,243 @@ class _SectionHeader extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Classic luxury obsidian Instant Booking card with a soft breathing lime halo
+/// and a silky GPU-composited light sheen sweep.
+class _GlowingInstantBookingCard extends StatefulWidget {
+  final VoidCallback onTap;
+
+  const _GlowingInstantBookingCard({required this.onTap});
+
+  @override
+  State<_GlowingInstantBookingCard> createState() =>
+      _GlowingInstantBookingCardState();
+}
+
+class _GlowingInstantBookingCardState extends State<_GlowingInstantBookingCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _shineController;
+  bool _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _shineController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 3400),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      _shineController.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _shineController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
+    return RepaintBoundary(
+      child: ApplePressScale(
+        scaleDown: 0.975,
+        pressedOpacity: 0.92,
+        child: AnimatedBuilder(
+          animation: _shineController,
+          builder: (context, child) {
+            final t = _shineController.value;
+            // Subtle breathing glow (0.16 .. 0.32 alpha)
+            final breath = reduceMotion
+                ? 0.22
+                : 0.16 + 0.16 * (0.5 - (0.5 - t).abs()) * 2.0;
+
+            return Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF0E0E13), Color(0xFF1A1A22)],
+                ),
+                border: Border.all(
+                  color: kLime.withValues(alpha: breath + 0.16),
+                  width: 1.0,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: kLime.withValues(alpha: breath),
+                    blurRadius: 22,
+                    spreadRadius: -2,
+                    offset: const Offset(0, 6),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.18),
+                    blurRadius: 16,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(19),
+                child: Stack(
+                  children: [
+                    // Subtle diagonal sheen sweeping smoothly across the card
+                    if (!reduceMotion)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: FractionalTranslation(
+                            translation: Offset(-1.6 + (t * 3.2), 0),
+                            child: Transform.rotate(
+                              angle: -0.35,
+                              child: Container(
+                                width: 120,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      Colors.white.withValues(alpha: 0.0),
+                                      kLime.withValues(alpha: 0.09),
+                                      Colors.white.withValues(alpha: 0.16),
+                                      Colors.white.withValues(alpha: 0.0),
+                                    ],
+                                    stops: const [0.34, 0.46, 0.53, 0.66],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    child!,
+                  ],
+                ),
+              ),
+            );
+          },
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(19),
+              onTap: widget.onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 17,
+                  vertical: 16,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: kLime,
+                        borderRadius: BorderRadius.circular(13),
+                        boxShadow: [
+                          BoxShadow(
+                            color: kLime.withValues(alpha: 0.42),
+                            blurRadius: 14,
+                            spreadRadius: -1,
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Iconsax.flash_1,
+                        size: 21,
+                        color: kDark,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Flexible(
+                                child: Text(
+                                  'Instant Booking',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                    letterSpacing: -0.15,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: kLime.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: kLime.withValues(alpha: 0.45),
+                                    width: 0.7,
+                                  ),
+                                ),
+                                child: const Text(
+                                  '~60 MIN',
+                                  style: TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: kLime,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2.5),
+                          const Text(
+                            'Get a verified coach dispatched right now',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 11.5,
+                              color: Color(0xFFD1D5DB),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withValues(alpha: 0.08),
+                      ),
+                      child: const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 19,
+                        color: kLime,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

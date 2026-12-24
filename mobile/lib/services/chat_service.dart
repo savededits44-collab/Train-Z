@@ -242,7 +242,10 @@ class ChatService {
         .where('clientId', isEqualTo: clientId)
         .snapshots()
         .map((snap) {
-      final list = snap.docs.map((d) => ConversationModel.fromDocument(d)).toList();
+      final list = snap.docs
+          .where((d) => d.data()['isInstantBookingAlert'] != true)
+          .map((d) => ConversationModel.fromDocument(d))
+          .toList();
       // Sort in memory by updatedAt / lastMessageAt descending
       list.sort((a, b) {
         final aTime = a.updatedAt ?? a.lastMessageAt ?? a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -274,7 +277,10 @@ class ChatService {
         .where('trainerId', isEqualTo: trainerId)
         .snapshots()
         .map((snap) {
-      final list = snap.docs.map((d) => ConversationModel.fromDocument(d)).toList();
+      final list = snap.docs
+          .where((d) => d.data()['isInstantBookingAlert'] != true)
+          .map((d) => ConversationModel.fromDocument(d))
+          .toList();
       list.sort((a, b) {
         final aTime = a.updatedAt ?? a.lastMessageAt ?? a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
         final bTime = b.updatedAt ?? b.lastMessageAt ?? b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);

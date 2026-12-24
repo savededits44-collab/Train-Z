@@ -85,6 +85,7 @@ class ClientSettingsService {
     String? phoneNumber,
     DateTime? dateOfBirth,
     String? preferredVenue,
+    String? preferredWorkoutTime,
     String? emergencyContact,
     List<String>? fitnessGoals,
     String? fitnessLevel,
@@ -121,6 +122,10 @@ class ClientSettingsService {
     final existingProfile = _mockProfiles[uid] ?? ClientProfileModel(uid: uid);
     _mockProfiles[uid] = ClientProfileModel(
       uid: uid,
+      age: existingProfile.age,
+      gymName: existingProfile.gymName,
+      gymAddress: existingProfile.gymAddress,
+      preferredWorkoutTime: preferredWorkoutTime?.trim() ?? existingProfile.preferredWorkoutTime,
       fitnessGoals: fitnessGoals ?? existingProfile.fitnessGoals,
       fitnessLevel: fitnessLevel ?? existingProfile.fitnessLevel,
       preferredTrainingTypes: existingProfile.preferredTrainingTypes,
@@ -153,6 +158,9 @@ class ClientSettingsService {
           'updatedAt': FieldValue.serverTimestamp(),
         };
         if (preferredVenue != null) profileUpdates['preferredTrainingLocation'] = preferredVenue;
+        if (preferredWorkoutTime != null && preferredWorkoutTime.trim().isNotEmpty) {
+          profileUpdates['preferredWorkoutTime'] = preferredWorkoutTime.trim();
+        }
         if (dateOfBirth != null) profileUpdates['dateOfBirth'] = Timestamp.fromDate(dateOfBirth);
         if (emergencyContact != null) profileUpdates['emergencyContact'] = emergencyContact.trim();
         if (fitnessGoals != null) profileUpdates['fitnessGoals'] = fitnessGoals;

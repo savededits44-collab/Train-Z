@@ -1441,39 +1441,44 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
   Widget? _buildBottomActions(double sf, double hPad) {
     if (_currentBooking.isAwaitingPayment) {
       return Container(
-        padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 24),
         decoration: const BoxDecoration(
           color: Colors.white,
           border: Border(top: BorderSide(color: Color(0xFFF3F4F6))),
         ),
-        child: SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            onPressed: () {
-              HapticFeedback.mediumImpact();
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ClientBookingConfirmationScreen(booking: _currentBooking),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  HapticFeedback.mediumImpact();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ClientBookingConfirmationScreen(booking: _currentBooking),
+                    ),
+                  );
+                },
+                icon: const Icon(Iconsax.card_tick, size: 18, color: kDark),
+                label: Text(
+                  'Complete Payment (₹${_currentBooking.packagePrice ?? 10799})',
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontWeight: FontWeight.w700,
+                    fontSize: (14.0 * sf).clamp(13.0, 16.0),
+                    color: kDark,
+                  ),
                 ),
-              );
-            },
-            icon: const Icon(Iconsax.card_tick, size: 18, color: kDark),
-            label: Text(
-              'Complete Payment (₹${_currentBooking.packagePrice ?? 10799})',
-              style: TextStyle(
-                fontFamily: 'Outfit',
-                fontWeight: FontWeight.w700,
-                fontSize: (14.0 * sf).clamp(13.0, 16.0),
-                color: kDark,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: kLime,
+                  foregroundColor: kDark,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  elevation: 0,
+                ),
               ),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: kLime,
-              foregroundColor: kDark,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              elevation: 0,
             ),
           ),
         ),
@@ -1484,12 +1489,15 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
         _currentBooking.status == BookingStatus.pending;
 
     return Container(
-      padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 24),
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(top: BorderSide(color: Color(0xFFF3F4F6))),
       ),
-      child: Row(
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 12),
+          child: Row(
         children: [
           if (canModify) ...[
             // Cancel button
@@ -1631,6 +1639,8 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
             ),
           ],
         ],
+      ),
+        ),
       ),
     );
   }

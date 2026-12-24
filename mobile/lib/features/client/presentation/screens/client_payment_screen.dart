@@ -278,7 +278,6 @@ class _ClientPaymentScreenState extends State<ClientPaymentScreen> {
       ),
       // ── BOTTOM ACTION BAR ──
       bottomSheet: Container(
-        padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 20),
         decoration: BoxDecoration(
           color: Colors.white,
           boxShadow: [
@@ -290,7 +289,10 @@ class _ClientPaymentScreenState extends State<ClientPaymentScreen> {
           ],
         ),
         child: SafeArea(
-          child: Column(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 12),
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Row(
@@ -370,6 +372,7 @@ class _ClientPaymentScreenState extends State<ClientPaymentScreen> {
                 ],
               ),
             ],
+          ),
           ),
         ),
       ),

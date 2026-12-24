@@ -2,19 +2,24 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../features/trainer/presentation/screens/trainer_onboarding_status_screen.dart';
 import '../../features/trainer/presentation/screens/trainer_pending_approval_screen.dart';
 import '../../features/trainer/presentation/screens/trainer_rejected_screen.dart';
+import '../../features/trainer/presentation/widgets/instant_booking_siren_overlay.dart';
 import '../../services/auth_service.dart';
 import '../../services/booking_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/trainer_profile_service.dart';
 import '../../shared/models/booking_model.dart';
 import '../../shared/models/notification_model.dart';
+import '../../shared/models/trainer_profile_model.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/apple_motion.dart';
 import '../../widgets/logout_dialog.dart';
 import '../../widgets/notifications_bottom_sheet.dart';
 import '../../widgets/trainer_animations.dart';
 import 'trainer_availability_screen.dart';
+import 'trainer_booking_requests_screen.dart';
 import 'trainer_bookings_screen.dart';
 import 'trainer_certificates_screen.dart';
 import 'trainer_clients_screen.dart';
@@ -36,12 +41,43 @@ class TrainerDashboard extends StatefulWidget {
   State<TrainerDashboard> createState() => _TrainerDashboardState();
 }
 
-class _TrainerDashboardState extends State<TrainerDashboard> {
+class _TrainerDashboardState extends State<TrainerDashboard>
+    with SingleTickerProviderStateMixin {
   int _tab = 0;
+  final Set<int> _visitedTabs = {0};
+  DateTime? _lastBackPressedAt;
+  late final AnimationController _tabAnimController;
+  late final Animation<double> _tabFade;
+  late final Animation<Offset> _tabSlide;
+
+  void _selectTab(int i) {
+    final changed = _tab != i;
+    setState(() {
+      _tab = i;
+      _visitedTabs.add(i);
+    });
+    if (changed) {
+      _tabAnimController.forward(from: 0.0);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _tabAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+      value: 1.0,
+    );
+    final tabCurve = CurvedAnimation(
+      parent: _tabAnimController,
+      curve: kAppleCurve,
+    );
+    _tabFade = Tween<double>(begin: 0.72, end: 1.0).animate(tabCurve);
+    _tabSlide = Tween<Offset>(
+      begin: const Offset(0, 0.012),
+      end: Offset.zero,
+    ).animate(tabCurve);
     final uid = widget.trainerId ?? AuthService().currentUser?.uid;
     if (uid != null && uid.isNotEmpty) {
       TrainerProfileService.instance.loadProfile(uid);
@@ -50,10 +86,19 @@ class _TrainerDashboardState extends State<TrainerDashboard> {
       const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: Brightness.dark,
-        systemNavigationBarColor: Colors.white,
+        statusBarBrightness: Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarDividerColor: Colors.transparent,
         systemNavigationBarIconBrightness: Brightness.dark,
+        systemNavigationBarContrastEnforced: false,
       ),
     );
+  }
+
+  @override
+  void dispose() {
+    _tabAnimController.dispose();
+    super.dispose();
   }
 
   void _onLogout() {
@@ -70,33 +115,11 @@ class _TrainerDashboardState extends State<TrainerDashboard> {
             AuthService().currentUser?.uid ??
             '';
 
-        // Security & Status Protection: Pending, Rejected, or Suspended Accounts
-        if (profileService.isSuspended) {
-          return const Scaffold(
-            backgroundColor: Colors.white,
-            body: Center(
-              child: Padding(
-                padding: EdgeInsets.all(24.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.block, size: 64, color: Colors.red),
-                    SizedBox(height: 16),
-                    Text(
-                      'Account Suspended',
-                      style: TextStyle(fontFamily: 'Outfit', fontSize: 20, fontWeight: FontWeight.w600),
-                    ),
-                    SizedBox(height: 8),
-                    Text(
-                      'Your coach account has been suspended by platform administration. Please contact trainzsupport@gmail.com.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontFamily: 'Outfit', fontSize: 14, color: Colors.grey),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
+        // Security & Status Protection: Only APPROVED & active trainers unlock inbox, availability, and earnings.
+        if (profileService.isSuspended ||
+            profileService.verificationStatus == TrainerVerificationStatus.draft ||
+            profileService.verificationStatus == TrainerVerificationStatus.changesRequested) {
+          return TrainerOnboardingStatusScreen(trainerId: uid);
         }
 
         if (profileService.isPendingApproval) {
@@ -110,45 +133,88 @@ class _TrainerDashboardState extends State<TrainerDashboard> {
         }
 
         final sf = scaleFactor(context);
-        final pages = [
-          _TrainerHomeTab(
-            sf: sf,
-            trainerId: uid,
-            onLogout: _onLogout,
-            onGoToSchedule: () => setState(() => _tab = 2),
-            onGoToProfile: () => setState(() => _tab = 3),
-            onGoToClients: () => setState(() => _tab = 1),
-          ),
-          _TrainerClientsTab(
-            sf: sf,
-            trainerId: uid,
-            onGoToSchedule: () => setState(() => _tab = 2),
-          ),
-          _TrainerScheduleTab(sf: sf),
-          _TrainerProfileTab(sf: sf, trainerId: uid, onLogout: _onLogout),
-        ];
-
-        return Scaffold(
-          backgroundColor: Colors.white,
-          body: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 280),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, animation) {
-              return FadeTransition(
-                opacity: animation,
-                child: child,
-              );
-            },
-            child: KeyedSubtree(
-              key: ValueKey<int>(_tab),
-              child: pages[_tab],
+        return TrainerInstantAlertListener(
+          trainerId: uid,
+          isEligible: profileService.isApproved && !profileService.isSuspended,
+          child: PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            if (_tab != 0) {
+              _selectTab(0);
+              return;
+            }
+            final now = DateTime.now();
+            if (_lastBackPressedAt == null ||
+                now.difference(_lastBackPressedAt!) > const Duration(seconds: 2)) {
+              _lastBackPressedAt = now;
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Press back again to exit',
+                      style: TextStyle(fontFamily: 'Outfit'),
+                    ),
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+              return;
+            }
+            SystemNavigator.pop();
+          },
+          child: Scaffold(
+            backgroundColor: Colors.white,
+            body: FadeTransition(
+              opacity: _tabFade,
+              child: SlideTransition(
+                position: _tabSlide,
+                child: IndexedStack(
+              index: _tab,
+              children: [
+                if (_visitedTabs.contains(0))
+                  RepaintBoundary(
+                    child: _TrainerHomeTab(
+                      sf: sf,
+                      trainerId: uid,
+                      onLogout: _onLogout,
+                      onGoToSchedule: () => _selectTab(2),
+                      onGoToProfile: () => _selectTab(3),
+                      onGoToClients: () => _selectTab(1),
+                    ),
+                  )
+                else
+                  const SizedBox.shrink(),
+                if (_visitedTabs.contains(1))
+                  RepaintBoundary(
+                    child: _TrainerClientsTab(
+                      sf: sf,
+                      trainerId: uid,
+                      onGoToSchedule: () => _selectTab(2),
+                    ),
+                  )
+                else
+                  const SizedBox.shrink(),
+                if (_visitedTabs.contains(2))
+                  RepaintBoundary(child: _TrainerScheduleTab(sf: sf))
+                else
+                  const SizedBox.shrink(),
+                if (_visitedTabs.contains(3))
+                  RepaintBoundary(
+                    child: _TrainerProfileTab(sf: sf, trainerId: uid, onLogout: _onLogout),
+                  )
+                else
+                  const SizedBox.shrink(),
+              ],
+            ),
+              ),
+            ),
+            bottomNavigationBar: _TrainerBottomNav(
+              current: _tab,
+              onTap: _selectTab,
+              sf: sf,
             ),
           ),
-          bottomNavigationBar: _TrainerBottomNav(
-            current: _tab,
-            onTap: (i) => setState(() => _tab = i),
-            sf: sf,
           ),
         );
       },
@@ -271,6 +337,33 @@ class _TrainerHomeTab extends StatelessWidget {
                                   ),
                                 ),
                               ],
+                            ),
+                          ),
+                          SizedBox(width: (8.0 * sf).clamp(6, 10)),
+
+                          // Flexible Booking Requests Inbox
+                          TrainerPressScale(
+                            onTap: () {
+                              Navigator.of(context).push(
+                                appleRoute(
+                                  TrainerBookingRequestsScreen(
+                                    trainerId: effectiveUid,
+                                  ),
+                                ),
+                              );
+                            },
+                            child: Container(
+                              width: (36.0 * sf).clamp(30, 44),
+                              height: (36.0 * sf).clamp(30, 44),
+                              decoration: const BoxDecoration(
+                                color: kField,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.inbox_rounded,
+                                size: (18.0 * sf).clamp(14, 22),
+                                color: kDark,
+                              ),
                             ),
                           ),
                           SizedBox(width: (8.0 * sf).clamp(6, 10)),

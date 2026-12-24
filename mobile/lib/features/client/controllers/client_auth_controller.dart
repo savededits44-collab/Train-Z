@@ -5,6 +5,8 @@ import '../../../core/errors/app_exceptions.dart';
 import '../../../core/security/auth_rate_limiter.dart';
 import '../../../core/utils/validators.dart';
 import '../../../services/auth_service.dart';
+import '../../../services/firestore_service.dart';
+import '../../../shared/models/client_profile_model.dart';
 import '../../../shared/models/user_model.dart';
 
 enum ClientAuthNavigationTarget {
@@ -16,6 +18,7 @@ enum ClientAuthNavigationTarget {
 /// Dedicated authentication controller for TRAIN Z Client user flows.
 class ClientAuthController extends ChangeNotifier {
   final AuthService _authService = AuthService();
+  final FirestoreService _firestoreService = FirestoreService();
 
   bool _isLoading = false;
   String? _errorMessage;
@@ -40,6 +43,7 @@ class ClientAuthController extends ChangeNotifier {
     required String password,
     required String confirmPassword,
     required Gender? gender,
+    String? preferredWorkoutTime,
   }) async {
     _clearError();
 
@@ -79,6 +83,12 @@ class ClientAuthController extends ChangeNotifier {
       return false;
     }
 
+    final cleanWorkoutTime = preferredWorkoutTime?.trim();
+    if (cleanWorkoutTime == null || cleanWorkoutTime.isEmpty) {
+      _setError('Please select your preferred workout time.');
+      return false;
+    }
+
     final cleanEmail = Validators.sanitizeEmail(email);
     if (!AuthRateLimiter.instance.tryBegin('signup', cleanEmail)) {
       return false;
@@ -96,6 +106,7 @@ class ClientAuthController extends ChangeNotifier {
         phoneNumber: phoneNumber,
         requestedRole: UserRole.client, // Strict CLIENT role assignment
         gender: gender,
+        preferredWorkoutTime: cleanWorkoutTime,
       );
 
       final uid = credential.user?.uid;
@@ -220,17 +231,25 @@ class ClientAuthController extends ChangeNotifier {
 
       await AuthRateLimiter.instance.recordSuccess('login', cleanEmail);
       _currentClient = userModel;
-      _setLoading(false);
 
       // Routing evaluation: require email verification (Firebase Auth, Google, or Brevo OTP)
       final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
       final isVerified = user.emailVerified || isGoogle || userModel.isEmailVerified;
 
       if (!isVerified) {
+        _setLoading(false);
         return ClientAuthNavigationTarget.verifyEmail;
       }
 
-      if (!userModel.isOnboarded) {
+      // Verify all 6 required client details exist (name, age, gender, gym name, gym address, workout time)
+      final clientProfile = await _firestoreService.getClientProfile(user.uid);
+      final hasAllDetails = ClientProfileModel.hasRequiredDetails(
+        user: userModel,
+        profile: clientProfile,
+      );
+      _setLoading(false);
+
+      if (!hasAllDetails) {
         return ClientAuthNavigationTarget.profileCompletion;
       }
 
@@ -313,9 +332,16 @@ class ClientAuthController extends ChangeNotifier {
 
       await AuthRateLimiter.instance.recordSuccess('google_auth', 'client_portal');
       _currentClient = userModel;
+
+      // Verify all 6 required client details exist (name, age, gender, gym name, gym address, workout time)
+      final clientProfile = await _firestoreService.getClientProfile(user.uid);
+      final hasAllDetails = ClientProfileModel.hasRequiredDetails(
+        user: userModel,
+        profile: clientProfile,
+      );
       _setLoading(false);
 
-      if (!userModel.isOnboarded) {
+      if (!hasAllDetails) {
         return ClientAuthNavigationTarget.profileCompletion;
       }
       return ClientAuthNavigationTarget.clientHome;

@@ -717,6 +717,7 @@ class _ClientPackageSelectionScreenState extends State<ClientPackageSelectionScr
         ],
       ),
       child: SafeArea(
+        top: false,
         child: StreamBuilder<List<TrainingPlanModel>>(
           stream: FirestoreService().streamPackagesForTrainer(widget.trainer),
           builder: (context, snapshot) {

@@ -103,6 +103,8 @@ class RoleGuards {
     }
 
     switch (profile.verificationStatus) {
+      case TrainerVerificationStatus.draft:
+      case TrainerVerificationStatus.changesRequested:
       case TrainerVerificationStatus.pending:
         return AppRouter.trainerPendingApproval;
       case TrainerVerificationStatus.approved:

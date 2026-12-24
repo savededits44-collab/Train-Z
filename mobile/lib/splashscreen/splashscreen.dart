@@ -5,15 +5,18 @@ import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../features/client/presentation/screens/client_email_verification_screen.dart';
 import '../features/client/presentation/screens/client_home_screen.dart';
-import '../features/client/presentation/screens/client_profile_setup_screen.dart';
+import '../features/client/presentation/screens/client_required_profile_screen.dart';
 import '../features/trainer/presentation/screens/trainer_email_verification_screen.dart';
 import '../features/trainer/presentation/screens/trainer_pending_approval_screen.dart';
 import '../features/trainer/presentation/screens/trainer_rejected_screen.dart';
 import '../screens/onboarding/role_selection_screen.dart';
 import '../screens/trainer/trainer_dashboard.dart';
 import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
 import '../services/trainer_profile_service.dart';
+import '../shared/models/client_profile_model.dart';
 import '../shared/models/trainer_profile_model.dart';
+import '../shared/models/user_model.dart';
 
 /// TRAIN Z Premium Animated Motion-Graphics Splash Screen.
 /// Features a bespoke sequential letter-by-letter entrance for the TRAIN Z wordmark,
@@ -42,8 +45,10 @@ class _SplashScreenState extends State<SplashScreen>
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: Brightness.dark,
         statusBarBrightness: Brightness.light,
-        systemNavigationBarColor: Colors.white,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarDividerColor: Colors.transparent,
         systemNavigationBarIconBrightness: Brightness.dark,
+        systemNavigationBarContrastEnforced: false,
       ),
     );
 
@@ -142,16 +147,31 @@ class _SplashScreenState extends State<SplashScreen>
           return;
         }
 
-        if (isOnboarded && role != null) {
+        if (role?.toLowerCase() == 'client' && profile != null) {
+          final userModel = UserModel.fromMap(profile, uid: refreshedUser.uid);
+          final clientProfile =
+              await FirestoreService().getClientProfile(refreshedUser.uid);
+          final hasAllDetails = ClientProfileModel.hasRequiredDetails(
+            user: userModel,
+            profile: clientProfile,
+          );
+          if (!mounted || _navigated) return;
+          _navigated = true;
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (_) => hasAllDetails
+                  ? const ClientHomeScreen()
+                  : ClientRequiredProfileScreen(
+                      initialUser: userModel,
+                      initialProfile: clientProfile,
+                    ),
+            ),
+          );
+          return;
+        } else if (isOnboarded && role != null) {
           _navigated = true;
           Navigator.of(context).pushReplacement(
             MaterialPageRoute(builder: (_) => const ClientHomeScreen()),
-          );
-          return;
-        } else if (role?.toLowerCase() == 'client') {
-          _navigated = true;
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (_) => const ClientProfileSetupScreen()),
           );
           return;
         }

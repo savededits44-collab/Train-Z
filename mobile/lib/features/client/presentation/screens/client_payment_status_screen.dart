@@ -696,6 +696,7 @@ class _ClientPaymentStatusScreenState extends State<ClientPaymentStatusScreen> {
         ],
       ),
       child: SafeArea(
+        top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

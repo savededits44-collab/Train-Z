@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'apple_motion.dart';
 
 // ─── Shared design tokens ────────────────────────────────────────────────────
 const kDark   = Color(0xFF111111);
@@ -155,39 +156,44 @@ class AppPrimaryButton extends StatelessWidget {
     final radius    = (13.0 * sf).clamp(10.0, 16.0);
     final iconSize  = (17.0 * sf).clamp(14.0, 20.0);
 
-    return SizedBox(
-      width: double.infinity,
-      height: btnH,
-      child: ElevatedButton(
-        onPressed: loading ? null : onTap,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: kDark,
-          foregroundColor: Colors.white,
-          disabledBackgroundColor: kDark.withValues(alpha: 0.5),
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radius),
+    return ApplePressScale(
+      scaleDown: 0.97,
+      pressedOpacity: 0.94,
+      enabled: !loading && onTap != null,
+      child: SizedBox(
+        width: double.infinity,
+        height: btnH,
+        child: ElevatedButton(
+          onPressed: loading ? null : onTap,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: kDark,
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: kDark.withValues(alpha: 0.5),
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(radius),
+            ),
           ),
+          child: loading
+              ? SizedBox(
+                  width: iconSize,
+                  height: iconSize,
+                  child: const CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : Text(
+                  label,
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: fontSize,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.5,
+                    color: Colors.white,
+                  ),
+                ),
         ),
-        child: loading
-            ? SizedBox(
-                width: iconSize,
-                height: iconSize,
-                child: const CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              )
-            : Text(
-                label,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: fontSize,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: 0.5,
-                  color: Colors.white,
-                ),
-              ),
       ),
     );
   }

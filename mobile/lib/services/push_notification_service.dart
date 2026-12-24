@@ -7,9 +7,13 @@ import '../core/constants/firestore_collections.dart';
 import '../features/client/presentation/screens/client_account_security_screen.dart';
 import '../features/client/presentation/screens/client_booking_detail_screen.dart';
 import '../features/client/presentation/screens/client_chat_screen.dart';
+import '../features/client/presentation/screens/client_flexible_booking_status_screen.dart';
+import '../features/client/presentation/screens/client_instant_booking_status_screen.dart';
 import '../features/client/presentation/screens/client_notifications_screen.dart';
 import '../features/client/presentation/screens/client_payment_history_screen.dart';
 import '../features/client/presentation/screens/client_support_tickets_screen.dart';
+import '../features/trainer/presentation/screens/trainer_onboarding_status_screen.dart';
+import '../screens/trainer/trainer_booking_requests_screen.dart';
 import '../screens/trainer/trainer_bookings_screen.dart';
 import '../screens/trainer/trainer_certificates_screen.dart';
 import '../screens/trainer/trainer_conversation_screen.dart';
@@ -19,13 +23,27 @@ import '../screens/trainer/trainer_package_management_screen.dart';
 import '../screens/trainer/trainer_reviews_screen.dart';
 import '../shared/models/conversation_model.dart';
 import 'firestore_service.dart';
-import 'notification_service.dart';
+import 'siren_alert_service.dart';
 
 /// Top-level background message handler for FCM.
 /// Must be outside of any class and annotated with @pragma('vm:entry-point').
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   debugPrint('FCM background message received: ${message.messageId} - ${message.data}');
+  final data = message.data;
+  final type = (data['type'] ?? '').toString().toUpperCase();
+  if (type == 'INSTANT_BOOKING_ALERT') {
+    await SirenAlertService.instance.showBackgroundSirenNotification(
+      bookingId: (data['bookingId'] ?? '').toString(),
+      area: (data['area'] ?? '').toString(),
+      city: (data['city'] ?? '').toString(),
+      goal: (data['goal'] ?? 'Personal Training').toString(),
+      priceRupees: (data['priceRupees'] ?? '999').toString(),
+    );
+  } else if (type == 'INSTANT_BOOKING_CANCELLED') {
+    final bookingId = (data['bookingId'] ?? '').toString();
+    await SirenAlertService.instance.stopSiren(bookingId: bookingId);
+  }
 }
 
 /// Centralized Push Notification Service for TRAIN Z.
@@ -67,6 +85,19 @@ class PushNotificationService {
     if (fcm == null) return;
 
     try {
+      // Initialize siren alert notification channel
+      await SirenAlertService.instance.initialize(
+        onNotificationTap: (payload) {
+          if (payload != null && payload.startsWith('INSTANT_BOOKING_ALERT:')) {
+            final bId = payload.split(':').skip(1).join(':');
+            handleNotificationNavigation({
+              'type': 'INSTANT_BOOKING_ALERT',
+              'bookingId': bId,
+            });
+          }
+        },
+      );
+
       // Set background handler
       FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
@@ -191,20 +222,27 @@ class PushNotificationService {
   /// Handles a message received while the app is in foreground
   void _handleForegroundMessage(RemoteMessage message) {
     debugPrint('Foreground FCM received: ${message.notification?.title}');
+    final data = message.data;
+    final type = (data['type'] ?? '').toString().toUpperCase();
+
+    if (type == 'INSTANT_BOOKING_CANCELLED') {
+      SirenAlertService.instance.stopSiren(
+        bookingId: (data['bookingId'] ?? '').toString(),
+      );
+      return;
+    }
+
+    // TrainerDashboard's live Firestore listener pops the full-screen siren overlay.
+    if (type == 'INSTANT_BOOKING_ALERT') {
+      return;
+    }
+
     final notification = message.notification;
     if (notification == null) return;
 
-    final data = message.data;
-    final currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
-
-    // Add to in-app NotificationService so the notification centre updates immediately
-    NotificationService.instance.sendNotification(
-      userId: currentUid,
-      title: notification.title ?? 'TRAIN Z Update',
-      body: notification.body ?? '',
-      type: data['type'] as String? ?? 'GENERAL',
-      data: data,
-    );
+    // Do NOT write back to Firestore `notifications` here — that would re-trigger
+    // `onNotificationCreated` and risk an infinite FCM loop. Firestore's real-time
+    // listener already delivers the saved notification doc to NotificationService.
 
     // If context is available, show an in-app banner/snackBar
     final navContext = navigatorKey.currentContext;
@@ -343,8 +381,61 @@ class PushNotificationService {
       return;
     }
 
-    // 6. Booking related routing
-    if (bookingId != null && bookingId.isNotEmpty || type.startsWith('BOOKING_')) {
+    // 5B. Trainer Onboarding Status Routing
+    if (type == 'TRAINER_APPROVED' ||
+        type == 'TRAINER_REJECTED' ||
+        type == 'TRAINER_CHANGES_REQUESTED' ||
+        type == 'TRAINER_SUSPENDED' ||
+        type == 'TRAINER_REACTIVATED') {
+      nav.push(
+        MaterialPageRoute(
+          builder: (_) => TrainerOnboardingStatusScreen(trainerId: currentUid),
+        ),
+      );
+      return;
+    }
+
+    // 6. Instant Booking routing
+    if (type == 'INSTANT_BOOKING_ASSIGNED' || type == 'INSTANT_BOOKING_REFUND') {
+      if (bookingId != null && bookingId.isNotEmpty) {
+        nav.push(
+          MaterialPageRoute(
+            builder: (_) => ClientInstantBookingStatusScreen(bookingId: bookingId),
+          ),
+        );
+      }
+      return;
+    }
+
+    // 6A. Flexible booking request inbox routing (Trainers)
+    if (type == 'NEW_BOOKING_REQUEST' || type == 'BOOKING_REQUEST_CLOSED') {
+      nav.push(
+        MaterialPageRoute(
+          builder: (_) => TrainerBookingRequestsScreen(trainerId: currentUid),
+        ),
+      );
+      return;
+    }
+
+    // 6B. Booking related routing (Client flexible status + legacy)
+    const flexTypes = {
+      'BOOKING_ACCEPTED',
+      'BOOKING_DECLINED',
+      'BOOKING_EXPIRED',
+      'BOOKING_CONFIRMED',
+      'BOOKING_CANCELLED',
+      'PAYMENT_REMINDER',
+      'PAYMENT_SUCCESS',
+      'PAYMENT_FAILED',
+      'SESSION_REMINDER',
+      'SESSION_COMPLETION_PENDING',
+      'SESSION_COMPLETED',
+      'REFUND_PROCESSED',
+      'REFUND_FAILED',
+    };
+    if (bookingId != null && bookingId.isNotEmpty ||
+        type.startsWith('BOOKING_') ||
+        flexTypes.contains(type)) {
       if (isTrainerTarget) {
         nav.push(
           MaterialPageRoute(
@@ -355,6 +446,15 @@ class PushNotificationService {
       }
 
       if (bookingId != null && bookingId.isNotEmpty) {
+        if (flexTypes.contains(type)) {
+          nav.push(
+            MaterialPageRoute(
+              builder: (_) =>
+                  ClientFlexibleBookingStatusScreen(bookingId: bookingId),
+            ),
+          );
+          return;
+        }
         try {
           final booking = await FirestoreService().getBooking(bookingId);
           if (booking != null) {

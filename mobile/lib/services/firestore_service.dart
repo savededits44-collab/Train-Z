@@ -193,13 +193,19 @@ class FirestoreService {
       for (final doc in snap.docs) {
         final trainer = TrainerProfileModel.fromDocument(doc);
         if (trainer.uid.trim().isEmpty) continue;
-        // Verify gender match from users collection
-        final userDoc = await _firestore.collection(FirestoreCollections.users).doc(trainer.uid).get();
-        if (userDoc.exists) {
-          final user = UserModel.fromDocument(userDoc);
-          if (user.gender == clientGender) {
-            list.add(trainer);
+        // Verify gender match from users collection (fallback to trainer profile gender)
+        Gender? trainerGender = trainer.gender;
+        try {
+          final userDoc = await _firestore.collection(FirestoreCollections.users).doc(trainer.uid).get();
+          if (userDoc.exists) {
+            final user = UserModel.fromDocument(userDoc);
+            trainerGender = user.gender ?? trainerGender;
           }
+        } catch (_) {
+          // Keep trainer.gender fallback if user doc read is blocked
+        }
+        if (trainerGender == clientGender) {
+          list.add(trainer);
         }
       }
       return list;
@@ -250,20 +256,27 @@ class FirestoreService {
         final userFuture = _firestore
             .collection(FirestoreCollections.users)
             .doc(profile.uid)
-            .get();
+            .get()
+            .then<DocumentSnapshot?>((doc) => doc)
+            .catchError((_) => null);
         final availFuture = _firestore
             .collection(FirestoreCollections.trainerAvailability)
             .where('trainerId', isEqualTo: profile.uid)
             .limit(1)
             .get()
             .catchError((_) => throw Exception('avail_skip'));
+        final weeklyFuture = _firestore
+            .collection(FirestoreCollections.trainerAvailability)
+            .doc('${profile.uid}_weekly')
+            .get()
+            .then<DocumentSnapshot?>((doc) => doc)
+            .catchError((_) => null);
 
         final userDoc = await userFuture;
-        if (!userDoc.exists) return null;
-
-        final user = UserModel.fromDocument(userDoc);
+        final user = (userDoc != null && userDoc.exists) ? UserModel.fromDocument(userDoc) : null;
+        final trainerGender = user?.gender ?? profile.gender;
         // STRICT 1-ON-1 GENDER MATCHING: Male clients with Male trainers only, Female with Female
-        if (user.gender != clientGender) return null;
+        if (trainerGender != clientGender) return null;
 
         final rawData = doc.data() as Map<String, dynamic>? ?? {};
         final gymName = rawData['gymName'] as String?;
@@ -280,6 +293,40 @@ class FirestoreService {
           hasSlots = true;
         }
 
+        Map<int, List<({int startMin, int endMin})>>? weeklySchedule;
+        try {
+          final weeklyDoc = await weeklyFuture;
+          final weeklyData = weeklyDoc?.data() as Map<String, dynamic>?;
+          final rawDays = weeklyData?['days'];
+          if (rawDays is List && rawDays.isNotEmpty) {
+            final parsed = <int, List<({int startMin, int endMin})>>{};
+            for (final item in rawDays) {
+              if (item is! Map) continue;
+              final dow = (item['dayOfWeek'] as num?)?.toInt();
+              final enabled = item['isEnabled'] == true;
+              if (dow == null || !enabled) continue;
+              final rawWindows = item['windows'];
+              final windows = <({int startMin, int endMin})>[];
+              if (rawWindows is List) {
+                for (final w in rawWindows) {
+                  if (w is! Map) continue;
+                  final s = _parseHHmmToMinutes(w['start']?.toString());
+                  final e = _parseHHmmToMinutes(w['end']?.toString());
+                  if (s >= 0 && e > s) {
+                    windows.add((startMin: s, endMin: e));
+                  }
+                }
+              }
+              if (windows.isNotEmpty) {
+                parsed[dow] = windows;
+              }
+            }
+            weeklySchedule = parsed;
+          }
+        } catch (_) {
+          weeklySchedule = null;
+        }
+
         final trainingGoals = (rawData['trainingGoals'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
             profile.specialties;
         final certs = (rawData['verifiedCertifications'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
@@ -289,11 +336,11 @@ class FirestoreService {
         return TrainerDisplayModel(
           profile: profile,
           uid: profile.uid,
-          displayName: user.displayName ?? (rawData['fullName'] as String?) ?? 'Personal Trainer',
-          photoUrl: user.photoUrl,
-          gender: user.gender ?? clientGender,
-          email: user.email,
-          phoneNumber: user.phoneNumber,
+          displayName: user?.displayName ?? profile.fullName ?? (rawData['fullName'] as String?) ?? 'Personal Trainer',
+          photoUrl: user?.photoUrl ?? profile.photoUrl,
+          gender: trainerGender ?? clientGender,
+          email: user?.email,
+          phoneNumber: user?.phoneNumber ?? profile.phoneNumber,
           gymName: gymName,
           serviceArea: serviceArea,
           specialties: profile.specialties,
@@ -305,6 +352,7 @@ class FirestoreService {
           hasAvailableSlots: hasSlots,
           trainingGoals: trainingGoals,
           certifications: certs,
+          weeklySchedule: weeklySchedule,
         );
       }));
 
@@ -313,6 +361,16 @@ class FirestoreService {
   }
 
   /// Get trainer profile
+  static int _parseHHmmToMinutes(String? raw) {
+    if (raw == null) return -1;
+    final parts = raw.trim().split(':');
+    if (parts.length != 2) return -1;
+    final h = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) return -1;
+    return h * 60 + m;
+  }
+
   Future<TrainerProfileModel?> getTrainerProfile(String trainerId) async {
     if (trainerId.trim().isEmpty) return null;
     final doc = await _firestore.collection(FirestoreCollections.trainerProfiles).doc(trainerId).get();
@@ -355,6 +413,8 @@ class FirestoreService {
     required String displayName,
     required String phoneNumber,
     String? photoUrl,
+    Gender? gender,
+    int? age,
     required ClientProfileModel profile,
   }) async {
     if (uid.trim().isEmpty) return;
@@ -365,6 +425,8 @@ class FirestoreService {
     final userUpdates = <String, dynamic>{
       'displayName': displayName.trim(),
       'phoneNumber': phoneNumber.trim(),
+      if (gender != null) 'gender': gender.toFirestore(),
+      'age': ?age,
       'onboarded': true,
       'updatedAt': FieldValue.serverTimestamp(),
     };
@@ -378,6 +440,61 @@ class FirestoreService {
     batch.set(profileRef, profile.toMap(), SetOptions(merge: true));
 
     await batch.commit();
+  }
+
+  /// Atomically persists the 6 required client onboarding details
+  /// (name, age, gender, gym name, gym address, workout time) across `users` and `client_profiles`.
+  Future<void> saveClientRequiredDetails({
+    required String uid,
+    required String fullName,
+    required int age,
+    required Gender gender,
+    required String gymName,
+    required String gymAddress,
+    required String preferredWorkoutTime,
+  }) async {
+    if (uid.trim().isEmpty) return;
+    final cleanName = fullName.trim();
+    final cleanGymName = gymName.trim();
+    final cleanGymAddress = gymAddress.trim();
+    final cleanWorkoutTime = preferredWorkoutTime.trim();
+
+    final batch = _firestore.batch();
+
+    final userRef = _firestore.collection(FirestoreCollections.users).doc(uid);
+    batch.update(userRef, {
+      'displayName': cleanName,
+      'displayTitle': 'Athlete - $cleanName',
+      'age': age,
+      'gender': gender.toFirestore(),
+      'onboarded': true,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+
+    final profileRef = _firestore.collection(FirestoreCollections.clientProfiles).doc(uid);
+    batch.set(
+      profileRef,
+      {
+        'uid': uid,
+        'displayTitle': 'Athlete - $cleanName',
+        'age': age,
+        'gymName': cleanGymName,
+        'gymAddress': cleanGymAddress,
+        'preferredWorkoutTime': cleanWorkoutTime,
+        'privateAddress': cleanGymName,
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+
+    await batch.commit();
+  }
+
+  /// Fetches the client profile and checks whether all 6 required fields
+  /// (name, age, gender, gym name, gym address, workout time) are saved.
+  Future<bool> hasRequiredClientDetails(UserModel user) async {
+    final profile = await getClientProfile(user.uid);
+    return ClientProfileModel.hasRequiredDetails(user: user, profile: profile);
   }
 
   // ───────────────────────────────────────────────────────────────────────────

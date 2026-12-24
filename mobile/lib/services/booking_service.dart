@@ -342,6 +342,7 @@ class BookingService extends ChangeNotifier {
     double? gymLng,
     String? gymMapsUrl,
     double? trainerTravelDistanceKm,
+    Map<String, dynamic>? workoutLocation,
     String? packageId,
     int? packagePrice,
     int? sessionsCount,
@@ -352,9 +353,13 @@ class BookingService extends ChangeNotifier {
     Gender clientGender = Gender.male,
     Gender trainerGender = Gender.male,
   }) async {
-    if (isProhibitedTrainingLocation(meetingLocation) ||
-        (gymName != null && isProhibitedTrainingLocation(gymName)) ||
-        (gymAddress != null && isProhibitedTrainingLocation(gymAddress))) {
+    final usesSavedWorkoutLocation = workoutLocation != null &&
+        (workoutLocation['addressId']?.toString().trim().isNotEmpty ?? false);
+
+    if (!usesSavedWorkoutLocation &&
+        (isProhibitedTrainingLocation(meetingLocation) ||
+            (gymName != null && isProhibitedTrainingLocation(gymName)) ||
+            (gymAddress != null && isProhibitedTrainingLocation(gymAddress)))) {
       throw const LocationPolicyException(
         'All TRAIN Z personal training sessions take place exclusively at commercial gyms.',
       );
@@ -362,7 +367,17 @@ class BookingService extends ChangeNotifier {
 
     final now = DateTime.now();
     final newId = 'book_${now.millisecondsSinceEpoch}';
-    final effectiveGymName = (gymName != null && gymName.trim().isNotEmpty) ? gymName.trim() : meetingLocation.trim();
+    final publicAreaCity = usesSavedWorkoutLocation
+        ? [
+            (workoutLocation['area'] ?? '').toString().trim(),
+            (workoutLocation['city'] ?? '').toString().trim(),
+          ].where((e) => e.isNotEmpty).join(', ')
+        : '';
+    final effectiveLocationLabel = usesSavedWorkoutLocation
+        ? (publicAreaCity.isNotEmpty ? publicAreaCity : meetingLocation.trim())
+        : ((gymName != null && gymName.trim().isNotEmpty)
+            ? gymName.trim()
+            : meetingLocation.trim());
 
     final booking = BookingModel(
       id: newId,
@@ -376,14 +391,24 @@ class BookingService extends ChangeNotifier {
       sessionDate: sessionDate,
       startTime: startTime,
       endTime: endTime,
-      gymId: gymId,
-      gymName: effectiveGymName,
-      gymAddress: gymAddress?.trim(),
-      gymLat: gymLat,
-      gymLng: gymLng,
-      gymMapsUrl: gymMapsUrl,
+      gymId: usesSavedWorkoutLocation ? null : gymId,
+      gymName: usesSavedWorkoutLocation ? null : effectiveLocationLabel,
+      gymAddress: usesSavedWorkoutLocation ? null : gymAddress?.trim(),
+      // Do not persist exact coordinates on the booking doc before payment confirmation.
+      gymLat: usesSavedWorkoutLocation ? null : gymLat,
+      gymLng: usesSavedWorkoutLocation ? null : gymLng,
+      gymMapsUrl: usesSavedWorkoutLocation ? null : gymMapsUrl,
       trainerTravelDistanceKm: trainerTravelDistanceKm,
-      meetingLocation: meetingLocation.trim(),
+      workoutLocation: usesSavedWorkoutLocation
+          ? {
+              'addressId': workoutLocation['addressId'],
+              'label': workoutLocation['label'],
+              'area': workoutLocation['area'],
+              'city': workoutLocation['city'],
+              'isExactShared': false,
+            }
+          : null,
+      meetingLocation: effectiveLocationLabel,
       packageId: packageId,
       planId: packageId,
       packagePrice: packagePrice,
@@ -407,16 +432,16 @@ class BookingService extends ChangeNotifier {
           .doc(newId)
           .set(booking.toMap(), SetOptions(merge: true));
 
-      // Notify trainer immediately
+      // Notify trainer immediately (pre-payment: ONLY area & city for saved workout locations)
       await NotificationService.instance.sendNotification(
         userId: booking.trainerId,
         title: 'New Session Request! 📅',
-        body: '${booking.displayClientName} requested a session at $effectiveGymName on ${_formatDate(sessionDate)} at $startTime.',
+        body: '${booking.displayClientName} requested a session in $effectiveLocationLabel on ${_formatDate(sessionDate)} at $startTime.',
         type: 'BOOKING_RECEIVED',
         relatedId: booking.id,
         data: {
           'clientId': booking.clientId,
-          'gymName': effectiveGymName,
+          'gymName': effectiveLocationLabel,
           'date': sessionDate.toIso8601String(),
           'startTime': startTime,
           'endTime': endTime,

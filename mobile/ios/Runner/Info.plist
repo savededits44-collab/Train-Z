@@ -72,6 +72,10 @@
 	<string>TRAIN Z requires access to your photo library to select a profile photo and upload support ticket screenshots.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>TRAIN Z requires access to save workout summaries and receipts to your photo library.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>TRAIN Z uses your location while using the app so you can pin where your trainer should come for workouts.</string>
+	<key>GMSApiKey</key>
+	<string>$(MAPS_API_KEY)</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>mailto</string>

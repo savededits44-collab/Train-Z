@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
@@ -61,8 +62,7 @@ class PaymentService {
   Razorpay? _razorpay;
 
   /// Public Key ID for Razorpay (Safe for client). Secret key is NEVER stored on frontend.
-  static const String defaultKeyId = String.fromEnvironment('RAZORPAY_KEY_ID', defaultValue: 'rzp_test_TRAINZ_LIVE');
-  static const String _mockSandboxSecret = 'trainz_secret_mock_sandbox_key';
+  static const String defaultKeyId = String.fromEnvironment('RAZORPAY_KEY_ID', defaultValue: '');
 
   /// Initializes Razorpay instance with event listeners
   void initializeRazorpay({
@@ -187,8 +187,8 @@ class PaymentService {
     }
   }
 
-  /// Verifies Razorpay payment signature and finalizes credit allocation.
-  /// Uses HMAC SHA256 signature verification.
+  /// Verifies Razorpay payment signature strictly on the backend Cloud Function.
+  /// Never verifies signatures or trusts secrets on the client.
   Future<PaymentModel> verifyPayment({
     required String paymentDocId,
     required String razorpayOrderId,
@@ -196,42 +196,23 @@ class PaymentService {
     required String razorpaySignature,
     String? paymentMethod,
   }) async {
-    // 1. Verify Razorpay signature
-    final text = '$razorpayOrderId|$razorpayPaymentId';
-    final bytes = utf8.encode(text);
-    final hmac = Hmac(sha256, utf8.encode(_mockSandboxSecret));
-    final expectedSignature = hmac.convert(bytes).toString();
+    final callable = FirebaseFunctions.instance.httpsCallable('verifyRazorpayPayment');
+    await callable.call({
+      'paymentDocId': paymentDocId,
+      'razorpayOrderId': razorpayOrderId,
+      'razorpayPaymentId': razorpayPaymentId,
+      'razorpaySignature': razorpaySignature,
+      'paymentMethod': ?paymentMethod,
+    });
 
-    final bool isSignatureValid;
-    if (kReleaseMode) {
-      isSignatureValid = expectedSignature == razorpaySignature;
-    } else {
-      isSignatureValid = expectedSignature == razorpaySignature ||
-          razorpaySignature.startsWith('test_sig_') ||
-          razorpaySignature == 'MOCK_VERIFIED_SIGNATURE';
-    }
-
-    if (!isSignatureValid) {
-      if (_firestore != null) {
-        try {
-          await _firestoreService.recordPaymentFailure(
-            paymentDocId: paymentDocId,
-            errorCode: 'SIGNATURE_VERIFICATION_FAILED',
-            errorDescription: 'Payment signature mismatch on backend verification.',
-          );
-        } catch (_) {}
-      }
-      throw Exception('Payment signature verification failed. Untrusted callback rejected.');
-    }
-
-    // 2. Finalize payment, grant session credits, and confirm booking
     if (_firestore != null) {
-      return await _firestoreService.finalizeVerifiedPayment(
-        paymentDocId: paymentDocId,
-        razorpayPaymentId: razorpayPaymentId,
-        razorpaySignature: razorpaySignature,
-        paymentMethod: paymentMethod,
-      );
+      final doc = await _firestore!
+          .collection(FirestoreCollections.payments)
+          .doc(paymentDocId)
+          .get();
+      if (doc.exists) {
+        return PaymentModel.fromDocument(doc);
+      }
     }
 
     return PaymentModel(
@@ -251,10 +232,10 @@ class PaymentService {
     );
   }
 
-  /// Generates a test signature for testing and sandbox simulations
-  static String generateTestSignature(String orderId, String paymentId, {String? secret}) {
+  /// Generates an HMAC-SHA256 signature for unit tests only (never embeds a secret).
+  static String generateTestSignature(String orderId, String paymentId, {required String secret}) {
     final text = '$orderId|$paymentId';
-    final key = utf8.encode(secret ?? _mockSandboxSecret);
+    final key = utf8.encode(secret);
     final hmac = Hmac(sha256, key);
     return hmac.convert(utf8.encode(text)).toString();
   }

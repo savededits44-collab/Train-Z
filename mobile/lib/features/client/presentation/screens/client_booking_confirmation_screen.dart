@@ -359,7 +359,6 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
         ),
         // ── BOTTOM ACTION BAR ──
         bottomSheet: Container(
-          padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 20),
           decoration: BoxDecoration(
             color: Colors.white,
             boxShadow: [
@@ -371,7 +370,10 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
             ],
           ),
           child: SafeArea(
-            child: isConfirmed
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 12),
+              child: isConfirmed
                 ? Row(
                     children: [
                       Expanded(
@@ -585,6 +587,7 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
                           );
                         },
                       ),
+            ),
           ),
         ),
       ),

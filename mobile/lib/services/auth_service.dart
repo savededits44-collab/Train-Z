@@ -104,6 +104,7 @@ class AuthService {
     TrainerCategory? trainerCategory,
     double? experienceYears,
     int? age,
+    String? preferredWorkoutTime,
   }) async {
     // Security Guard: Prevent public users from registering without a valid role or with ADMIN role
     if (requestedRole == UserRole.admin) {
@@ -166,11 +167,14 @@ class AuthService {
 
         // 2. If registered as CLIENT, initialize client_profiles (session_credits is backend-managed)
         if (requestedRole == UserRole.client) {
+          final cleanWorkoutTime = preferredWorkoutTime?.trim();
           batch.set(
             _firestore.collection(FirestoreCollections.clientProfiles).doc(user.uid),
             {
               'uid': user.uid,
               'displayTitle': 'Athlete - $cleanName',
+              if (cleanWorkoutTime != null && cleanWorkoutTime.isNotEmpty)
+                'preferredWorkoutTime': cleanWorkoutTime,
               'fitnessGoals': <String>[],
               'fitnessLevel': null,
               'preferredCityId': null,
@@ -222,12 +226,12 @@ class AuthService {
         );
       }
 
-      // Dispatch 6-digit Brevo OTP email automatically
+      // Dispatch 6-digit OTP email automatically
       try {
         await EmailOtpService.instance.sendVerificationOtp();
         _lastVerificationEmailSentAt = DateTime.now();
       } catch (e) {
-        debugPrint('Notice: Initial Brevo OTP dispatch notice: $e');
+        debugPrint('Notice: Initial OTP dispatch notice: $e');
       }
       await getUserModel(user.uid);
     }
@@ -497,7 +501,7 @@ class AuthService {
     return diff < resendCooldownSeconds ? resendCooldownSeconds - diff : 0;
   }
 
-  /// Sends a 6-digit verification OTP via Brevo SMTP with cooldown protection
+  /// Sends a 6-digit verification OTP via SMTP with cooldown protection
   Future<void> sendEmailVerification({bool enforceCooldown = true}) async {
     final user = _auth.currentUser;
     if (user == null) {

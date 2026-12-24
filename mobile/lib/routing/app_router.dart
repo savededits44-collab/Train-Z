@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import '../features/client/client_feature.dart';
 import '../features/trainer/trainer_feature.dart';
 import '../services/auth_service.dart';
+import '../shared/models/client_address_model.dart';
 import '../shared/models/trainer_client_model.dart';
 import '../shared/models/trainer_profile_model.dart';
 import '../shared/models/user_model.dart';
+import '../widgets/apple_motion.dart';
 import '../screens/login_screen.dart';
 import '../screens/onboarding/client_onboarding.dart';
 import '../screens/onboarding/role_auth_choice_screen.dart';
@@ -14,6 +16,7 @@ import '../screens/signup_screen.dart';
 import '../screens/trainer/trainer_account_deletion_screen.dart';
 import '../screens/trainer/trainer_account_security_screen.dart';
 import '../screens/trainer/trainer_availability_screen.dart';
+import '../screens/trainer/trainer_booking_requests_screen.dart';
 import '../screens/trainer/trainer_bookings_screen.dart';
 import '../screens/trainer/trainer_certificates_screen.dart';
 import '../screens/trainer/trainer_client_detail_screen.dart';
@@ -59,10 +62,16 @@ class AppRouter {
   static const String clientForgotPassword = '/client/forgot-password';
   static const String clientProfileCompletion = '/client/profile-completion';
   static const String clientProfileSetup = '/client/profile-setup';
+  static const String clientWorkoutLocation = '/client/workout-location';
+  static const String clientSavedLocations = '/client/saved-locations';
   static const String clientHome = '/client/home';
   static const String clientTrainerDetail = '/client/trainer-detail';
   static const String clientPackageSelection = '/client/package-selection';
   static const String clientBookingSchedule = '/client/booking-schedule';
+  static const String clientInstantBooking = '/client/instant-booking';
+  static const String clientInstantBookingStatus = '/client/instant-booking-status';
+  static const String clientFlexibleBooking = '/client/flexible-booking';
+  static const String clientFlexibleBookingStatus = '/client/flexible-booking-status';
   static const String clientBookingConfirmation = '/client/booking-confirmation';
   static const String clientPayment = '/client/payment';
   static const String clientPaymentStatus = '/client/payment-status';
@@ -96,6 +105,7 @@ class AppRouter {
   static const String trainerForgotPassword = '/trainer/forgot-password';
   static const String trainerCertificates = '/trainer/certificates';
   static const String trainerAvailability = '/trainer/availability';
+  static const String trainerBookingRequests = '/trainer/booking-requests';
   static const String trainerBookings = '/trainer/bookings';
   static const String trainerEarnings = '/trainer/earnings';
   static const String trainerReviews = '/trainer/reviews';
@@ -169,10 +179,56 @@ class AppRouter {
           builder: (_) => ClientForgotPasswordScreen(initialEmail: email),
         );
       case clientProfileCompletion:
+        return MaterialPageRoute(
+          builder: (_) => const ClientRequiredProfileScreen(),
+        );
       case clientProfileSetup:
         final isEditMode = (settings.arguments as bool?) ?? false;
         return MaterialPageRoute(
           builder: (_) => ClientProfileSetupScreen(isEditMode: isEditMode),
+        );
+      case clientWorkoutLocation:
+        final args = settings.arguments as Map<String, dynamic>? ?? {};
+        return appleRoute(
+          WorkoutLocationScreen(
+            existingAddress: args['existingAddress'] as ClientAddressModel?,
+            isOnboardingStep: args['isOnboardingStep'] as bool? ?? false,
+            popWithAddress: args['popWithAddress'] as bool? ?? false,
+          ),
+        );
+      case clientSavedLocations:
+        final args = settings.arguments as Map<String, dynamic>? ?? {};
+        return appleRoute(
+          SavedLocationsScreen(
+            clientId: args['clientId'] as String?,
+            selectMode: args['selectMode'] as bool? ?? false,
+            selectedAddressId: args['selectedAddressId'] as String?,
+          ),
+        );
+      case clientFlexibleBooking:
+        final goal = settings.arguments as String?;
+        return MaterialPageRoute(
+          builder: (_) => ClientFlexibleBookingScreen(initialGoal: goal),
+        );
+      case clientInstantBooking:
+        final goal = settings.arguments as String?;
+        return appleRoute(
+          ClientInstantBookingScreen(initialGoal: goal),
+        );
+      case clientInstantBookingStatus:
+        final bookingId = settings.arguments as String? ?? '';
+        return appleRoute(
+          ClientInstantBookingStatusScreen(bookingId: bookingId),
+        );
+      case clientFlexibleBookingStatus:
+        final bookingId = settings.arguments as String? ?? '';
+        return MaterialPageRoute(
+          builder: (_) => ClientFlexibleBookingStatusScreen(bookingId: bookingId),
+        );
+      case trainerBookingRequests:
+        final trainerId = settings.arguments as String?;
+        return MaterialPageRoute(
+          builder: (_) => TrainerBookingRequestsScreen(trainerId: trainerId),
         );
       case clientTrainerDetail:
         final args = settings.arguments as Map<String, dynamic>? ?? {};

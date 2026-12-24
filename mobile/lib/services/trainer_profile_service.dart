@@ -695,6 +695,7 @@ class TrainerProfileService extends ChangeNotifier {
 
       if (submitForReview) {
         trainerData['verificationStatus'] = _verificationStatus.toFirestore();
+        trainerData['isActive'] = true;
         trainerData['submittedAt'] = FieldValue.serverTimestamp();
       }
 

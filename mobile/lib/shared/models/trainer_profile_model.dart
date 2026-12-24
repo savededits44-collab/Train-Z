@@ -19,18 +19,41 @@ double calculateHaversineDistanceKm(double lat1, double lon1, double lat2, doubl
 }
 
 enum TrainerVerificationStatus {
-  pending,
+  draft,
+  pending, // maps both PENDING_REVIEW and legacy PENDING
   approved,
   rejected,
+  changesRequested,
   suspended;
 
-  String toFirestore() => name.toUpperCase();
+  String toFirestore() {
+    switch (this) {
+      case TrainerVerificationStatus.draft:
+        return 'DRAFT';
+      case TrainerVerificationStatus.pending:
+        return 'PENDING_REVIEW';
+      case TrainerVerificationStatus.approved:
+        return 'APPROVED';
+      case TrainerVerificationStatus.rejected:
+        return 'REJECTED';
+      case TrainerVerificationStatus.changesRequested:
+        return 'CHANGES_REQUESTED';
+      case TrainerVerificationStatus.suspended:
+        return 'SUSPENDED';
+    }
+  }
 
   static TrainerVerificationStatus fromFirestore(dynamic val) {
     if (val == null) return TrainerVerificationStatus.pending;
     final str = val.toString().trim().toUpperCase();
+    if (str == 'PENDING_REVIEW' || str == 'PENDING') {
+      return TrainerVerificationStatus.pending;
+    }
+    if (str == 'CHANGES_REQUESTED') {
+      return TrainerVerificationStatus.changesRequested;
+    }
     for (final s in TrainerVerificationStatus.values) {
-      if (s.name.toUpperCase() == str) return s;
+      if (s.toFirestore() == str) return s;
     }
     return TrainerVerificationStatus.pending;
   }
@@ -230,9 +253,12 @@ class TrainerProfileModel {
     this.verifiedQualifications = const [],
   });
 
+  bool get isDraft => verificationStatus == TrainerVerificationStatus.draft;
   bool get isApproved => verificationStatus == TrainerVerificationStatus.approved;
   bool get isPending => verificationStatus == TrainerVerificationStatus.pending;
   bool get isRejected => verificationStatus == TrainerVerificationStatus.rejected;
+  bool get isChangesRequested =>
+      verificationStatus == TrainerVerificationStatus.changesRequested;
   bool get isSuspended => verificationStatus == TrainerVerificationStatus.suspended;
   bool get isAdvancedTrainer => category == TrainerCategory.advancedTrainer;
   bool get isStandardTrainer => category == TrainerCategory.trainer;
@@ -739,6 +765,7 @@ class TrainerDisplayModel {
   final bool hasAvailableSlots;
   final List<String> trainingGoals;
   final List<String> certifications;
+  final Map<int, List<({int startMin, int endMin})>>? weeklySchedule;
 
   const TrainerDisplayModel({
     required this.profile,
@@ -759,7 +786,48 @@ class TrainerDisplayModel {
     this.hasAvailableSlots = true,
     this.trainingGoals = const [],
     this.certifications = const [],
+    this.weeklySchedule,
   });
+
+  /// Checks whether this trainer is available on [dayOfWeek] (1=Mon..7=Sun)
+  /// and/or during [timePeriod] ('Morning', 'Afternoon', 'Evening', or 'All').
+  /// Falls back to the platform baseline (Mon–Sat 06:00–11:00, 16:00–20:00)
+  /// when no custom weekly schedule document exists.
+  bool isAvailableOn({int? dayOfWeek, String timePeriod = 'All'}) {
+    final periodRange = switch (timePeriod) {
+      'Morning' => (start: 5 * 60, end: 12 * 60),
+      'Afternoon' => (start: 12 * 60, end: 16 * 60),
+      'Evening' => (start: 16 * 60, end: 22 * 60),
+      _ => null,
+    };
+
+    if (dayOfWeek == null && periodRange == null) return true;
+
+    final effectiveSchedule = weeklySchedule ?? const {
+      1: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
+      2: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
+      3: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
+      4: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
+      5: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
+      6: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
+    };
+
+    bool windowsMatchPeriod(List<({int startMin, int endMin})> windows) {
+      if (windows.isEmpty) return false;
+      if (periodRange == null) return true;
+      return windows.any(
+        (w) => w.startMin < periodRange.end && w.endMin > periodRange.start,
+      );
+    }
+
+    if (dayOfWeek != null) {
+      final windows = effectiveSchedule[dayOfWeek];
+      if (windows == null) return false;
+      return windowsMatchPeriod(windows);
+    }
+
+    return effectiveSchedule.values.any(windowsMatchPeriod);
+  }
 
   String get experienceText =>
       '${experienceYears % 1 == 0 ? experienceYears.toInt() : experienceYears}+ ${experienceYears == 1 ? 'Year' : 'Years'} Exp';

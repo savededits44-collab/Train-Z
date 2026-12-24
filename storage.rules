@@ -61,6 +61,19 @@ service firebase.storage {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // 3B. Trainer ID Proof (Strictly Private: Owner & Admin only)
+    // ─────────────────────────────────────────────────────────────────────────
+    match /trainer_documents/{trainerId}/id_proof/{allPaths=**} {
+      allow read: if isOwner(trainerId) || isAdmin();
+
+      allow write: if isOwner(trainerId)
+                   && request.resource.size < 10 * 1024 * 1024
+                   && (request.resource.contentType.matches('image/.*') || request.resource.contentType == 'application/pdf');
+
+      allow delete: if isOwner(trainerId) || isAdmin();
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // 4. Private Trainer Certificates (Strictly restricted to Owner and Admin)
     // Full certificates stored privately. Clients never have access to raw files.
     // ─────────────────────────────────────────────────────────────────────────

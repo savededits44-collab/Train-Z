@@ -69,6 +69,7 @@ class UserModel {
   final String? photoUrl;
   final UserRole? role;
   final Gender? gender;
+  final int? age;
   final UserStatus status;
   final bool isEmailVerified;
   final bool isOnboarded;
@@ -84,6 +85,7 @@ class UserModel {
     this.photoUrl,
     this.role,
     this.gender,
+    this.age,
     this.status = UserStatus.active,
     this.isEmailVerified = false,
     this.isOnboarded = false,
@@ -106,6 +108,7 @@ class UserModel {
       'photoUrl': photoUrl,
       'role': role?.toFirestore(),
       'gender': gender?.toFirestore(),
+      if (age != null) 'age': age,
       'status': status.toFirestore(),
       'isEmailVerified': isEmailVerified,
       'onboarded': isOnboarded,
@@ -122,6 +125,18 @@ class UserModel {
       return null;
     }
 
+    int? parseAge(dynamic val) {
+      if (val is num) {
+        final v = val.toInt();
+        return v > 0 ? v : null;
+      }
+      if (val is String) {
+        final v = int.tryParse(val.trim());
+        return (v != null && v > 0) ? v : null;
+      }
+      return null;
+    }
+
     return UserModel(
       uid: uid,
       email: map['email'] as String? ?? '',
@@ -130,6 +145,7 @@ class UserModel {
       photoUrl: map['photoUrl'] as String?,
       role: UserRole.fromFirestore(map['role']),
       gender: Gender.fromFirestore(map['gender']),
+      age: parseAge(map['age']),
       status: UserStatus.fromFirestore(map['status']),
       isEmailVerified: map['isEmailVerified'] as bool? ?? false,
       isOnboarded: (map['onboarded'] as bool?) ?? (map['isOnboarded'] as bool?) ?? false,
@@ -151,6 +167,7 @@ class UserModel {
     String? photoUrl,
     UserRole? role,
     Gender? gender,
+    int? age,
     UserStatus? status,
     bool? isEmailVerified,
     bool? isOnboarded,
@@ -166,6 +183,7 @@ class UserModel {
       photoUrl: photoUrl ?? this.photoUrl,
       role: role ?? this.role,
       gender: gender ?? this.gender,
+      age: age ?? this.age,
       status: status ?? this.status,
       isEmailVerified: isEmailVerified ?? this.isEmailVerified,
       isOnboarded: isOnboarded ?? this.isOnboarded,
