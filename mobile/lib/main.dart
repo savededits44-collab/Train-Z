@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,29 +15,34 @@ void main() async {
   PaintingBinding.instance.imageCache.maximumSize = 300;
   PaintingBinding.instance.imageCache.maximumSizeBytes = 150 << 20;
 
-  // Initialize Firebase with native configurations (google-services.json)
-  try {
-    await Firebase.initializeApp();
-  } catch (e) {
-    debugPrint('Firebase initialization notice: $e');
-  }
-
-  // Initialize LocationService & PushNotificationService in parallel without blocking cold start unnecessarily
-  await Future.wait([
-    LocationService.instance.initialize().catchError((e) {
-      debugPrint('LocationService initialization notice: $e');
-    }),
-    PushNotificationService.instance.initialize().catchError((e) {
-      debugPrint('PushNotificationService initialization notice: $e');
-    }),
-  ]);
-
   // Enforce unified edge-to-edge display across Android 15/16+ and iOS so
   // system status and navigation bars match the app surface seamlessly.
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   SystemChrome.setSystemUIOverlayStyle(AppTheme.lightOverlayStyle);
 
+  // Initialize Firebase with native configurations (google-services.json)
+  // Guard with a timeout so offline/DNS hiccups never freeze startup before runApp.
+  try {
+    await Firebase.initializeApp().timeout(const Duration(seconds: 4));
+  } catch (e) {
+    debugPrint('Firebase initialization notice: $e');
+  }
+
   runApp(const TrainusproApp());
+
+  // Initialize LocationService & PushNotificationService after the first frame
+  // is scheduled so slow networks, permission IPC, or FCM token registration
+  // can never block cold start or leave a blank screen.
+  unawaited(
+    LocationService.instance.initialize().catchError((e) {
+      debugPrint('LocationService initialization notice: $e');
+    }),
+  );
+  unawaited(
+    PushNotificationService.instance.initialize().catchError((e) {
+      debugPrint('PushNotificationService initialization notice: $e');
+    }),
+  );
 }
 
 class TrainusproApp extends StatelessWidget {

@@ -683,125 +683,164 @@ class _ClientPaymentStatusScreenState extends State<ClientPaymentStatusScreen> {
   }
 
   Widget _buildBottomActionBar(double sf, double hPad) {
-    return Container(
-      padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_currentStatus == PaymentStatusType.success) ...[
-              ElevatedButton.icon(
-                onPressed: () {
-                  if (_payment != null) {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ClientPaymentReceiptScreen(
-                          payment: _payment!,
-                          trainer: widget.trainer,
-                          booking: widget.booking,
-                        ),
+    return ResponsiveBottomBar(
+      backgroundColor: Colors.white,
+      topPadding: 14,
+      bottomMinPadding: 12,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_currentStatus == PaymentStatusType.success) ...[
+            ElevatedButton.icon(
+              onPressed: () {
+                if (_payment != null) {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ClientPaymentReceiptScreen(
+                        payment: _payment!,
+                        trainer: widget.trainer,
+                        booking: widget.booking,
                       ),
-                    );
-                  }
-                },
-                icon: const Icon(Iconsax.receipt_2, color: kDark, size: 18),
-                label: const Text(
-                  'View Official Receipt',
-                  style: TextStyle(fontFamily: 'Outfit', fontSize: 14, fontWeight: FontWeight.w500, color: kDark),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kLime,
-                  minimumSize: const Size(double.infinity, 48),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  elevation: 0,
-                ),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: () {
-                  Navigator.of(context).pushNamedAndRemoveUntil(
-                    AppRouter.clientHome,
-                    (route) => false,
+                    ),
                   );
-                },
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(double.infinity, 46),
-                  side: const BorderSide(color: kDark),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                child: const Text(
-                  'Go to Dashboard',
-                  style: TextStyle(fontFamily: 'Outfit', fontSize: 13, fontWeight: FontWeight.w500, color: kDark),
-                ),
-              ),
-            ] else if (_currentStatus == PaymentStatusType.failed || _currentStatus == PaymentStatusType.cancelled) ...[
-              ElevatedButton.icon(
-                onPressed: _isRetrying ? null : _handleRetryPayment,
-                icon: _isRetrying
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: kLime),
-                      )
-                    : const Icon(Iconsax.refresh, color: kLime, size: 18),
-                label: Text(
-                  _isRetrying ? 'Preparing Checkout...' : 'Retry Payment',
-                  style: const TextStyle(fontFamily: 'Outfit', fontSize: 14, fontWeight: FontWeight.w500, color: kLime),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kDark,
-                  minimumSize: const Size(double.infinity, 48),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  elevation: 0,
+                }
+              },
+              icon: const Icon(Iconsax.receipt_2, color: kDark, size: 18),
+              label: const Text(
+                'View Official Receipt',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: kDark,
                 ),
               ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: () => Navigator.of(context).pop(),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(double.infinity, 46),
-                  side: const BorderSide(color: Color(0xFFCCCCCC)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: kLime,
+                minimumSize: const Size(double.infinity, 48),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Text(
-                  'Choose Another Package',
-                  style: TextStyle(fontFamily: 'Outfit', fontSize: 13, fontWeight: FontWeight.w500, color: kDark),
+                elevation: 0,
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: () {
+                Navigator.of(context).pushNamedAndRemoveUntil(
+                  AppRouter.clientHome,
+                  (route) => false,
+                );
+              },
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 46),
+                side: const BorderSide(color: kDark),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
-            ] else if (_currentStatus == PaymentStatusType.pendingVerification) ...[
-              ElevatedButton(
-                onPressed: () {
-                  Navigator.of(context).pushNamed(
-                    AppRouter.clientPaymentHistory,
-                    arguments: {'clientId': widget.clientId},
-                  );
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kDark,
-                  minimumSize: const Size(double.infinity, 48),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  elevation: 0,
-                ),
-                child: const Text(
-                  'View Payment History',
-                  style: TextStyle(fontFamily: 'Outfit', fontSize: 13, fontWeight: FontWeight.w500, color: kLime),
+              child: const Text(
+                'Go to Dashboard',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: kDark,
                 ),
               ),
-            ],
+            ),
+          ] else if (_currentStatus == PaymentStatusType.failed ||
+              _currentStatus == PaymentStatusType.cancelled) ...[
+            ElevatedButton.icon(
+              onPressed: _isRetrying ? null : _handleRetryPayment,
+              icon: _isRetrying
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: kLime,
+                      ),
+                    )
+                  : const Icon(Iconsax.refresh, color: kLime, size: 18),
+              label: Text(
+                _isRetrying ? 'Preparing Checkout...' : 'Retry Payment',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: kLime,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: kDark,
+                minimumSize: const Size(double.infinity, 48),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                elevation: 0,
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 46),
+                side: const BorderSide(color: Color(0xFFCCCCCC)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Text(
+                'Choose Another Package',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: kDark,
+                ),
+              ),
+            ),
+          ] else if (_currentStatus ==
+              PaymentStatusType.pendingVerification) ...[
+            ElevatedButton(
+              onPressed: () {
+                Navigator.of(context).pushNamed(
+                  AppRouter.clientPaymentHistory,
+                  arguments: {'clientId': widget.clientId},
+                );
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: kDark,
+                minimumSize: const Size(double.infinity, 48),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                elevation: 0,
+              ),
+              child: const Text(
+                'View Payment History',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: kLime,
+                ),
+              ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

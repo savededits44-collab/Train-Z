@@ -203,7 +203,7 @@ class LocationService extends ChangeNotifier {
   ) async {
     try {
       final docRef = db.collection(FirestoreCollections.clientProfiles).doc(uid);
-      final snap = await docRef.get();
+      final snap = await docRef.get().timeout(const Duration(seconds: 5));
 
       if (snap.exists && snap.data() != null) {
         final data = snap.data()!;
@@ -223,7 +223,7 @@ class LocationService extends ChangeNotifier {
           await docRef.set({
             'preferredCityId': defaultCityId,
             'updatedAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
+          }, SetOptions(merge: true)).timeout(const Duration(seconds: 5));
         } else {
           _currentCity = getCityOrDefault(userCityId);
           await sharedPrefs.setString(prefSelectedCityKey, userCityId);

@@ -67,6 +67,7 @@ class ClientBottomNav extends StatelessWidget {
                   return Flexible(
                     flex: isSelected ? 2 : 1,
                     child: Center(
+                      heightFactor: 1.0,
                       child: ApplePressScale(
                         scaleDown: 0.92,
                         pressedOpacity: 0.9,

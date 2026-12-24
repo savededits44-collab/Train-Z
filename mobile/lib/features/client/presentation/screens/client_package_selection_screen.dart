@@ -703,89 +703,100 @@ class _ClientPackageSelectionScreenState extends State<ClientPackageSelectionScr
   }
 
   Widget _buildStickyBottomBar(double sf) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: const Border(top: BorderSide(color: Color(0xFFEEEEEE))),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: StreamBuilder<List<TrainingPlanModel>>(
-          stream: FirestoreService().streamPackagesForTrainer(widget.trainer),
-          builder: (context, snapshot) {
-            final plans = snapshot.data ?? [];
-            if (plans.isEmpty) {
-              return const SizedBox.shrink();
-            }
+    return StreamBuilder<List<TrainingPlanModel>>(
+      stream: FirestoreService().streamPackagesForTrainer(widget.trainer),
+      builder: (context, snapshot) {
+        final plans = snapshot.data ?? [];
+        if (plans.isEmpty) {
+          return const SizedBox.shrink();
+        }
 
-            final selectedPlan = plans.cast<TrainingPlanModel?>().firstWhere(
-                  (p) => p?.id == _selectedPlanId,
-                  orElse: () => null,
-                );
+        final selectedPlan = plans.cast<TrainingPlanModel?>().firstWhere(
+              (p) => p?.id == _selectedPlanId,
+              orElse: () => null,
+            );
 
-            final hasSelection = selectedPlan != null;
+        final hasSelection = selectedPlan != null;
 
-            return Row(
-              children: [
-                Column(
+        return ResponsiveBottomBar(
+          backgroundColor: Colors.white,
+          topPadding: 12,
+          bottomMinPadding: 12,
+          child: Row(
+            children: [
+              Expanded(
+                flex: 4,
+                child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       hasSelection ? selectedPlan.title : 'No Package Selected',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontFamily: 'Outfit',
-                        fontSize: 11,
+                        fontSize: (11.0 * sf).clamp(10.0, 12.5),
                         color: hasSelection ? kGrey : const Color(0xFF9CA3AF),
                       ),
                     ),
                     Text(
-                      hasSelection ? selectedPlan.formattedPrice : 'Choose a package',
+                      hasSelection
+                          ? selectedPlan.formattedPrice
+                          : 'Choose a package',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontFamily: 'Outfit',
-                        fontSize: (18.0 * sf).clamp(16.0, 22.0),
+                        fontSize: (18.0 * sf).clamp(15.0, 22.0),
                         fontWeight: FontWeight.w600,
                         color: hasSelection ? kDark : const Color(0xFFCCCCCC),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(width: 20),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: hasSelection ? () => _onProceed(selectedPlan) : null,
-                    icon: Icon(Iconsax.arrow_right_3, size: 16, color: hasSelection ? kDark : const Color(0xFF9CA3AF)),
-                    label: Text(
-                      hasSelection ? 'Review & Continue' : 'Select a Package',
-                      style: TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w500,
-                        color: hasSelection ? kDark : const Color(0xFF9CA3AF),
-                      ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 5,
+                child: ElevatedButton.icon(
+                  onPressed:
+                      hasSelection ? () => _onProceed(selectedPlan) : null,
+                  icon: Icon(
+                    Iconsax.arrow_right_3,
+                    size: 16,
+                    color: hasSelection ? kDark : const Color(0xFF9CA3AF),
+                  ),
+                  label: Text(
+                    hasSelection ? 'Review & Continue' : 'Select a Package',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: (13.5 * sf).clamp(12.0, 15.0),
+                      fontWeight: FontWeight.w500,
+                      color: hasSelection ? kDark : const Color(0xFF9CA3AF),
                     ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: hasSelection ? kLime : const Color(0xFFE5E7EB),
-                      disabledBackgroundColor: const Color(0xFFE5E7EB),
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor:
+                        hasSelection ? kLime : const Color(0xFFE5E7EB),
+                    disabledBackgroundColor: const Color(0xFFE5E7EB),
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                 ),
-              ],
-            );
-          },
-        ),
-      ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

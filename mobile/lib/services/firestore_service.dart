@@ -379,13 +379,19 @@ class FirestoreService {
   }
 
   /// Get client profile (Restricted to authenticated owner or admin)
-  Future<ClientProfileModel?> getClientProfile(String clientId) async {
+  Future<ClientProfileModel?> getClientProfile(
+    String clientId, {
+    GetOptions? options,
+  }) async {
     if (clientId.trim().isEmpty) return null;
     final currentUid = _currentAuthUid;
     if (currentUid != null && currentUid.isNotEmpty && currentUid != clientId) {
       return null;
     }
-    final doc = await _firestore.collection(FirestoreCollections.clientProfiles).doc(clientId).get();
+    final doc = await _firestore
+        .collection(FirestoreCollections.clientProfiles)
+        .doc(clientId)
+        .get(options);
     if (!doc.exists) return null;
     return ClientProfileModel.fromDocument(doc);
   }

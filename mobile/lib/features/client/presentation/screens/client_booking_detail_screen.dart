@@ -1440,45 +1440,45 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
 
   Widget? _buildBottomActions(double sf, double hPad) {
     if (_currentBooking.isAwaitingPayment) {
-      return Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: Color(0xFFF3F4F6))),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 12),
-            child: SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  HapticFeedback.mediumImpact();
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => ClientBookingConfirmationScreen(booking: _currentBooking),
-                    ),
-                  );
-                },
-                icon: const Icon(Iconsax.card_tick, size: 18, color: kDark),
-                label: Text(
-                  'Complete Payment (₹${_currentBooking.packagePrice ?? 10799})',
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontWeight: FontWeight.w700,
-                    fontSize: (14.0 * sf).clamp(13.0, 16.0),
-                    color: kDark,
-                  ),
+      return ResponsiveBottomBar(
+        backgroundColor: Colors.white,
+        topBorderColor: const Color(0xFFF3F4F6),
+        topPadding: 12,
+        bottomMinPadding: 10,
+        showShadow: false,
+        child: SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            onPressed: () {
+              HapticFeedback.mediumImpact();
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      ClientBookingConfirmationScreen(booking: _currentBooking),
                 ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kLime,
-                  foregroundColor: kDark,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  elevation: 0,
-                ),
+              );
+            },
+            icon: const Icon(Iconsax.card_tick, size: 18, color: kDark),
+            label: Text(
+              'Complete Payment (₹${_currentBooking.packagePrice ?? 10799})',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'Outfit',
+                fontWeight: FontWeight.w700,
+                fontSize: (14.0 * sf).clamp(12.5, 16.0),
+                color: kDark,
               ),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: kLime,
+              foregroundColor: kDark,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              elevation: 0,
             ),
           ),
         ),
@@ -1488,16 +1488,13 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
     final canModify = _currentBooking.status == BookingStatus.confirmed ||
         _currentBooking.status == BookingStatus.pending;
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: Color(0xFFF3F4F6))),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 12),
-          child: Row(
+    return ResponsiveBottomBar(
+      backgroundColor: Colors.white,
+      topBorderColor: const Color(0xFFF3F4F6),
+      topPadding: 12,
+      bottomMinPadding: 10,
+      showShadow: false,
+      child: Row(
         children: [
           if (canModify) ...[
             // Cancel button
@@ -1506,17 +1503,27 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
                 onPressed: _isCancelling ? null : _handleCancelBooking,
                 style: OutlinedButton.styleFrom(
                   side: const BorderSide(color: Color(0xFFDC2626)),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
                 child: _isCancelling
                     ? const SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFDC2626)),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFFDC2626),
+                        ),
                       )
                     : const Text(
                         'Cancel Session',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontFamily: 'Outfit',
                           fontWeight: FontWeight.w700,
@@ -1534,12 +1541,19 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: kDark,
                   foregroundColor: kLime,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   elevation: 0,
                 ),
                 child: const Text(
                   'Reschedule',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: 'Outfit',
                     fontWeight: FontWeight.w500,
@@ -1557,6 +1571,8 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
                 icon: const Icon(Iconsax.receipt, size: 15, color: kDark),
                 label: const Text(
                   'Receipt',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: 'Outfit',
                     fontWeight: FontWeight.w500,
@@ -1566,8 +1582,13 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
                 ),
                 style: OutlinedButton.styleFrom(
                   side: const BorderSide(color: Color(0xFFE5E7EB)),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
             ),
@@ -1576,7 +1597,8 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
             Expanded(
               flex: 2,
               child: StreamBuilder<ReviewModel?>(
-                stream: ReviewService.instance.streamReviewForBooking(_currentBooking.id),
+                stream: ReviewService.instance
+                    .streamReviewForBooking(_currentBooking.id),
                 builder: (context, reviewSnap) {
                   final review = reviewSnap.data;
                   return ElevatedButton.icon(
@@ -1589,12 +1611,18 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
                       );
                     },
                     icon: Icon(
-                      review != null ? Icons.edit_outlined : Icons.star_outline_rounded,
+                      review != null
+                          ? Icons.edit_outlined
+                          : Icons.star_outline_rounded,
                       size: 16,
                       color: kDark,
                     ),
                     label: Text(
-                      review != null ? 'Edit Review (${review.ratingText} ★)' : 'Rate & Review',
+                      review != null
+                          ? 'Edit Review (${review.ratingText} ★)'
+                          : 'Rate & Review',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontFamily: 'Outfit',
                         fontWeight: FontWeight.w500,
@@ -1605,8 +1633,13 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: kLime,
                       foregroundColor: kDark,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 14,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                       elevation: 0,
                     ),
                   );
@@ -1621,6 +1654,8 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
                 icon: const Icon(Iconsax.receipt, size: 16, color: kDark),
                 label: const Text(
                   'View Payment Receipt',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: 'Outfit',
                     fontWeight: FontWeight.w500,
@@ -1631,16 +1666,19 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: kLime,
                   foregroundColor: kDark,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   elevation: 0,
                 ),
               ),
             ),
           ],
         ],
-      ),
-        ),
       ),
     );
   }

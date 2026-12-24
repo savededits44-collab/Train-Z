@@ -54,6 +54,9 @@ void main() {
           expect(tester.takeException(), isNull);
 
           final btnRect = tester.getRect(find.byType(ElevatedButton));
+          final barRect = tester.getRect(find.byType(ResponsiveBottomBar));
+          // Bar must hug its content height and never consume the screen body.
+          expect(barRect.height, lessThan(180));
           // Button bottom edge must stay strictly above the 48px system nav bar.
           expect(btnRect.bottom, lessThanOrEqualTo(screenHeight - navBarHeight));
           // Button must not trim left or right edges.
@@ -140,6 +143,8 @@ void main() {
           final barRect = tester.getRect(find.byType(ClientBottomNav));
           expect(barRect.right, lessThanOrEqualTo(320));
           expect(barRect.bottom, equals(screenHeight));
+          // Regression guard: bottom nav must stay compact and never swallow Scaffold.body.
+          expect(barRect.height, lessThan(160));
 
           // Active pill / button content stays strictly above the 48px system nav bar.
           final inkRect = tester.getRect(find.byType(InkWell).at(tab));

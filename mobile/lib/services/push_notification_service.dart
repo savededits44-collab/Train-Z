@@ -121,23 +121,27 @@ class PushNotificationService {
         sound: true,
       );
 
-      // Modern FCM registration
+      // Modern FCM registration (bounded with timeouts so slow networks never stall)
       _tokenRefreshSub = fcm.onRegistered.listen((newToken) {
         _currentToken = newToken;
-        _syncTokenWithCurrentUser(newToken);
+        unawaited(_syncTokenWithCurrentUser(newToken));
       });
-      await fcm.register();
+      try {
+        await fcm.register().timeout(const Duration(seconds: 6));
+      } catch (e) {
+        debugPrint('FCM register notice: $e');
+      }
 
       // Fallback for environments where register() has completed
       if (_currentToken == null) {
         try {
           // ignore: deprecated_member_use
-          _currentToken = await fcm.getToken();
+          _currentToken = await fcm.getToken().timeout(const Duration(seconds: 6));
         } catch (_) {}
       }
       if (_currentToken != null) {
         debugPrint('FCM Device Token registered (length: ${_currentToken!.length})');
-        _syncTokenWithCurrentUser(_currentToken!);
+        unawaited(_syncTokenWithCurrentUser(_currentToken!));
       }
 
       // Handle foreground notifications
@@ -151,7 +155,8 @@ class PushNotificationService {
       });
 
       // Handle tap on notification when app was terminated (cold launch)
-      final initialMessage = await fcm.getInitialMessage();
+      final initialMessage =
+          await fcm.getInitialMessage().timeout(const Duration(seconds: 4));
       if (initialMessage != null) {
         // Small delay to ensure the widget tree is mounted
         Future.delayed(const Duration(milliseconds: 600), () {

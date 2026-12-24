@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -68,121 +69,175 @@ class _SplashScreenState extends State<SplashScreen>
     super.dispose();
   }
 
-  Future<void> _resolveAuthState() async {
-    // Dwell for the animation duration so the brand reveal can be appreciated
-    await Future.delayed(const Duration(milliseconds: 1750));
-    if (!mounted || _navigated) return;
+  static const Duration _authStepTimeout = Duration(seconds: 4);
+  static const Duration _maxSplashResolution = Duration(seconds: 6);
+  static const GetOptions _cacheOnly = GetOptions(source: Source.cache);
 
+  Future<Map<String, dynamic>?> _fetchUserProfileWithCacheFallback(
+    String uid,
+  ) async {
+    try {
+      return await AuthService()
+          .getUserProfile(uid)
+          .timeout(_authStepTimeout);
+    } catch (e) {
+      debugPrint('SplashScreen user profile timeout/error, trying cache: $e');
+      try {
+        return await AuthService()
+            .getUserProfile(uid, options: _cacheOnly)
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {
+        rethrow;
+      }
+    }
+  }
+
+  Future<TrainerProfileModel?> _fetchTrainerProfileWithCacheFallback(
+    String uid,
+  ) async {
+    try {
+      final prof = await AuthService()
+          .getTrainerProfile(uid)
+          .timeout(_authStepTimeout);
+      if (prof != null) return prof;
+    } catch (e) {
+      debugPrint('SplashScreen trainer profile timeout/error, trying cache: $e');
+    }
+    try {
+      return await AuthService()
+          .getTrainerProfile(uid, options: _cacheOnly)
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<ClientProfileModel?> _fetchClientProfileWithCacheFallback(
+    String uid,
+  ) async {
+    try {
+      return await FirestoreService()
+          .getClientProfile(uid)
+          .timeout(_authStepTimeout);
+    } catch (e) {
+      debugPrint('SplashScreen client profile timeout/error, trying cache: $e');
+      try {
+        return await FirestoreService()
+            .getClientProfile(uid, options: _cacheOnly)
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {
+        return null;
+      }
+    }
+  }
+
+  Future<WidgetBuilder?> _resolveInitialDestination() async {
     try {
       final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        // Reload user to refresh emailVerified state
-        try {
-          await user.reload();
-        } catch (e) {
-          debugPrint('Notice: User reload on splash error: $e');
-        }
+      if (user == null) return null;
 
-        final refreshedUser = FirebaseAuth.instance.currentUser;
-        if (refreshedUser == null) {
-          if (mounted && !_navigated) {
-            setState(() => _isCheckingAuth = false);
-          }
-          return;
-        }
+      // Reload user to refresh emailVerified state, bounded so offline/DNS never hangs.
+      try {
+        await user.reload().timeout(const Duration(seconds: 3));
+      } catch (e) {
+        debugPrint('Notice: User reload on splash error: $e');
+      }
 
-        final isGoogle = refreshedUser.providerData.any((p) => p.providerId == 'google.com');
-        final profile = await AuthService().getUserProfile(refreshedUser.uid);
-        final isVerified = refreshedUser.emailVerified ||
-            isGoogle ||
-            (profile?['isEmailVerified'] == true);
+      final refreshedUser = FirebaseAuth.instance.currentUser ?? user;
 
-        final role = profile?['role'] as String?;
-        final isOnboarded = profile?['onboarded'] == true || profile?['isOnboarded'] == true;
+      final isGoogle =
+          refreshedUser.providerData.any((p) => p.providerId == 'google.com');
 
-        if (!mounted || _navigated) return;
+      Map<String, dynamic>? profile;
+      try {
+        profile = await _fetchUserProfileWithCacheFallback(refreshedUser.uid);
+      } catch (e) {
+        debugPrint('SplashScreen profile unavailable (offline/cache miss): $e');
+        return null;
+      }
 
-        // If email is not verified, require verification before proceeding to protected screens
-        if (!isVerified) {
-          _navigated = true;
-          if (role?.toLowerCase() == 'trainer') {
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(
-                builder: (_) => TrainerEmailVerificationScreen(
-                  email: refreshedUser.email ?? '',
-                ),
-              ),
-            );
-          } else {
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(
-                builder: (_) => ClientEmailVerificationScreen(
-                  email: refreshedUser.email ?? '',
-                ),
-              ),
-            );
-          }
-          return;
-        }
+      final isVerified = refreshedUser.emailVerified ||
+          isGoogle ||
+          (profile?['isEmailVerified'] == true);
 
+      final role = profile?['role'] as String?;
+      final isOnboarded =
+          profile?['onboarded'] == true || profile?['isOnboarded'] == true;
+
+      // If email is not verified, require verification before proceeding to protected screens
+      if (!isVerified) {
+        final email = refreshedUser.email ?? '';
         if (role?.toLowerCase() == 'trainer') {
-          final prof = await AuthService().getTrainerProfile(refreshedUser.uid);
-          if (!mounted || _navigated) return;
-          _navigated = true;
-
-          if (prof == null || prof.verificationStatus == TrainerVerificationStatus.pending) {
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(builder: (_) => const TrainerPendingApprovalScreen()),
-            );
-          } else if (prof.verificationStatus == TrainerVerificationStatus.rejected) {
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(builder: (_) => TrainerRejectedScreen(profile: prof)),
-            );
-          } else {
-            TrainerProfileService.instance.populateFromModel(prof);
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(builder: (_) => TrainerDashboard(trainerId: refreshedUser.uid)),
-            );
-          }
-          return;
+          return (_) => TrainerEmailVerificationScreen(email: email);
         }
+        return (_) => ClientEmailVerificationScreen(email: email);
+      }
 
-        if (role?.toLowerCase() == 'client' && profile != null) {
-          final userModel = UserModel.fromMap(profile, uid: refreshedUser.uid);
-          final clientProfile =
-              await FirestoreService().getClientProfile(refreshedUser.uid);
-          final hasAllDetails = ClientProfileModel.hasRequiredDetails(
-            user: userModel,
-            profile: clientProfile,
-          );
-          if (!mounted || _navigated) return;
-          _navigated = true;
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => hasAllDetails
-                  ? const ClientHomeScreen()
-                  : ClientRequiredProfileScreen(
-                      initialUser: userModel,
-                      initialProfile: clientProfile,
-                    ),
-            ),
-          );
-          return;
-        } else if (isOnboarded && role != null) {
-          _navigated = true;
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (_) => const ClientHomeScreen()),
-          );
-          return;
+      if (role?.toLowerCase() == 'trainer') {
+        final prof =
+            await _fetchTrainerProfileWithCacheFallback(refreshedUser.uid);
+        if (prof == null ||
+            prof.verificationStatus == TrainerVerificationStatus.pending) {
+          return (_) => const TrainerPendingApprovalScreen();
+        } else if (prof.verificationStatus ==
+            TrainerVerificationStatus.rejected) {
+          return (_) => TrainerRejectedScreen(profile: prof);
+        } else {
+          TrainerProfileService.instance.populateFromModel(prof);
+          return (_) => TrainerDashboard(trainerId: refreshedUser.uid);
         }
+      }
+
+      if (role?.toLowerCase() == 'client' && profile != null) {
+        final userModel = UserModel.fromMap(profile, uid: refreshedUser.uid);
+        final clientProfile =
+            await _fetchClientProfileWithCacheFallback(refreshedUser.uid);
+        final hasAllDetails = ClientProfileModel.hasRequiredDetails(
+          user: userModel,
+          profile: clientProfile,
+        );
+        return (_) => hasAllDetails
+            ? const ClientHomeScreen()
+            : ClientRequiredProfileScreen(
+                initialUser: userModel,
+                initialProfile: clientProfile,
+              );
+      } else if (isOnboarded && role != null) {
+        return (_) => const ClientHomeScreen();
       }
     } catch (e) {
       debugPrint('SplashScreen auth resolution notice: $e');
     }
+    return null;
+  }
 
-    if (mounted && !_navigated) {
-      setState(() => _isCheckingAuth = false);
+  Future<void> _resolveAuthState() async {
+    // Run auth lookup in parallel with the brand reveal dwell so startup never
+    // adds network latency on top of the animation, and cap the wait strictly
+    // so the splash screen can never hang indefinitely offline.
+    final minDwell = Future<void>.delayed(const Duration(milliseconds: 1750));
+    final destinationFuture = _resolveInitialDestination().timeout(
+      _maxSplashResolution,
+      onTimeout: () {
+        debugPrint('SplashScreen auth resolution timed out; showing entry.');
+        return null;
+      },
+    );
+
+    final results = await Future.wait<Object?>([minDwell, destinationFuture]);
+    final destination = results[1] as WidgetBuilder?;
+
+    if (!mounted || _navigated) return;
+
+    if (destination != null) {
+      _navigated = true;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: destination),
+      );
+      return;
     }
+
+    setState(() => _isCheckingAuth = false);
   }
 
   void _onGetStarted() {

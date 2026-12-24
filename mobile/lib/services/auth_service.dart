@@ -718,9 +718,15 @@ class AuthService {
   // ───────────────────────────────────────────────────────────────────────────
 
   /// Fetch user document map (backward compatible)
-  Future<Map<String, dynamic>?> getUserProfile(String uid) async {
+  Future<Map<String, dynamic>?> getUserProfile(
+    String uid, {
+    GetOptions? options,
+  }) async {
     if (uid.trim().isEmpty) return null;
-    final doc = await _firestore.collection(FirestoreCollections.users).doc(uid).get();
+    final doc = await _firestore
+        .collection(FirestoreCollections.users)
+        .doc(uid)
+        .get(options);
     return doc.data();
   }
 
@@ -742,10 +748,16 @@ class AuthService {
   }
 
   /// Fetch strongly-typed TrainerProfileModel
-  Future<TrainerProfileModel?> getTrainerProfile(String uid) async {
+  Future<TrainerProfileModel?> getTrainerProfile(
+    String uid, {
+    GetOptions? options,
+  }) async {
     if (uid.trim().isEmpty) return null;
     try {
-      final doc = await _firestore.collection(FirestoreCollections.trainerProfiles).doc(uid).get();
+      final doc = await _firestore
+          .collection(FirestoreCollections.trainerProfiles)
+          .doc(uid)
+          .get(options);
       if (doc.exists && doc.data() != null) {
         return TrainerProfileModel.fromDocument(doc);
       }
