@@ -256,7 +256,7 @@ class _ClientPaymentStatusScreenState extends State<ClientPaymentStatusScreen> {
           ],
         ),
       ),
-      bottomSheet: _buildBottomActionBar(sf, hPad),
+      bottomNavigationBar: _buildBottomActionBar(sf, hPad),
     );
   }
 

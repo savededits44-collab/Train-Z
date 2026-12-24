@@ -313,7 +313,7 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
               ],
             ),
           ),
-          bottomSheet: _buildBottomActions(sf, hPad),
+          bottomNavigationBar: _buildBottomActions(sf, hPad),
         );
       },
     );

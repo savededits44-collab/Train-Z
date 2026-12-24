@@ -497,19 +497,10 @@ class _ClientChatScreenState extends State<ClientChatScreen> {
   }
 
   Widget _buildInputBar(double sf) {
-    return Container(
-      padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.of(context).padding.bottom + 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: const Border(top: BorderSide(color: Color(0xFFEEEEEE))),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, -2),
-          ),
-        ],
-      ),
+    return ResponsiveBottomBar(
+      backgroundColor: Colors.white,
+      topPadding: 8,
+      bottomMinPadding: 8,
       child: Row(
         children: [
           Expanded(

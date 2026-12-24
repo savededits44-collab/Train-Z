@@ -807,16 +807,13 @@ class _ClientInstantBookingScreenState
                   ),
                 ),
         ),
-        bottomNavigationBar: Container(
-          decoration: BoxDecoration(
-            color: cardColor,
-            border: Border(top: BorderSide(color: hairline, width: 0.7)),
-          ),
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: ApplePressScale(
+        bottomNavigationBar: ResponsiveBottomBar(
+          backgroundColor: cardColor,
+          topBorderColor: hairline,
+          topPadding: 12,
+          bottomMinPadding: 10,
+          showShadow: false,
+          child: ApplePressScale(
               scaleDown: 0.975,
               enabled: !_isProcessing,
               child: SizedBox(
@@ -883,10 +880,8 @@ class _ClientInstantBookingScreenState
                 ),
               ),
             ),
-            ),
           ),
         ),
-      ),
       ),
     );
   }

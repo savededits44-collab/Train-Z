@@ -425,7 +425,7 @@ class _ClientPackageSelectionScreenState extends State<ClientPackageSelectionScr
           ],
         ),
       ),
-      bottomSheet: _isProfessionalTrainer ? null : _buildStickyBottomBar(sf),
+      bottomNavigationBar: _isProfessionalTrainer ? null : _buildStickyBottomBar(sf),
     );
   }
 

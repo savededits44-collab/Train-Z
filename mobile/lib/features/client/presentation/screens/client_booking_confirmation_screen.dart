@@ -358,22 +358,11 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
           ),
         ),
         // ── BOTTOM ACTION BAR ──
-        bottomSheet: Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.06),
-                blurRadius: 16,
-                offset: const Offset(0, -4),
-              ),
-            ],
-          ),
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 12),
-              child: isConfirmed
+        bottomNavigationBar: ResponsiveBottomBar(
+          backgroundColor: Colors.white,
+          topPadding: 12,
+          bottomMinPadding: 10,
+          child: isConfirmed
                 ? Row(
                     children: [
                       Expanded(
@@ -513,13 +502,17 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
                                             children: [
                                               const Icon(Iconsax.ticket, size: 18, color: kDark),
                                               const SizedBox(width: 8),
-                                              Text(
-                                                'Confirm with 1 Credit (${creditModel.availableBalance} Available)',
-                                                style: TextStyle(
-                                                  fontFamily: 'Outfit',
-                                                  fontSize: (14.0 * sf).clamp(12.5, 16.0),
-                                                  fontWeight: FontWeight.w600,
-                                                  color: kDark,
+                                              Flexible(
+                                                child: Text(
+                                                  'Confirm with 1 Credit (${creditModel.availableBalance} Available)',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontFamily: 'Outfit',
+                                                    fontSize: (14.0 * sf).clamp(12.0, 16.0),
+                                                    fontWeight: FontWeight.w600,
+                                                    color: kDark,
+                                                  ),
                                                 ),
                                               ),
                                             ],
@@ -587,9 +580,7 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
                           );
                         },
                       ),
-            ),
           ),
-        ),
       ),
     );
   }

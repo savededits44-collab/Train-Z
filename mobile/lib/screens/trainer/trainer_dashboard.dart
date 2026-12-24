@@ -3736,7 +3736,15 @@ class _TrainerBottomNav extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: Row(
+        left: true,
+        right: true,
+        minimum: const EdgeInsets.only(bottom: 4),
+        child: Align(
+          heightFactor: 1.0,
+          alignment: Alignment.center,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Row(
           children: List.generate(_items.length, (i) {
             final selected = i == current;
             final item = _items[i];
@@ -3774,7 +3782,12 @@ class _TrainerBottomNav extends StatelessWidget {
                               : FontWeight.w400,
                           color: selected ? kDark : const Color(0xFFBBBBBB),
                         ),
-                        child: Text(item.$3),
+                        child: Text(
+                          item.$3,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          softWrap: false,
+                        ),
                       ),
                       SizedBox(height: (3.0 * sf).clamp(2, 4)),
                       AnimatedContainer(
@@ -3802,6 +3815,8 @@ class _TrainerBottomNav extends StatelessWidget {
               ),
             );
           }),
+            ),
+          ),
         ),
       ),
     );

@@ -235,22 +235,11 @@ Powered by Razorpay & TRAIN Z Platform
           ],
         ),
       ),
-      bottomSheet: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.06),
-              blurRadius: 16,
-              offset: const Offset(0, -4),
-            ),
-          ],
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 12),
-            child: Row(
+      bottomNavigationBar: ResponsiveBottomBar(
+        backgroundColor: Colors.white,
+        topPadding: 12,
+        bottomMinPadding: 10,
+        child: Row(
             children: [
               Expanded(
                 child: OutlinedButton(
@@ -292,9 +281,7 @@ Powered by Razorpay & TRAIN Z Platform
               ),
             ],
           ),
-          ),
         ),
-      ),
     );
   }
 

@@ -348,3 +348,73 @@ class GoogleSignInButton extends StatelessWidget {
   }
 }
 
+/// Screen-size responsive sticky bottom action bar.
+/// - Paints [backgroundColor] edge-to-edge behind the system navigation bar.
+/// - Always keeps [child] above gesture pills and 3-button nav bars via
+///   [SafeArea] (`top: false`, minimum bottom breathing room).
+/// - Clamps horizontal padding on small/large phones and caps width on tablets.
+class ResponsiveBottomBar extends StatelessWidget {
+  final Widget child;
+  final Color? backgroundColor;
+  final Color? topBorderColor;
+  final double topPadding;
+  final double bottomMinPadding;
+  final bool showShadow;
+  final double maxContentWidth;
+
+  const ResponsiveBottomBar({
+    super.key,
+    required this.child,
+    this.backgroundColor,
+    this.topBorderColor,
+    this.topPadding = 12,
+    this.bottomMinPadding = 10,
+    this.showShadow = true,
+    this.maxContentWidth = 640,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = backgroundColor ?? (isDark ? const Color(0xFF141419) : Colors.white);
+    final border = topBorderColor ??
+        (isDark ? const Color(0xFF26262E) : const Color(0xFFEEEEEE));
+    final w = MediaQuery.sizeOf(context).width;
+    final hPad = (w * 0.048).clamp(14.0, 24.0);
+
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: bg,
+        border: Border(top: BorderSide(color: border, width: 0.8)),
+        boxShadow: showShadow
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
+                  blurRadius: 14,
+                  offset: const Offset(0, -4),
+                ),
+              ]
+            : null,
+      ),
+      child: SafeArea(
+        top: false,
+        left: true,
+        right: true,
+        minimum: EdgeInsets.only(bottom: bottomMinPadding),
+        child: Align(
+          heightFactor: 1.0,
+          alignment: Alignment.center,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxContentWidth),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(hPad, topPadding, hPad, 2),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+

@@ -234,6 +234,8 @@ class AppTheme {
         backgroundColor: pureWhite,
         surfaceTintColor: Colors.transparent,
         elevation: 8,
+        clipBehavior: Clip.antiAlias,
+        constraints: BoxConstraints(maxWidth: 640),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
@@ -434,6 +436,8 @@ class AppTheme {
         backgroundColor: darkCard,
         surfaceTintColor: Colors.transparent,
         elevation: 8,
+        clipBehavior: Clip.antiAlias,
+        constraints: BoxConstraints(maxWidth: 640),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),

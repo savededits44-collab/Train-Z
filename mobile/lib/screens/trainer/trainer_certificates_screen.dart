@@ -258,14 +258,17 @@ class _TrainerCertificatesScreenState extends State<TrainerCertificatesScreen> {
           );
         },
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      bottomNavigationBar: ResponsiveBottomBar(
+        backgroundColor: Colors.white,
+        child: SizedBox(
+          width: double.infinity,
           child: ElevatedButton.icon(
             onPressed: () => _openUploadBottomSheet(),
             icon: const Icon(Iconsax.document_upload, color: kDark, size: 20),
             label: const Text(
               'Upload Certificate',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontFamily: 'Outfit',
                 fontSize: 15,
@@ -276,7 +279,7 @@ class _TrainerCertificatesScreenState extends State<TrainerCertificatesScreen> {
             style: ElevatedButton.styleFrom(
               backgroundColor: kLime,
               elevation: 0,
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.symmetric(vertical: 15),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
               ),

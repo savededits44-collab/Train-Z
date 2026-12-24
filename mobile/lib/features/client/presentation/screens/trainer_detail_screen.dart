@@ -1398,23 +1398,11 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
           ],
         ),
       ),
-      bottomSheet: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: const Border(top: BorderSide(color: Color(0xFFEEEEEE))),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, -4),
-            ),
-          ],
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-            child: Row(
+      bottomNavigationBar: ResponsiveBottomBar(
+        backgroundColor: Colors.white,
+        topPadding: 12,
+        bottomMinPadding: 10,
+        child: Row(
             children: [
               Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1466,9 +1454,7 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
               ),
             ],
           ),
-          ),
         ),
-      ),
     );
   }
 

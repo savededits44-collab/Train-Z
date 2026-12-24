@@ -84,28 +84,22 @@ class _ClientLegalScreenState extends State<ClientLegalScreen>
           _buildGuidelinesTab(sf),
         ],
       ),
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: Color(0xFFF9FAFB),
-          border: Border(top: BorderSide(color: Color(0xFFEEEEEE))),
-        ),
-        child: const SafeArea(
-          top: false,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            child: Row(
-              children: [
-                Icon(Iconsax.headphone, size: 18, color: kDark),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Legal & compliance questions: legal@trainz.fit',
-                    style: TextStyle(fontFamily: 'Outfit', fontSize: 11, color: Color(0xFF4B5563)),
-                  ),
-                ),
-              ],
+      bottomNavigationBar: const ResponsiveBottomBar(
+        backgroundColor: Color(0xFFF9FAFB),
+        showShadow: false,
+        child: Row(
+          children: [
+            Icon(Iconsax.headphone, size: 18, color: kDark),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Legal & compliance questions: legal@trainz.fit',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontFamily: 'Outfit', fontSize: 11, color: Color(0xFF4B5563)),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

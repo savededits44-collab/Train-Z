@@ -587,22 +587,14 @@ class _ClientFlexibleBookingScreenState
           ],
         ),
       ),
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: kBorder)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-            child: AppPrimaryButton(
-              label: _selectedDates.isEmpty
-                  ? 'Select Dates to Continue'
-                  : 'Find Trainers (${_selectedDates.length} Session${_selectedDates.length == 1 ? '' : 's'})',
-              onTap: _continueToMatches,
-            ),
-          ),
+      bottomNavigationBar: ResponsiveBottomBar(
+        backgroundColor: Colors.white,
+        topBorderColor: kBorder,
+        child: AppPrimaryButton(
+          label: _selectedDates.isEmpty
+              ? 'Select Dates to Continue'
+              : 'Find Trainers (${_selectedDates.length} Session${_selectedDates.length == 1 ? '' : 's'})',
+          onTap: _continueToMatches,
         ),
       ),
     );
