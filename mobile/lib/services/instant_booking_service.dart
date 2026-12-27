@@ -68,7 +68,9 @@ class InstantBookingService {
   InstantBookingService._internal();
 
   /// Toggle for pre-gateway direct real-time mode (no Cloud Functions needed).
-  static const bool useDirectFirestoreMode = true;
+  /// Step 1.2: Always route Instant Booking through Cloud Functions so pricing,
+  /// booking creation, payment verification, and trainer alerts cannot be spoofed.
+  static const bool useDirectFirestoreMode = false;
 
   static const String _activeStateDocId = 'instant_active';
 

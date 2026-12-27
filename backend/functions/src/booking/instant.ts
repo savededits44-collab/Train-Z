@@ -12,6 +12,7 @@ import {
   writeNotificationAsync,
 } from './config';
 import { revealWorkoutLocationAfterPayment } from './workoutLocationReveal';
+import { assertNotSuspended } from '../onboarding/authClaims';
 
 export interface InstantBookingConfig {
   priceRupees: number;
@@ -488,6 +489,7 @@ export function createInstantBookingOrderHandler(db: admin.firestore.Firestore) 
       if (!request.auth) {
         throw new HttpsError('unauthenticated', 'Please sign in to book instantly.');
       }
+      await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
       const clientId = request.auth.uid;
       const { addressId, goal, notes } = request.data || {};
@@ -607,6 +609,7 @@ export function createVerifyAndBroadcastInstantBookingHandler(
       if (!request.auth) {
         throw new HttpsError('unauthenticated', 'Please sign in to verify payment.');
       }
+      await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
       const {
         paymentDocId,
@@ -847,6 +850,7 @@ export function createRespondToInstantBookingHandler(db: admin.firestore.Firesto
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in to respond.');
     }
+    await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
     const trainerId = request.auth.uid;
     const { bookingId, action } = request.data || {};
@@ -980,6 +984,7 @@ export function createCancelOrExpireInstantBookingHandler(db: admin.firestore.Fi
       if (!request.auth) {
         throw new HttpsError('unauthenticated', 'Please sign in.');
       }
+      await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
       const { bookingId, reason } = request.data || {};
       const cleanBookingId = typeof bookingId === 'string' ? bookingId.trim() : '';

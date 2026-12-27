@@ -185,8 +185,8 @@ class StorageService {
   // ───────────────────────────────────────────────────────────────────────────
 
   /// Uploads support complaint screenshot or document to:
-  /// support_attachments/{ticketId}/{fileName}
-  /// Strictly restricted: readable ONLY by the client owner and ADMIN.
+  /// support_attachments/{clientId}/{ticketId}/{fileName}
+  /// Step 1.4: Single per-user path — readable/writable ONLY by the owner and ADMIN.
   Future<String> uploadSupportAttachment({
     required String ticketId,
     required String clientId,
@@ -209,7 +209,8 @@ class StorageService {
     }
 
     final fileName = 'attach_${DateTime.now().millisecondsSinceEpoch}.$ext';
-    final storagePath = '${FirestoreCollections.storageSupportAttachments}/$ticketId/$fileName';
+    final storagePath =
+        '${FirestoreCollections.storageSupportAttachments}/$clientId/$ticketId/$fileName';
     final ref = _storage.ref().child(storagePath);
 
     final metadata = SettableMetadata(

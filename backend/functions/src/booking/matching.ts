@@ -4,6 +4,7 @@ import {
   calculateHaversineDistanceKm,
   RequestedSessionSlot,
 } from './config';
+import { assertNotSuspended } from '../onboarding/authClaims';
 import {
   areAllSlotsLockFree,
   DayAvailability,
@@ -232,6 +233,7 @@ export function createSearchMatchingTrainersHandler(db: admin.firestore.Firestor
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in to search trainers.');
     }
+    await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
     const { goal, dates, minBudget, maxBudget, cityId, gymLat, gymLng } =
       request.data || {};

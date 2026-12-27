@@ -81,7 +81,36 @@ class ChatService {
     return _messagesControllers.putIfAbsent(convId, () => StreamController<List<ChatMessageModel>>.broadcast());
   }
 
-  /// Verifies whether a client is legitimately connected to a trainer via at least one booking.
+  static const List<String> _acceptedBookingStatuses = [
+    'ACCEPTED',
+    'CONFIRMED',
+    'AWAITING_PAYMENT',
+    'IN_PROGRESS',
+    'COMPLETED',
+  ];
+
+  Future<String?> _findAcceptedBookingId({
+    required String clientId,
+    required String trainerId,
+  }) async {
+    if (_firestore == null) return null;
+    try {
+      final snap = await _firestore!
+          .collection(FirestoreCollections.bookings)
+          .where('clientId', isEqualTo: clientId)
+          .where('trainerId', isEqualTo: trainerId)
+          .where('status', whereIn: _acceptedBookingStatuses)
+          .limit(1)
+          .get();
+      if (snap.docs.isEmpty) return null;
+      return snap.docs.first.id;
+    } catch (e) {
+      debugPrint('Error checking accepted booking connection: $e');
+      return null;
+    }
+  }
+
+  /// Verifies whether a client is legitimately connected to a trainer via an accepted booking.
   Future<bool> hasLegitimateBookingConnection({
     required String clientId,
     required String trainerId,
@@ -94,25 +123,15 @@ class ChatService {
       return _testConversations.any((c) => c.clientId == clientId && c.trainerId == trainerId);
     }
 
-    if (_firestore == null) return false;
-
-    try {
-      final snap = await _firestore!
-          .collection(FirestoreCollections.bookings)
-          .where('clientId', isEqualTo: clientId)
-          .where('trainerId', isEqualTo: trainerId)
-          .limit(1)
-          .get();
-
-      return snap.docs.isNotEmpty;
-    } catch (e) {
-      debugPrint('Error checking booking connection: $e');
-      return false;
-    }
+    final acceptedId = await _findAcceptedBookingId(
+      clientId: clientId,
+      trainerId: trainerId,
+    );
+    return acceptedId != null;
   }
 
-  /// Retrieves an existing conversation or creates one if a legitimate booking exists.
-  /// Throws [MessagingPermissionException] if no booking connection exists.
+  /// Retrieves an existing conversation or creates one if an accepted booking exists.
+  /// Throws [MessagingPermissionException] if no accepted booking connection exists.
   Future<ConversationModel> getOrCreateConversation({
     required String clientId,
     required String trainerId,
@@ -126,16 +145,30 @@ class ChatService {
       throw const MessagingPermissionException('Invalid client or trainer ID.');
     }
 
-    // Permission enforcement: verify legitimate booking connection
-    final isConnected = await hasLegitimateBookingConnection(
-      clientId: clientId,
-      trainerId: trainerId,
-    );
-
-    if (!isConnected) {
-      throw const MessagingPermissionException(
-        'Messaging is restricted to trainers you have legitimately booked on TRAIN Z.',
+    // Permission enforcement: verify accepted booking connection (Step 1.8)
+    String? verifiedBookingId =
+        (bookingId != null && bookingId.trim().isNotEmpty) ? bookingId.trim() : null;
+    if (_isTestMode) {
+      final isConnected = await hasLegitimateBookingConnection(
+        clientId: clientId,
+        trainerId: trainerId,
       );
+      if (!isConnected) {
+        throw const MessagingPermissionException(
+          'Messaging is restricted to trainers with an accepted booking on TRAIN Z.',
+        );
+      }
+      verifiedBookingId ??= '';
+    } else {
+      verifiedBookingId ??= await _findAcceptedBookingId(
+        clientId: clientId,
+        trainerId: trainerId,
+      );
+      if (verifiedBookingId == null || verifiedBookingId.isEmpty) {
+        throw const MessagingPermissionException(
+          'Messaging is restricted to trainers with an accepted booking on TRAIN Z.',
+        );
+      }
     }
 
     final convId = ConversationModel.generateId(clientId, trainerId);
@@ -196,7 +229,6 @@ class ChatService {
           'trainerPhotoUrl': trainerPhotoUrl,
           'clientName': clientName,
           'clientPhotoUrl': clientPhotoUrl,
-          if (bookingId != null && bookingId.isNotEmpty) 'bookingId': bookingId,
         });
       }
       return existing.copyWith(
@@ -204,16 +236,18 @@ class ChatService {
         trainerPhotoUrl: trainerPhotoUrl,
         clientName: clientName,
         clientPhotoUrl: clientPhotoUrl,
-        bookingId: (bookingId != null && bookingId.isNotEmpty) ? bookingId : existing.bookingId,
+        bookingId: existing.bookingId.isNotEmpty
+            ? existing.bookingId
+            : verifiedBookingId,
       );
     }
 
-    // Create new conversation
+    // Create new conversation tied to the verified accepted bookingId
     final newConv = ConversationModel(
       id: convId,
       clientId: clientId,
       trainerId: trainerId,
-      bookingId: bookingId ?? '',
+      bookingId: verifiedBookingId,
       trainerName: trainerName,
       trainerPhotoUrl: trainerPhotoUrl,
       clientName: clientName,

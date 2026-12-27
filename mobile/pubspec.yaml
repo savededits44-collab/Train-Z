@@ -50,6 +50,7 @@ dependencies:
   geocoding: ^5.0.1
   flutter_local_notifications: ^23.2.0
   audioplayers: ^6.8.1
+  cached_network_image: ^4.1.2
 
 dev_dependencies:
   flutter_test:
@@ -74,7 +75,6 @@ flutter:
   uses-material-design: true
 
   assets:
-    - .env
     - assets/audio/
 
   fonts:

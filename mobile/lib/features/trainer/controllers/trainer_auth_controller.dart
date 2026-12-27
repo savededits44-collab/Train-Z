@@ -220,7 +220,9 @@ class TrainerAuthController extends ChangeNotifier {
       _setLoading(false);
       return true;
     } on FirebaseAuthException catch (e) {
-      await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
+      if (e.code != 'network-request-failed' && e.code != 'timeout') {
+        await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
+      }
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return false;
@@ -232,7 +234,9 @@ class TrainerAuthController extends ChangeNotifier {
       _setError(e.message);
       return false;
     } on FirebaseException catch (e) {
-      await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
+      if (e.code != 'unavailable' && e.code != 'deadline-exceeded') {
+        await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
+      }
       _setLoading(false);
       if (e.code == 'permission-denied') {
         _setError(
@@ -243,9 +247,8 @@ class TrainerAuthController extends ChangeNotifier {
       }
       return false;
     } catch (_) {
-      await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
       _setLoading(false);
-      _setError('An unexpected error occurred during registration. Please try again.');
+      _setError('Connection issue while creating your account. Please check your internet and try again.');
       return false;
     } finally {
       AuthRateLimiter.instance.end('signup', cleanEmail);

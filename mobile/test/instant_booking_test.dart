@@ -101,14 +101,14 @@ void main() {
   group('Firestore rules lock down INSTANT bookings', () {
     test('disallows direct client writes to INSTANT bookings & booking_requests', () {
       final rules = File('../firestore.rules').readAsStringSync();
-      expect(
-        rules,
-        contains("!(request.resource.data.flowType in ['FLEXIBLE_MULTI_DATE', 'INSTANT'])"),
-      );
-      expect(
-        rules,
-        contains("!(resource.data.flowType in ['FLEXIBLE_MULTI_DATE', 'INSTANT'])"),
-      );
+      final bookingsMatch = RegExp(
+        r'match\s+/bookings/\{bookingId\}\s*\{([\s\S]*?)\n\s{4}\}',
+      ).firstMatch(rules);
+      expect(bookingsMatch, isNotNull);
+      final bookingsBody = bookingsMatch!.group(1)!;
+      // Step 1.2: ALL direct booking creates are blocked and updates are admin/CF only.
+      expect(bookingsBody, contains('allow create: if false;'));
+      expect(bookingsBody, contains('allow update: if isAdmin();'));
       final reqMatch = RegExp(
         r'match\s+/booking_requests/\{requestId\}\s*\{([\s\S]*?)\}',
       ).firstMatch(rules);

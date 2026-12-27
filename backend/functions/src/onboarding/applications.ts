@@ -3,7 +3,7 @@ import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import * as admin from 'firebase-admin';
 import { writeNotification, writeNotificationAsync } from '../booking/config';
 import { slotLockDocId } from '../booking/availability';
-import { requireAdmin } from './authClaims';
+import { assertNotSuspended, requireAdmin } from './authClaims';
 
 export type TrainerStatus =
   | 'DRAFT'
@@ -253,6 +253,7 @@ export function createSaveTrainerDraftHandler(db: admin.firestore.Firestore) {
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in as a trainer.');
     }
+    await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
     const uid = request.auth.uid;
     const data = request.data || {};
@@ -379,6 +380,7 @@ export function createSubmitApplicationHandler(db: admin.firestore.Firestore) {
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in as a trainer.');
     }
+    await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
     const uid = request.auth.uid;
     const config = await getOnboardingConfig(db);

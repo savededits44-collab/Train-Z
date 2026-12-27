@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
 import '../core/utils/firestore_id_generator.dart';
@@ -294,28 +296,21 @@ class ReviewService {
     // Save to Firestore if available
     final fs = _firestore;
     if (fs != null) {
+      // Step 1.7: Direct client writes to reviews, trainer_profiles ratings, and
+      // users are blocked by rules. Authoritative review creation & rating
+      // aggregation happen in the `submitSessionReview` Cloud Function.
       try {
-        final reviewRef = fs.collection(FirestoreCollections.reviews).doc(bookingId);
-        await reviewRef.set(reviewModel.toMap(), SetOptions(merge: true));
-
-        // Recalculate aggregate rating for trainer
-        final agg = await calculateTrainerAggregateRating(trainerId);
-        final newRatingAvg = agg['ratingAvg'] as double;
-        final newTotalReviews = agg['totalReviews'] as int;
-
-        await Future.wait([
-          fs.collection(FirestoreCollections.trainerProfiles).doc(trainerId).set({
-            'ratingAvg': newRatingAvg,
-            'totalReviews': newTotalReviews,
-            'updatedAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true)),
-          fs.collection(FirestoreCollections.users).doc(trainerId).set({
-            'ratingAvg': newRatingAvg,
-            'totalReviews': newTotalReviews,
-            'updatedAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true)),
-        ]);
-      } catch (_) {}
+        final callable =
+            FirebaseFunctions.instance.httpsCallable('submitSessionReview');
+        await callable.call({
+          'bookingId': bookingId,
+          'rating': rating,
+          'comment': comment,
+        });
+      } catch (e) {
+        debugPrint('submitSessionReview Cloud Function notice: $e');
+        rethrow;
+      }
     }
 
     return true;

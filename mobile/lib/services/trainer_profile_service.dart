@@ -757,45 +757,14 @@ class TrainerProfileService extends ChangeNotifier {
     _approvedAt = DateTime.now();
     _adminNotes = notes;
     notifyListeners();
-
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid != null && uid.trim().isNotEmpty) {
-      try {
-        await FirebaseFirestore.instance
-            .collection(FirestoreCollections.trainerProfiles)
-            .doc(uid)
-            .set({
-          'verificationStatus': 'APPROVED',
-          'approvedAt': FieldValue.serverTimestamp(),
-          'adminReviewNotes': notes,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } catch (e) {
-        debugPrint('Notice: TrainerProfileService approve Firestore: $e');
-      }
-    }
+    // Step 1.7: Approval fields on trainer_profiles are strictly Admin/CF-only.
+    // Real approvals must run through `adminReviewTrainer` Cloud Function.
   }
 
-  /// Admin rejection action
+  /// Admin rejection action (local state preview only; real rejection uses Cloud Function)
   Future<void> rejectByAdmin({required String reason}) async {
     _verificationStatus = TrainerVerificationStatus.rejected;
     _adminNotes = reason;
     notifyListeners();
-
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid != null && uid.trim().isNotEmpty) {
-      try {
-        await FirebaseFirestore.instance
-            .collection(FirestoreCollections.trainerProfiles)
-            .doc(uid)
-            .set({
-          'verificationStatus': 'REJECTED',
-          'adminReviewNotes': reason,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } catch (e) {
-        debugPrint('Notice: TrainerProfileService reject Firestore: $e');
-      }
-    }
   }
 }

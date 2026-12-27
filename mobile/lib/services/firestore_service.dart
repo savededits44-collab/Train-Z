@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import '../core/constants/firestore_collections.dart';
@@ -16,8 +17,6 @@ import '../shared/models/trainer_profile_model.dart';
 import '../shared/models/training_plan_model.dart';
 import '../shared/models/user_model.dart';
 import 'booking_service.dart';
-import 'credit_service.dart';
-import 'notification_service.dart';
 import 'location_service.dart';
 import 'review_service.dart';
 import 'trainer_availability_service.dart';
@@ -732,97 +731,35 @@ class FirestoreService {
     await docRef.set(updates, SetOptions(merge: true));
   }
 
-  /// Cancels a booking as a client, applying the Section 8 (12-hour) cancellation refund policy
+  /// Step 1.2: Cancels a booking strictly via `cancelBookingWithCredit` Cloud Function.
   Future<bool> cancelBookingAsClient({
     required String bookingId,
     required String clientId,
   }) async {
-    final bookingDoc = await _firestore.collection(FirestoreCollections.bookings).doc(bookingId).get();
+    final bookingDoc =
+        await _firestore.collection(FirestoreCollections.bookings).doc(bookingId).get();
     if (!bookingDoc.exists) return false;
 
     final booking = BookingModel.fromDocument(bookingDoc);
-    // Duplicate cancellation protection
     if (booking.isCancelled) return false;
 
-    // Enforce 12-hour cancellation rule through CreditService using fullSessionStartDateTime
-    final creditReturned = await CreditService().processCancellationCredit(
-      clientId: clientId,
-      bookingId: bookingId,
-      sessionStartTime: booking.fullSessionStartDateTime,
-      cancelledByRole: UserRole.client,
-    );
-
+    final resp = await FirebaseFunctions.instance
+        .httpsCallable('cancelBookingWithCredit')
+        .call<Map<String, dynamic>>({'bookingId': bookingId});
+    final data = Map<String, dynamic>.from(resp.data);
+    final creditReturned = data['creditReturned'] == true ||
+        data['returnedCredit'] == true;
     final newStatus = creditReturned
         ? BookingStatus.cancelledClientEarly
         : BookingStatus.cancelledClientLate;
 
-    await _firestore.collection(FirestoreCollections.bookings).doc(bookingId).update({
-      'status': newStatus.toFirestore(),
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-
-    // Release the slot lock in slot_locks
-    final dateKey = '${booking.sessionDate.year}-${booking.sessionDate.month.toString().padLeft(2, '0')}-${booking.sessionDate.day.toString().padLeft(2, '0')}';
-    final safeTimeKey = booking.startTime.replaceAll(' ', '').replaceAll(':', '');
-    final lockDocId = '${booking.trainerId}_${dateKey}_$safeTimeKey';
-    try {
-      await _firestore.collection(FirestoreCollections.slotLocks).doc(lockDocId).delete();
-    } catch (_) {}
-
-    final updated = booking.copyWith(
-      status: newStatus,
-      updatedAt: DateTime.now(),
+    BookingService.instance.addOrUpdateBooking(
+      booking.copyWith(status: newStatus, updatedAt: DateTime.now()),
     );
-    BookingService.instance.addOrUpdateBooking(updated);
-
-    // Create in-app notification for the client
-    try {
-      final notifRef = _firestore
-          .collection(FirestoreCollections.notifications)
-          .doc(FirestoreIdGenerator.notification());
-      await notifRef.set({
-        'id': notifRef.id,
-        'userId': clientId,
-        'title': creditReturned ? 'Booking Cancelled (Credit Returned)' : 'Booking Cancelled (Credit Forfeited)',
-        'body': creditReturned
-            ? 'Your session with ${booking.displayTrainerName} was cancelled. 1 session credit has been returned to your available balance.'
-            : 'Your session with ${booking.displayTrainerName} was cancelled within 12h of workout. 1 session credit was forfeited per Section 8 policy.',
-        'type': 'BOOKING_CANCELLED',
-        'isRead': false,
-        'data': {
-          'bookingId': bookingId,
-          'returnedCredit': creditReturned,
-          'status': newStatus.toFirestore(),
-        },
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    } catch (_) {}
-
-    // Create in-app notification for the trainer
-    try {
-      final trainerNotifRef = _firestore
-          .collection(FirestoreCollections.notifications)
-          .doc(FirestoreIdGenerator.notification());
-      await trainerNotifRef.set({
-        'id': trainerNotifRef.id,
-        'userId': booking.trainerId,
-        'title': 'Session Cancelled by Athlete',
-        'body': '${booking.displayClientName} cancelled the session on ${booking.sessionDate.day}/${booking.sessionDate.month}/${booking.sessionDate.year} at ${booking.startTime}.',
-        'type': 'BOOKING_CANCELLED',
-        'isRead': false,
-        'data': {
-          'bookingId': bookingId,
-          'clientId': clientId,
-          'status': newStatus.toFirestore(),
-        },
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    } catch (_) {}
-
     return creditReturned;
   }
 
-  /// Reschedules an active booking session, subject to trainer availability and double-booking protection
+  /// Step 1.2: Reschedules strictly via `rescheduleBooking` Cloud Function.
   Future<bool> rescheduleBooking({
     required String bookingId,
     required DateTime newSessionDate,
@@ -830,117 +767,25 @@ class FirestoreService {
     required String newEndTime,
     String? newTimeSlotId,
   }) async {
-    final bookingRef = _firestore.collection(FirestoreCollections.bookings).doc(bookingId);
+    final bookingRef =
+        _firestore.collection(FirestoreCollections.bookings).doc(bookingId);
     final bookingDoc = await bookingRef.get();
     if (!bookingDoc.exists) {
       throw const AuthException('Booking record not found.');
     }
 
     final booking = BookingModel.fromDocument(bookingDoc);
-    if (booking.status != BookingStatus.confirmed && booking.status != BookingStatus.pending) {
+    if (booking.status != BookingStatus.confirmed &&
+        booking.status != BookingStatus.pending) {
       throw Exception('Only confirmed or pending bookings can be rescheduled.');
     }
 
-    // Verify target date and time is not in the past
-    int newHour = 6;
-    int newMinute = 0;
-    try {
-      final clean = newStartTime.trim();
-      final isPm = clean.toUpperCase().contains('PM');
-      final isAm = clean.toUpperCase().contains('AM');
-      final digits = clean.replaceAll(RegExp(r'[^\d:]'), '');
-      final parts = digits.split(':');
-      if (parts.isNotEmpty) {
-        newHour = int.tryParse(parts[0]) ?? 6;
-        if (parts.length > 1) newMinute = int.tryParse(parts[1]) ?? 0;
-        if (isPm && newHour < 12) newHour += 12;
-        if (isAm && newHour == 12) newHour = 0;
-      }
-    } catch (_) {}
-    final fullNewStart = DateTime(newSessionDate.year, newSessionDate.month, newSessionDate.day, newHour, newMinute);
-    if (fullNewStart.isBefore(DateTime.now())) {
-      throw const BookingConflictException('Cannot reschedule to a past date or time.');
-    }
-
-    // Availability re-check on target date to prevent double-booking
-    final startOfDay = DateTime(newSessionDate.year, newSessionDate.month, newSessionDate.day);
-    final endOfDay = DateTime(newSessionDate.year, newSessionDate.month, newSessionDate.day, 23, 59, 59);
-
-    final conflictQuery = await _firestore
-        .collection(FirestoreCollections.bookings)
-        .where('trainerId', isEqualTo: booking.trainerId)
-        .where('sessionDate', isGreaterThanOrEqualTo: Timestamp.fromDate(startOfDay))
-        .where('sessionDate', isLessThanOrEqualTo: Timestamp.fromDate(endOfDay))
-        .get();
-
-    for (final doc in conflictQuery.docs) {
-      if (doc.id == bookingId) continue;
-      final statusStr = doc.data()['status'] as String? ?? '';
-      final startTime = doc.data()['startTime'] as String? ?? '';
-      if ((statusStr == 'CONFIRMED' || statusStr == 'PENDING' || statusStr == 'RESERVED') &&
-          startTime == newStartTime) {
-        throw const BookingConflictException(
-          'Selected trainer slot is already booked. Please choose another time slot.',
-        );
-      }
-    }
-
-    // Check slot locks for conflict
-    final newDateKey = '${newSessionDate.year}-${newSessionDate.month.toString().padLeft(2, '0')}-${newSessionDate.day.toString().padLeft(2, '0')}';
-    final newSafeTimeKey = newStartTime.replaceAll(' ', '').replaceAll(':', '');
-    final newLockDocId = '${booking.trainerId}_${newDateKey}_$newSafeTimeKey';
-
-    try {
-      final newLockDoc = await _firestore.collection(FirestoreCollections.slotLocks).doc(newLockDocId).get();
-      if (newLockDoc.exists) {
-        final lockStatus = (newLockDoc.data()?['status'] as String? ?? '').toUpperCase();
-        final lockBookingId = newLockDoc.data()?['bookingId'] as String? ?? '';
-        if (lockBookingId != bookingId && (lockStatus == 'CONFIRMED' || lockStatus == 'RESERVED')) {
-          throw const BookingConflictException(
-            'Selected trainer slot is already booked. Please choose another time slot.',
-          );
-        }
-      }
-    } catch (e) {
-      if (e is BookingConflictException) rethrow;
-    }
-
-    // Release old slot lock
-    final oldDateKey = '${booking.sessionDate.year}-${booking.sessionDate.month.toString().padLeft(2, '0')}-${booking.sessionDate.day.toString().padLeft(2, '0')}';
-    final oldSafeTimeKey = booking.startTime.replaceAll(' ', '').replaceAll(':', '');
-    final oldLockDocId = '${booking.trainerId}_${oldDateKey}_$oldSafeTimeKey';
-
-    try {
-      await _firestore.collection(FirestoreCollections.slotLocks).doc(oldLockDocId).delete();
-    } catch (_) {}
-
-    // Lock new slot atomically
-    try {
-      await _firestore.collection(FirestoreCollections.slotLocks).doc(newLockDocId).set({
-        'id': newLockDocId,
-        'trainerId': booking.trainerId,
-        'date': newDateKey,
-        'startTime': newStartTime,
-        'endTime': newEndTime,
-        'status': 'CONFIRMED',
-        'bookingId': bookingId,
-        'clientId': booking.clientId,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    } catch (_) {}
-
-    // Update booking document
-    await bookingRef.update({
-      'sessionDate': Timestamp.fromDate(newSessionDate),
-      'startTime': newStartTime,
-      'endTime': newEndTime,
-      'timeSlotId': ?newTimeSlotId,
-      'isRescheduled': true,
-      'rescheduledAt': FieldValue.serverTimestamp(),
-      'previousSessionDate': Timestamp.fromDate(booking.sessionDate),
-      'previousStartTime': booking.startTime,
-      'previousEndTime': booking.endTime,
-      'updatedAt': FieldValue.serverTimestamp(),
+    await FirebaseFunctions.instance.httpsCallable('rescheduleBooking').call({
+      'bookingId': bookingId,
+      'newSessionDate': newSessionDate.toIso8601String(),
+      'newStartTime': newStartTime,
+      'newEndTime': newEndTime,
+      'newTimeSlotId': ?newTimeSlotId,
     });
 
     final updated = booking.copyWith(
@@ -956,52 +801,6 @@ class FirestoreService {
       updatedAt: DateTime.now(),
     );
     BookingService.instance.addOrUpdateBooking(updated);
-
-    // Create notification for client
-    try {
-      final notifRef = _firestore
-          .collection(FirestoreCollections.notifications)
-          .doc(FirestoreIdGenerator.notification());
-      await notifRef.set({
-        'id': notifRef.id,
-        'userId': booking.clientId,
-        'title': 'Session Rescheduled',
-        'body': 'Your session with ${booking.displayTrainerName} has been rescheduled to ${newSessionDate.day}/${newSessionDate.month}/${newSessionDate.year} at $newStartTime - $newEndTime.',
-        'type': 'BOOKING_RESCHEDULED',
-        'isRead': false,
-        'data': {
-          'bookingId': bookingId,
-          'newDate': newSessionDate.toIso8601String(),
-          'newStartTime': newStartTime,
-          'newEndTime': newEndTime,
-        },
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    } catch (_) {}
-
-    // Create notification for trainer
-    try {
-      final trainerNotifRef = _firestore
-          .collection(FirestoreCollections.notifications)
-          .doc(FirestoreIdGenerator.notification());
-      await trainerNotifRef.set({
-        'id': trainerNotifRef.id,
-        'userId': booking.trainerId,
-        'title': 'Session Rescheduled by Athlete',
-        'body': '${booking.displayClientName} rescheduled their session to ${newSessionDate.day}/${newSessionDate.month}/${newSessionDate.year} at $newStartTime - $newEndTime.',
-        'type': 'BOOKING_RESCHEDULED',
-        'isRead': false,
-        'data': {
-          'bookingId': bookingId,
-          'clientId': booking.clientId,
-          'newDate': newSessionDate.toIso8601String(),
-          'newStartTime': newStartTime,
-          'newEndTime': newEndTime,
-        },
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    } catch (_) {}
-
     return true;
   }
 
@@ -1019,7 +818,7 @@ class FirestoreService {
   // Booking Reservations & Double-Booking Protection
   // ───────────────────────────────────────────────────────────────────────────
 
-  /// Atomically reserves a trainer time slot with 15-minute checkout hold and double-booking protection.
+  /// Step 1.2: Reserves a trainer time slot strictly via `reserveBookingSlot` Cloud Function.
   Future<BookingModel> reserveBookingSlot({
     required String clientId,
     required String trainerId,
@@ -1034,228 +833,101 @@ class FirestoreService {
     Gender clientGender = Gender.male,
     Gender trainerGender = Gender.male,
   }) async {
-    // 1. Strict Gender Matching Invariant Check
     if (clientGender != trainerGender) {
       throw GenderMismatchException(
         'Gender matching violation: $clientGender clients can only book $clientGender trainers.',
       );
     }
 
-    // Commercial Gym Policy: Validate that training venue is a commercial gym
     if (isProhibitedTrainingLocation(trainingLocation)) {
       throw const LocationPolicyException(
         'All TRAIN Z personal training sessions take place exclusively at commercial gyms.',
       );
     }
 
-    // 2. Authoritative package lookup
-    final plan = await getTrainingPlan(packageId);
-    final planPrice = plan?.price ?? 10799;
-    final planSessions = plan?.sessionsCount ?? 26;
-    final planValidity = plan?.validityDays ?? 30;
-
-    // 3. Slot lock key: trainerId_YYYY-MM-DD_safeTime
-    final dateStr = sessionDate.toIso8601String().substring(0, 10);
-    final safeTime = startTime.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-    final lockDocId = '${trainerId}_${dateStr}_$safeTime';
-
-    final slotLockRef = _firestore.collection(FirestoreCollections.slotLocks).doc(lockDocId);
-    final bookingRef = _firestore
-        .collection(FirestoreCollections.bookings)
-        .doc(FirestoreIdGenerator.booking());
+    final resp = await FirebaseFunctions.instance
+        .httpsCallable('reserveBookingSlot')
+        .call<Map<String, dynamic>>({
+      'trainerId': trainerId,
+      'packageId': packageId,
+      'sessionDate': sessionDate.toIso8601String(),
+      'startTime': startTime,
+      'endTime': endTime,
+      'trainingLocation': trainingLocation,
+      'notes': ?notes,
+      'clientName': ?clientName,
+      'clientPhone': ?clientPhone,
+    });
+    final data = Map<String, dynamic>.from(resp.data);
+    final bookingId = (data['bookingId'] ?? '').toString();
+    final created = bookingId.isNotEmpty ? await getBooking(bookingId) : null;
+    if (created != null) {
+      BookingService.instance.addOrUpdateBooking(created);
+      return created;
+    }
 
     final now = DateTime.now();
-    final expiresAt = now.add(const Duration(minutes: 15));
-
-    final reservedBooking = await _firestore.runTransaction((transaction) async {
-      final lockSnap = await transaction.get(slotLockRef);
-      if (lockSnap.exists) {
-        final data = lockSnap.data() ?? {};
-        final status = data['status'] as String? ?? '';
-        final expRaw = data['expiresAt'];
-        DateTime? lockExpires;
-        if (expRaw is Timestamp) lockExpires = expRaw.toDate();
-
-        if (status == 'CONFIRMED') {
-          throw const BookingConflictException(
-            'This time slot has already been booked by another client. Please select another slot.',
-          );
-        }
-
-        if (status == 'RESERVED' && lockExpires != null && lockExpires.isAfter(DateTime.now())) {
-          final reservedBy = data['clientId'] as String? ?? '';
-          if (reservedBy != clientId) {
-            throw const BookingConflictException(
-              'This time slot is temporarily reserved by another client during checkout. Please select another slot.',
-            );
-          }
-        }
-      }
-
-      // Set the temporary slot lock
-      transaction.set(slotLockRef, {
-        'id': lockDocId,
-        'bookingId': bookingRef.id,
-        'trainerId': trainerId,
-        'clientId': clientId,
-        'date': dateStr,
-        'startTime': startTime,
-        'endTime': endTime,
-        'status': 'RESERVED',
-        'expiresAt': Timestamp.fromDate(expiresAt),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-
-      // Create booking in reserved state
-      final booking = BookingModel(
-        id: bookingRef.id,
-        clientId: clientId,
-        trainerId: trainerId,
-        clientGender: clientGender,
-        trainerGender: trainerGender,
-        packageId: packageId,
-        planId: packageId,
-        packagePrice: planPrice,
-        sessionsCount: planSessions,
-        validityDays: planValidity,
-        sessionDate: sessionDate,
-        startTime: startTime,
-        endTime: endTime,
-        status: BookingStatus.reserved,
-        paymentStatus: PaymentStatus.pending,
-        clientName: clientName,
-        clientPhone: clientPhone,
-        meetingLocation: trainingLocation,
-        locationReference: trainingLocation,
-        notes: notes,
-        reservedAt: now,
-        expiresAt: expiresAt,
-        createdAt: now,
-        updatedAt: now,
-      );
-
-      transaction.set(bookingRef, booking.toMap());
-      BookingService.instance.addOrUpdateBooking(booking);
-      return booking;
-    });
-
-    // Notify trainer of the incoming reservation in real-time
-    NotificationService.instance.sendNotification(
-      userId: trainerId,
-      title: 'New Session Request! 📅',
-      body: '${reservedBooking.displayClientName} requested a session for ${reservedBooking.sessionDate.day}/${reservedBooking.sessionDate.month} at ${reservedBooking.startTime}.',
-      type: 'BOOKING_RECEIVED',
-      relatedId: reservedBooking.id,
-      data: {
-        'clientId': clientId,
-        'packageId': packageId,
-        'startTime': startTime,
-        'endTime': endTime,
-      },
+    final fallback = BookingModel(
+      id: bookingId,
+      clientId: clientId,
+      trainerId: trainerId,
+      clientGender: clientGender,
+      trainerGender: trainerGender,
+      packageId: packageId,
+      planId: packageId,
+      sessionDate: sessionDate,
+      startTime: startTime,
+      endTime: endTime,
+      status: BookingStatus.reserved,
+      paymentStatus: PaymentStatus.pending,
+      clientName: clientName,
+      clientPhone: clientPhone,
+      meetingLocation: trainingLocation,
+      locationReference: trainingLocation,
+      notes: notes,
+      reservedAt: now,
+      expiresAt: now.add(const Duration(minutes: 15)),
+      createdAt: now,
+      updatedAt: now,
     );
-
-    return reservedBooking;
+    BookingService.instance.addOrUpdateBooking(fallback);
+    return fallback;
   }
 
-  /// Server-verified payment confirmation: marks booking CONFIRMED and payment COMPLETED
+  /// Step 1.2: Server-verified payment confirmation strictly via `confirmBookingPayment` Cloud Function.
   Future<BookingModel> confirmBookingPayment({
     required String bookingId,
     String? paymentTransactionId,
   }) async {
-    final bookingRef = _firestore.collection(FirestoreCollections.bookings).doc(bookingId);
-
-    final reservedBooking = await _firestore.runTransaction((transaction) async {
-      final docSnap = await transaction.get(bookingRef);
-      if (!docSnap.exists) {
-        throw const AuthException('Booking record not found.');
-      }
-
-      final booking = BookingModel.fromDocument(docSnap);
-
-      // Verify not expired
-      if (booking.isReservationExpired) {
-        transaction.update(bookingRef, {
-          'status': 'EXPIRED',
-          'paymentStatus': 'FAILED',
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-        throw const ReservationExpiredException(
-          'Temporary slot reservation has expired. Please select the time slot again.',
-        );
-      }
-
-      final now = DateTime.now();
-      final updated = booking.copyWith(
-        status: BookingStatus.confirmed,
-        paymentStatus: PaymentStatus.completed,
-        paymentTransactionId: paymentTransactionId ?? 'TXN_${now.millisecondsSinceEpoch}',
-        confirmedAt: now,
-        updatedAt: now,
-      );
-
-      transaction.update(bookingRef, {
-        'status': 'CONFIRMED',
-        'paymentStatus': 'COMPLETED',
-        'paymentTransactionId': updated.paymentTransactionId,
-        'confirmedAt': Timestamp.fromDate(now),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-
-      // Update slot lock to CONFIRMED
-      final dateStr = booking.sessionDate.toIso8601String().substring(0, 10);
-      final safeTime = booking.startTime.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-      final lockDocId = '${booking.trainerId}_${dateStr}_$safeTime';
-      final lockRef = _firestore.collection(FirestoreCollections.slotLocks).doc(lockDocId);
-
-      transaction.set(lockRef, {
-        'status': 'CONFIRMED',
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-
-      BookingService.instance.addOrUpdateBooking(updated);
-      return updated;
+    await FirebaseFunctions.instance
+        .httpsCallable('confirmBookingPayment')
+        .call<Map<String, dynamic>>({
+      'bookingId': bookingId,
+      'paymentTransactionId': ?paymentTransactionId,
     });
-
-    // Notify trainer of confirmed payment and booking
-    NotificationService.instance.sendNotification(
-      userId: reservedBooking.trainerId,
-      title: 'Payment & Session Confirmed! 💳',
-      body: '${reservedBooking.displayClientName} confirmed payment for session on ${reservedBooking.sessionDate.day}/${reservedBooking.sessionDate.month} at ${reservedBooking.startTime}.',
-      type: 'PAYMENT_SUCCESS',
-      relatedId: reservedBooking.id,
-    );
-
-    return reservedBooking;
+    final updated = await getBooking(bookingId);
+    if (updated == null) {
+      throw const AuthException('Booking record not found.');
+    }
+    BookingService.instance.addOrUpdateBooking(updated);
+    return updated;
   }
 
-  /// Releases a temporary reservation on payment cancellation, failure, or user exit
+  /// Step 1.2: Releases a temporary reservation strictly via `releaseBookingReservation` Cloud Function.
   Future<void> releaseBookingReservation({
     required String bookingId,
     String reason = 'USER_CANCELLED',
   }) async {
-    final bookingRef = _firestore.collection(FirestoreCollections.bookings).doc(bookingId);
-    final docSnap = await bookingRef.get();
-    if (!docSnap.exists) return;
-
-    final booking = BookingModel.fromDocument(docSnap);
-    if (booking.status == BookingStatus.confirmed) return; // Do not cancel confirmed
-
-    await bookingRef.update({
-      'status': reason == 'EXPIRED' ? 'EXPIRED' : 'CANCELLED',
-      'paymentStatus': 'FAILED',
-      'notes': '${booking.notes ?? ""}\n[Reservation Released: $reason]'.trim(),
-      'updatedAt': FieldValue.serverTimestamp(),
+    await FirebaseFunctions.instance
+        .httpsCallable('releaseBookingReservation')
+        .call({
+      'bookingId': bookingId,
+      'reason': reason,
     });
-
-    final dateStr = booking.sessionDate.toIso8601String().substring(0, 10);
-    final safeTime = booking.startTime.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-    final lockDocId = '${booking.trainerId}_${dateStr}_$safeTime';
-    await _firestore.collection(FirestoreCollections.slotLocks).doc(lockDocId).delete();
-
-    BookingService.instance.addOrUpdateBooking(booking.copyWith(
-      status: reason == 'EXPIRED' ? BookingStatus.expired : BookingStatus.cancelledClientEarly,
-      updatedAt: DateTime.now(),
-    ));
+    final updated = await getBooking(bookingId);
+    if (updated != null) {
+      BookingService.instance.addOrUpdateBooking(updated);
+    }
   }
 
   /// Streams available 60-minute time slots for a specific trainer and date,

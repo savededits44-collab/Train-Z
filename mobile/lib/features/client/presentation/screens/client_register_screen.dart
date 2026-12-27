@@ -105,23 +105,44 @@ class _ClientRegisterScreenState extends State<ClientRegisterScreen> {
       );
     } else if (_authController.errorMessage != null) {
       HapticFeedback.heavyImpact();
-      _showToast(_authController.errorMessage!);
+      final msg = _authController.errorMessage!;
+      final isNetworkError =
+          msg.toLowerCase().contains('connection') ||
+          msg.toLowerCase().contains('network') ||
+          msg.toLowerCase().contains('internet');
+      _showToast(msg, allowRetry: isNetworkError);
     }
   }
 
-  void _showToast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: const TextStyle(fontFamily: 'Outfit', fontSize: 13, color: Colors.white),
+  void _showToast(String message, {bool allowRetry = false}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            message,
+            style: const TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: 13,
+              color: Colors.white,
+            ),
+          ),
+          duration: Duration(seconds: allowRetry ? 5 : 4),
+          action: allowRetry
+              ? SnackBarAction(
+                  label: 'Retry',
+                  textColor: kLime,
+                  onPressed: _handleRegister,
+                )
+              : null,
+          backgroundColor: const Color(0xFF1E1E24),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          margin: const EdgeInsets.all(16),
         ),
-        backgroundColor: const Color(0xFF1E1E24),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        margin: const EdgeInsets.all(16),
-      ),
-    );
+      );
   }
 
   @override

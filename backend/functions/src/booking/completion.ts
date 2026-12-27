@@ -5,6 +5,7 @@ import {
   getBookingConfig,
   writeNotification,
 } from './config';
+import { assertNotSuspended } from '../onboarding/authClaims';
 
 /**
  * Shared atomic completion finalizer (used by client confirmation AND 24-hour auto-confirm scheduler).
@@ -140,6 +141,7 @@ export function createMarkSessionCompletedByTrainerHandler(db: admin.firestore.F
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in as a trainer.');
     }
+    await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
     const trainerId = request.auth.uid;
     const { bookingId, sessionId } = request.data || {};
@@ -209,6 +211,7 @@ export function createConfirmSessionCompletionByClientHandler(db: admin.firestor
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in as a client.');
     }
+    await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
     const clientId = request.auth.uid;
     const { bookingId, sessionId } = request.data || {};
@@ -239,6 +242,7 @@ export function createSubmitFlexibleSessionReviewHandler(db: admin.firestore.Fir
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in to submit a review.');
     }
+    await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
     const clientId = request.auth.uid;
     const { bookingId, sessionId, rating, comment } = request.data || {};

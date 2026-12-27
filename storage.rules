@@ -88,29 +88,17 @@ service firebase.storage {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 5. Support Ticket Attachments & Screenshots (Strictly Private)
-    // Accessible only to the submitting Client and Admin.
+    // 5. Support Ticket Attachments & Screenshots (Step 1.4: Single per-user path)
+    // Strictly private: nobody can read or overwrite another user's attachment.
     // ─────────────────────────────────────────────────────────────────────────
-    match /support_attachments/{ticketId}/{fileName} {
-      allow read: if isAuthenticated() && (
-        (resource.metadata != null && resource.metadata.clientId == request.auth.uid) ||
-        isAdmin()
-      );
-
-      allow write: if isAuthenticated()
-                   && request.resource.size < 5 * 1024 * 1024
-                   && (request.resource.contentType.matches('image/.*') || request.resource.contentType == 'application/pdf')
-                   && request.resource.metadata != null
-                   && request.resource.metadata.clientId == request.auth.uid;
-
-      allow delete: if isAdmin() || (isAuthenticated() && resource.metadata != null && resource.metadata.clientId == request.auth.uid);
-    }
-
-    match /support_attachments/{userId}/{fileName} {
+    match /support_attachments/{userId}/{ticketId}/{fileName} {
       allow read: if isOwner(userId) || isAdmin();
+
       allow write: if isOwner(userId)
                    && request.resource.size < 5 * 1024 * 1024
-                   && (request.resource.contentType.matches('image/.*') || request.resource.contentType == 'application/pdf');
+                   && (request.resource.contentType.matches('image/.*') ||
+                       request.resource.contentType == 'application/pdf');
+
       allow delete: if isOwner(userId) || isAdmin();
     }
   }

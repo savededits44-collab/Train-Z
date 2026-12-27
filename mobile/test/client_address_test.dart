@@ -203,7 +203,7 @@ void main() {
       final addressRuleBody = addressesMatch!.group(1)!;
       expect(
         addressRuleBody,
-        contains('allow read, write: if isOwner(userId);'),
+        contains('allow read, write: if isOwner(userId) && isActiveCaller();'),
       );
       expect(addressRuleBody.contains('isAdmin'), isFalse);
       expect(addressRuleBody.contains('TRAINER'), isFalse);

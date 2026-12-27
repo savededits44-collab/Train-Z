@@ -24,11 +24,13 @@ service cloud.firestore {
           : null;
     }
 
+    // Step 1.1: Trust ONLY Firebase Auth custom claims for Admin access.
+    // Run `backend/functions/scripts/audit-and-grant-admins.ts` and confirm
+    // admin login works with custom claims before deploying these rules live.
     function isAdmin() {
-      return isAuthenticated() && (
-        (request.auth.token != null && (request.auth.token.role == 'ADMIN' || request.auth.token.admin == true)) ||
-        getUserRole() == 'ADMIN'
-      );
+      return isAuthenticated() &&
+        request.auth.token != null &&
+        (request.auth.token.role == 'ADMIN' || request.auth.token.admin == true);
     }
 
     function isClient() {
@@ -39,49 +41,87 @@ service cloud.firestore {
       return isAuthenticated() && getUserRole() == 'TRAINER';
     }
 
-    function isUserActive(userId) {
-      return exists(/databases/$(database)/documents/users/$(userId)) &&
-             getUserDoc(userId).data.status != 'SUSPENDED';
-    }
-
-    function isEmailVerified() {
+    // Step 1.6: Block suspended users everywhere (a missing `status` field means ACTIVE).
+    function isActiveCaller() {
       return isAuthenticated() && (
-        (request.auth.token != null && request.auth.token.email_verified == true) ||
-        (request.auth.token != null && request.auth.token.firebase != null && request.auth.token.firebase.sign_in_provider == 'google.com')
+        isAdmin() ||
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        !('status' in getUserDoc(request.auth.uid).data) ||
+        getUserDoc(request.auth.uid).data.status != 'SUSPENDED'
       );
     }
 
+    // Step 1.8: Chat creation requires an existing accepted/confirmed booking
+    // shared by the exact client and trainer.
+    function hasAcceptedBooking(bookingId, clientId, trainerId) {
+      return bookingId is string &&
+        bookingId.size() > 0 &&
+        exists(/databases/$(database)/documents/bookings/$(bookingId)) &&
+        get(/databases/$(database)/documents/bookings/$(bookingId)).data.clientId == clientId &&
+        get(/databases/$(database)/documents/bookings/$(bookingId)).data.trainerId == trainerId &&
+        get(/databases/$(database)/documents/bookings/$(bookingId)).data.status in [
+          'ACCEPTED',
+          'CONFIRMED',
+          'AWAITING_PAYMENT',
+          'IN_PROGRESS',
+          'COMPLETED'
+        ];
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
-    // 1. users Collection
+    // 1. users Collection (Step 1.1, 1.3, 1.5, 1.6)
     // ─────────────────────────────────────────────────────────────────────────
     match /users/{userId} {
-      // Clients can only read their own user record; Admins can read all; Trainers can be read publicly for booking/discovery
-      allow read: if isOwner(userId) || isAdmin() || (resource.data.role == 'TRAINER');
+      // Step 1.3: Trainer records in `users` are NO LONGER publicly readable.
+      // Clients read only public trainer fields from `trainer_profiles`.
+      allow read: if isOwner(userId) || isAdmin();
 
-      // Section 2 & 4: Public users cannot self-assign ADMIN role
-      allow create: if isOwner(userId) && (
-        !('role' in request.resource.data) ||
-        request.resource.data.role == 'CLIENT' ||
-        request.resource.data.role == 'TRAINER'
+      // Step 1.1 & 1.5: Public users can never assign ADMIN role, set SUSPENDED,
+      // or self-mark email as verified. Role may be omitted or set to CLIENT/TRAINER.
+      allow create: if isAdmin() || (
+        isOwner(userId) &&
+        (!('role' in request.resource.data) ||
+          request.resource.data.role in ['CLIENT', 'TRAINER']) &&
+        (!('status' in request.resource.data) ||
+          request.resource.data.status != 'SUSPENDED') &&
+        (!('isEmailVerified' in request.resource.data) ||
+          request.resource.data.isEmailVerified == false) &&
+        !('emailVerifiedAt' in request.resource.data)
       );
 
-      // Section 4: Users cannot modify their own role or status
+      // Step 1.1, 1.5 & 1.6:
+      // - Suspended users cannot update their profile.
+      // - Role can be set AT MOST ONCE (to CLIENT or TRAINER only) and never changed/removed.
+      // - `status`, `isEmailVerified`, and `emailVerifiedAt` are immutable for non-admins.
       allow update: if isAdmin() || (
         isOwner(userId) &&
-        (!('role' in resource.data) || ('role' in request.resource.data && request.resource.data.role == resource.data.role)) &&
-        (!('status' in resource.data) || ('status' in request.resource.data && request.resource.data.status == resource.data.status))
+        isActiveCaller() &&
+        (
+          (!('role' in resource.data) &&
+            (!('role' in request.resource.data) ||
+              request.resource.data.role in ['CLIENT', 'TRAINER'])) ||
+          ('role' in resource.data &&
+            'role' in request.resource.data &&
+            request.resource.data.role == resource.data.role)
+        ) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'status',
+          'isEmailVerified',
+          'emailVerifiedAt'
+        ])
       );
 
       allow delete: if isAdmin();
 
-      // User Settings Subcollection (Notification Preferences, Privacy)
+      // User Settings Subcollection (Notification Preferences, Privacy, saved addresses fallback)
       match /settings/{settingId} {
-        allow read, write: if isOwner(userId) || isAdmin();
+        allow read: if isAdmin() || (isOwner(userId) && isActiveCaller());
+        allow write: if isAdmin() || (isOwner(userId) && isActiveCaller());
       }
 
       // Private Saved Workout Locations (Strictly Owner-Only; Trainers can NEVER read)
       match /addresses/{addressId} {
-        allow read, write: if isOwner(userId);
+        allow read, write: if isOwner(userId) && isActiveCaller();
       }
     }
 
@@ -89,8 +129,8 @@ service cloud.firestore {
     // Deletion Requests & Audits (Statutory Compliance)
     // ─────────────────────────────────────────────────────────────────────────
     match /deletion_requests/{requestId} {
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
-      allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isActiveCaller() && request.resource.data.userId == request.auth.uid;
+      allow read: if isAdmin() || (isActiveCaller() && resource.data.userId == request.auth.uid);
       allow update, delete: if isAdmin();
     }
 
@@ -103,76 +143,94 @@ service cloud.firestore {
     // 2. client_profiles Collection (Strictly private to Client Owner & Admin)
     // ─────────────────────────────────────────────────────────────────────────
     match /client_profiles/{clientId} {
-      // Client profile details (fitness goals, health history, personal contacts)
-      // are strictly private to the Client and platform Admins.
-      allow read: if isOwner(clientId) || isAdmin();
-      allow write: if isOwner(clientId) || isAdmin();
+      allow read: if isAdmin() || (isOwner(clientId) && isActiveCaller());
+      allow write: if isAdmin() || (isOwner(clientId) && isActiveCaller());
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 3. trainer_profiles Collection
+    // 3. trainer_profiles Collection (Step 1.3, 1.6, 1.7)
+    // Public fields only; private/admin data lives in `trainer_private`.
     // ─────────────────────────────────────────────────────────────────────────
     match /trainer_profiles/{trainerId} {
-      // Clients can ONLY read trainers who are APPROVED, active, and not suspended
-      allow read: if isAdmin() || isOwner(trainerId) || (
-        resource.data.verificationStatus == 'APPROVED' &&
-        resource.data.isActive == true
-      );
+      allow read: if isAdmin() ||
+        isOwner(trainerId) || (
+          isActiveCaller() &&
+          resource.data.verificationStatus == 'APPROVED' &&
+          resource.data.isActive == true
+        );
 
-      // Trainers start as DRAFT or legacy PENDING with isActive: false. Cannot self-approve or tamper with ratings.
-      allow create: if isOwner(trainerId) && (
-        (!('verificationStatus' in request.resource.data) || request.resource.data.verificationStatus in ['DRAFT', 'PENDING']) &&
-        (!('isActive' in request.resource.data) || request.resource.data.isActive == false) &&
-        (!('category' in request.resource.data) || (
-          request.resource.data.category != 'PROFESSIONAL_TRAINER' &&
-          request.resource.data.category != 'PROFESSIONAL'
-        )) &&
-        !('approvedAt' in request.resource.data) &&
-        !('approvedBy' in request.resource.data) &&
-        !('adminReviewNotes' in request.resource.data) &&
-        !('verifiedQualifications' in request.resource.data) &&
-        !('postAcceptCancellationCount' in request.resource.data) &&
-        !('hasPendingChanges' in request.resource.data) &&
+      // Step 1.7: Trainers cannot set approval, admin, category, cancellation,
+      // document, bank, or non-zero rating/review fields on creation.
+      allow create: if isAdmin() || (
+        isOwner(trainerId) &&
+        isActiveCaller() &&
+        (!('verificationStatus' in request.resource.data) ||
+          request.resource.data.verificationStatus in ['DRAFT', 'PENDING']) &&
+        (!('isActive' in request.resource.data) ||
+          request.resource.data.isActive == false) &&
+        !request.resource.data.keys().hasAny([
+          'category',
+          'approvedAt',
+          'approvedBy',
+          'rejectedAt',
+          'rejectedBy',
+          'rejectionReason',
+          'suspensionReason',
+          'adminReviewNotes',
+          'changesRequestedNotes',
+          'verifiedQualifications',
+          'postAcceptCancellationCount',
+          'hasPendingChanges',
+          'submissionVersion',
+          'verificationDocuments',
+          'certificationDocuments',
+          'idProofPath',
+          'bankDetails'
+        ]) &&
         (!('rating' in request.resource.data) || request.resource.data.rating == 0) &&
+        (!('ratingAvg' in request.resource.data) || request.resource.data.ratingAvg == 0) &&
         (!('reviewCount' in request.resource.data) || request.resource.data.reviewCount == 0) &&
         (!('totalReviews' in request.resource.data) || request.resource.data.totalReviews == 0)
       );
 
-      // Only Cloud Functions / Admins may change status, isActive, ratings, cancellation counts, or approval fields.
+      // Step 1.7: Use affectedKeys() so trainers can neither set, change,
+      // nor remove any protected rating, review, category, cancellation,
+      // approval, private document, or admin note field.
       allow update: if isAdmin() || (
         isOwner(trainerId) &&
-        (!('verificationStatus' in request.resource.data) || request.resource.data.verificationStatus == resource.data.verificationStatus) &&
-        (!('isActive' in request.resource.data) || request.resource.data.isActive == resource.data.isActive) &&
-        (!('category' in request.resource.data) || request.resource.data.category == resource.data.category) &&
-        (!('approvedAt' in request.resource.data) || request.resource.data.approvedAt == resource.data.approvedAt) &&
-        (!('approvedBy' in request.resource.data) || request.resource.data.approvedBy == resource.data.approvedBy) &&
-        (!('adminReviewNotes' in request.resource.data) || request.resource.data.adminReviewNotes == resource.data.adminReviewNotes) &&
-        (!('submissionVersion' in request.resource.data) || request.resource.data.submissionVersion == resource.data.submissionVersion) &&
-        (!('hasPendingChanges' in request.resource.data) || request.resource.data.hasPendingChanges == resource.data.hasPendingChanges) &&
-        (!('postAcceptCancellationCount' in request.resource.data) || request.resource.data.postAcceptCancellationCount == resource.data.postAcceptCancellationCount) &&
-        (!('verifiedQualifications' in request.resource.data) || (
-          'verifiedQualifications' in resource.data &&
-          request.resource.data.verifiedQualifications == resource.data.verifiedQualifications
-        )) &&
-        (!('rating' in request.resource.data) || (
-          'rating' in resource.data && request.resource.data.rating == resource.data.rating
-        )) &&
-        (!('ratingAvg' in request.resource.data) || (
-          'ratingAvg' in resource.data && request.resource.data.ratingAvg == resource.data.ratingAvg
-        )) &&
-        (!('reviewCount' in request.resource.data) || (
-          'reviewCount' in resource.data && request.resource.data.reviewCount == resource.data.reviewCount
-        )) &&
-        (!('totalReviews' in request.resource.data) || (
-          'totalReviews' in resource.data && request.resource.data.totalReviews == resource.data.totalReviews
-        ))
+        isActiveCaller() &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'verificationStatus',
+          'isActive',
+          'category',
+          'approvedAt',
+          'approvedBy',
+          'rejectedAt',
+          'rejectedBy',
+          'rejectionReason',
+          'suspensionReason',
+          'adminReviewNotes',
+          'changesRequestedNotes',
+          'submissionVersion',
+          'hasPendingChanges',
+          'postAcceptCancellationCount',
+          'verifiedQualifications',
+          'rating',
+          'ratingAvg',
+          'reviewCount',
+          'totalReviews',
+          'verificationDocuments',
+          'certificationDocuments',
+          'idProofPath',
+          'bankDetails'
+        ])
       );
 
       allow delete: if isAdmin();
 
       // Immutable versioned submission history (Cloud Functions write only)
       match /submissions/{versionId} {
-        allow read: if isOwner(trainerId) || isAdmin();
+        allow read: if isAdmin() || (isOwner(trainerId) && isActiveCaller());
         allow write: if false;
       }
     }
@@ -182,7 +240,7 @@ service cloud.firestore {
     // Strictly readable ONLY by the trainer themselves and Admins; CF write only.
     // ─────────────────────────────────────────────────────────────────────────
     match /trainer_private/{trainerId} {
-      allow read: if isOwner(trainerId) || isAdmin();
+      allow read: if isAdmin() || (isOwner(trainerId) && isActiveCaller());
       allow write: if false;
     }
 
@@ -198,104 +256,78 @@ service cloud.firestore {
     // 4. cities Collection
     // ─────────────────────────────────────────────────────────────────────────
     match /cities/{cityId} {
-      allow read: if isAuthenticated();
+      allow read: if isActiveCaller();
       allow write: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 5. training_plans Collection
-    // Platform fixed packages and Advanced Trainer custom plans
     // ─────────────────────────────────────────────────────────────────────────
     match /training_plans/{planId} {
-      // Authenticated users can view approved active plans; Admins can view all;
-      // and trainers can view their own pending, draft, or published custom plans.
-      allow read: if isAuthenticated() && (
-        isAdmin() ||
-        (resource.data.isActive == true && resource.data.isApproved == true && (!('isDeleted' in resource.data) || resource.data.isDeleted == false)) ||
-        (resource.data.trainerId == request.auth.uid)
-      );
-
-      // Only Admins or approved Advanced Trainers can create custom plans
-      // Advanced Trainer custom plans MUST start with isApproved == false (pending separate Admin review)
-      allow create: if isAuthenticated() && (
-        isAdmin() || (
-          request.resource.data.trainerId == request.auth.uid &&
-          request.resource.data.isApproved == false &&
-          (!('approvalStatus' in request.resource.data) || request.resource.data.approvalStatus in ['PENDING', 'DRAFT', 'pending', 'draft']) &&
-          exists(/databases/$(database)/documents/trainer_profiles/$(request.auth.uid)) &&
-          (get(/databases/$(database)/documents/trainer_profiles/$(request.auth.uid)).data.category == 'ADVANCED_TRAINER' ||
-           get(/databases/$(database)/documents/trainer_profiles/$(request.auth.uid)).data.category == 'ADVANCED') &&
-          get(/databases/$(database)/documents/trainer_profiles/$(request.auth.uid)).data.verificationStatus == 'APPROVED'
+      allow read: if isAdmin() || (
+        isActiveCaller() && (
+          (resource.data.isActive == true &&
+            resource.data.isApproved == true &&
+            (!('isDeleted' in resource.data) || resource.data.isDeleted == false)) ||
+          resource.data.trainerId == request.auth.uid
         )
       );
 
-      // Only Admins can approve (set isApproved == true) or modify fixed platform plans.
-      // Trainers can update their own plans, but any update resets isApproved == false and requires reapproval.
+      allow create: if isAdmin() || (
+        isActiveCaller() &&
+        isTrainer() &&
+        request.resource.data.trainerId == request.auth.uid &&
+        request.resource.data.isApproved == false &&
+        (!('approvalStatus' in request.resource.data) ||
+          request.resource.data.approvalStatus in ['PENDING', 'DRAFT', 'pending', 'draft']) &&
+        exists(/databases/$(database)/documents/trainer_profiles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/trainer_profiles/$(request.auth.uid)).data.category in ['ADVANCED_TRAINER', 'ADVANCED'] &&
+        get(/databases/$(database)/documents/trainer_profiles/$(request.auth.uid)).data.verificationStatus == 'APPROVED'
+      );
+
       allow update: if isAdmin() || (
-        isAuthenticated() &&
+        isActiveCaller() &&
+        isTrainer() &&
         resource.data.trainerId == request.auth.uid &&
         request.resource.data.trainerId == request.auth.uid &&
         request.resource.data.isApproved == false &&
-        (!('approvalStatus' in request.resource.data) || request.resource.data.approvalStatus in ['PENDING', 'DRAFT', 'pending', 'draft']) &&
+        (!('approvalStatus' in request.resource.data) ||
+          request.resource.data.approvalStatus in ['PENDING', 'DRAFT', 'pending', 'draft']) &&
         exists(/databases/$(database)/documents/trainer_profiles/$(request.auth.uid)) &&
-        (get(/databases/$(database)/documents/trainer_profiles/$(request.auth.uid)).data.category == 'ADVANCED_TRAINER' ||
-         get(/databases/$(database)/documents/trainer_profiles/$(request.auth.uid)).data.category == 'ADVANCED') &&
+        get(/databases/$(database)/documents/trainer_profiles/$(request.auth.uid)).data.category in ['ADVANCED_TRAINER', 'ADVANCED'] &&
         get(/databases/$(database)/documents/trainer_profiles/$(request.auth.uid)).data.verificationStatus == 'APPROVED'
       );
 
       allow delete: if isAdmin() || (
-        isAuthenticated() && resource.data.trainerId == request.auth.uid
+        isActiveCaller() && resource.data.trainerId == request.auth.uid
       );
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 6. bookings Collection (Strict Participant & Admin Access Only)
+    // 6. bookings Collection (Step 1.2: Cloud Functions ONLY for create/update)
     // ─────────────────────────────────────────────────────────────────────────
     match /bookings/{bookingId} {
-      // Enforce ownership: Only the assigned client, assigned trainer, or Admin can read
-      allow read: if isAuthenticated() && (
-        resource.data.clientId == request.auth.uid ||
-        resource.data.trainerId == request.auth.uid ||
-        isAdmin()
+      allow read: if isAdmin() || (
+        isActiveCaller() && (
+          resource.data.clientId == request.auth.uid ||
+          resource.data.trainerId == request.auth.uid
+        )
       );
 
-      // Flexible multi-date & Instant bookings are strictly Cloud-Functions-managed.
-      // Legacy direct creates are kept restricted to non-managed booking flows only.
-      allow create: if isEmailVerified() &&
-        (!('flowType' in request.resource.data) || !(request.resource.data.flowType in ['FLEXIBLE_MULTI_DATE', 'INSTANT'])) &&
-        request.resource.data.clientId == request.auth.uid &&
-        request.resource.data.clientGender == request.resource.data.trainerGender &&
-        exists(/databases/$(database)/documents/trainer_profiles/$(request.resource.data.trainerId)) &&
-        get(/databases/$(database)/documents/trainer_profiles/$(request.resource.data.trainerId)).data.verificationStatus == 'APPROVED' &&
-        get(/databases/$(database)/documents/trainer_profiles/$(request.resource.data.trainerId)).data.isActive == true;
-
-      // Update: FLEXIBLE_MULTI_DATE & INSTANT bookings, paymentStatus, pricing, and statuses are Cloud-Functions-only.
-      allow update: if isAdmin() || (
-        isAuthenticated() &&
-        (!('flowType' in resource.data) || !(resource.data.flowType in ['FLEXIBLE_MULTI_DATE', 'INSTANT'])) &&
-        (resource.data.clientId == request.auth.uid || resource.data.trainerId == request.auth.uid) &&
-        request.resource.data.clientId == resource.data.clientId &&
-        request.resource.data.trainerId == resource.data.trainerId &&
-        request.resource.data.paymentStatus == resource.data.paymentStatus &&
-        (!('paymentTransactionId' in request.resource.data) || request.resource.data.paymentTransactionId == resource.data.paymentTransactionId) &&
-        (!('creditTransactionId' in request.resource.data) || request.resource.data.creditTransactionId == resource.data.creditTransactionId) &&
-        (!('packagePrice' in request.resource.data) || request.resource.data.packagePrice == resource.data.packagePrice) &&
-        (!('totalPrice' in request.resource.data) || request.resource.data.totalPrice == resource.data.totalPrice) &&
-        (!('totalSessions' in request.resource.data) || request.resource.data.totalSessions == resource.data.totalSessions) &&
-        (!('packageId' in request.resource.data) || request.resource.data.packageId == resource.data.packageId) &&
-        (!('clientGender' in request.resource.data) || request.resource.data.clientGender == resource.data.clientGender) &&
-        (!('trainerGender' in request.resource.data) || request.resource.data.trainerGender == resource.data.trainerGender) &&
-        resource.data.status == request.resource.data.status
-      );
-
+      // Step 1.2: Direct booking create and update from the app are completely blocked.
+      // Only Cloud Functions / Admin SDK may create or change bookings, pricing,
+      // status, and payment status.
+      allow create: if false;
+      allow update: if isAdmin();
       allow delete: if isAdmin();
 
-      // Per-date session documents: read-only to booking participants & Admin; Cloud Functions write only
+      // Per-date session documents: read-only to booking participants & Admin; CF write only
       match /sessions/{sessionId} {
-        allow read: if isAuthenticated() && (
-          isAdmin() ||
-          get(/databases/$(database)/documents/bookings/$(bookingId)).data.clientId == request.auth.uid ||
-          get(/databases/$(database)/documents/bookings/$(bookingId)).data.trainerId == request.auth.uid
+        allow read: if isAdmin() || (
+          isActiveCaller() && (
+            get(/databases/$(database)/documents/bookings/$(bookingId)).data.clientId == request.auth.uid ||
+            get(/databases/$(database)/documents/bookings/$(bookingId)).data.trainerId == request.auth.uid
+          )
         );
         allow write: if false;
       }
@@ -305,100 +337,102 @@ service cloud.firestore {
     // 6B. booking_requests Collection (One doc per notified trainer; CF write only)
     // ─────────────────────────────────────────────────────────────────────────
     match /booking_requests/{requestId} {
-      allow read: if isAuthenticated() && (
-        resource.data.trainerId == request.auth.uid ||
-        resource.data.clientId == request.auth.uid ||
-        isAdmin()
+      allow read: if isAdmin() || (
+        isActiveCaller() && (
+          resource.data.trainerId == request.auth.uid ||
+          resource.data.clientId == request.auth.uid
+        )
       );
-      allow write: if false; // Cloud Functions only (accept/decline via respondToBookingRequest)
+      allow write: if false;
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 7. payments Collection (Cloud Functions write only)
     // ─────────────────────────────────────────────────────────────────────────
     match /payments/{paymentId} {
-      allow read: if isAuthenticated() && (
-        resource.data.clientId == request.auth.uid ||
-        resource.data.trainerId == request.auth.uid ||
-        isAdmin()
+      allow read: if isAdmin() || (
+        isActiveCaller() && (
+          resource.data.clientId == request.auth.uid ||
+          resource.data.trainerId == request.auth.uid
+        )
       );
-      allow create, update, delete: if false; // Cloud Functions only
+      allow create, update, delete: if false;
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 7B. refunds Collection (Cloud Functions write only)
     // ─────────────────────────────────────────────────────────────────────────
     match /refunds/{refundId} {
-      allow read: if isAuthenticated() && (
-        resource.data.clientId == request.auth.uid ||
-        resource.data.trainerId == request.auth.uid ||
-        isAdmin()
+      allow read: if isAdmin() || (
+        isActiveCaller() && (
+          resource.data.clientId == request.auth.uid ||
+          resource.data.trainerId == request.auth.uid
+        )
       );
-      allow write: if false; // Cloud Functions only
+      allow write: if false;
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 8. session_credits Collection (Section 8: Double-entry credit ledger)
+    // 8. session_credits Collection (Double-entry credit ledger)
     // ─────────────────────────────────────────────────────────────────────────
     match /session_credits/{clientId} {
-      allow read: if isOwner(clientId) || isAdmin();
-      // Session credit modifications must be performed by admin or trusted backend
+      allow read: if isAdmin() || (isOwner(clientId) && isActiveCaller());
       allow write: if isAdmin();
 
       match /transactions/{txId} {
-        allow read: if isOwner(clientId) || isAdmin();
+        allow read: if isAdmin() || (isOwner(clientId) && isActiveCaller());
         allow write: if isAdmin();
       }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 9. trainer_availability Collection
+    // 9. trainer_availability Collection (Step 1.9: Trainers & Admins only)
     // ─────────────────────────────────────────────────────────────────────────
     match /trainer_availability/{availId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.resource.data.trainerId == request.auth.uid;
+      allow read: if isActiveCaller();
+      allow create: if isAdmin() || (
+        isActiveCaller() &&
+        isTrainer() &&
+        request.resource.data.trainerId == request.auth.uid
+      );
       allow update: if isAdmin() || (
-        isAuthenticated() &&
+        isActiveCaller() &&
+        isTrainer() &&
         resource.data.trainerId == request.auth.uid &&
         request.resource.data.trainerId == request.auth.uid
       );
       allow delete: if isAdmin() || (
-        isAuthenticated() &&
+        isActiveCaller() &&
+        isTrainer() &&
         resource.data.trainerId == request.auth.uid
       );
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 10. reviews Collection (Verified Session Eligibility Required; CF write for flexible flow)
+    // 10. reviews Collection (Cloud Functions write only)
     // ─────────────────────────────────────────────────────────────────────────
     match /reviews/{reviewId} {
-      allow read: if resource.data.isPublic == true ||
-                     isOwner(resource.data.clientId) ||
-                     isOwner(resource.data.trainerId) ||
-                     isAdmin();
-      allow create: if false; // Cloud Functions only (submitFlexibleSessionReview / submitSessionReview)
-      allow update: if isAdmin();
-      allow delete: if isAdmin();
-    }
-
-    // Review Reports (Abuse / Harassment Flagging)
-    match /review_reports/{reportId} {
-      allow create: if isAuthenticated() && request.resource.data.reporterId == request.auth.uid;
-      allow read, update, delete: if isAdmin();
+      allow read: if isAdmin() || (
+        isActiveCaller() && (
+          resource.data.isPublic == true ||
+          resource.data.clientId == request.auth.uid ||
+          resource.data.trainerId == request.auth.uid
+        )
+      );
+      allow create: if false;
+      allow update, delete: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 11. notifications Collection (Cloud Functions create only; owner marks read)
     // ─────────────────────────────────────────────────────────────────────────
     match /notifications/{notifId} {
-      allow read, delete: if isOwner(resource.data.userId) || isAdmin();
-      allow create: if false; // Cloud Functions only
+      allow read, delete: if isAdmin() || (isOwner(resource.data.userId) && isActiveCaller());
+      allow create: if false;
       allow update: if isAdmin() || (
         isOwner(resource.data.userId) &&
-        request.resource.data.userId == resource.data.userId &&
-        request.resource.data.title == resource.data.title &&
-        request.resource.data.body == resource.data.body &&
-        request.resource.data.type == resource.data.type
+        isActiveCaller() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'readAt', 'updatedAt'])
       );
     }
 
@@ -406,131 +440,123 @@ service cloud.firestore {
     // 12. purchased_packages Collection (Admin SDK / Cloud Functions Managed)
     // ─────────────────────────────────────────────────────────────────────────
     match /purchased_packages/{packageId} {
-      allow read: if isAuthenticated() && (
-        resource.data.clientId == request.auth.uid ||
-        resource.data.trainerId == request.auth.uid ||
-        isAdmin()
+      allow read: if isAdmin() || (
+        isActiveCaller() && (
+          resource.data.clientId == request.auth.uid ||
+          resource.data.trainerId == request.auth.uid
+        )
       );
-      allow write: if isAdmin(); // Package activation and balances must be managed by Cloud Functions
+      allow write: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 13. platform_settings Collection
     // ─────────────────────────────────────────────────────────────────────────
     match /platform_settings/{settingId} {
-      allow read: if isAuthenticated();
+      allow read: if isActiveCaller();
       allow write: if isAdmin();
     }
 
-    // 14. slot_locks Collection (Double-booking protection; Cloud Functions write only)
+    // ─────────────────────────────────────────────────────────────────────────
+    // 14. slot_locks Collection (Double-booking protection; CF write only)
     // ─────────────────────────────────────────────────────────────────────────
     match /slot_locks/{lockId} {
-      allow read: if isAuthenticated();
-      allow write: if false; // Cloud Functions only (prevents spoofing or releasing other locks)
+      allow read: if isActiveCaller();
+      allow write: if false;
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Support Tickets & Complaints (Strict Client Ownership & Admin Access)
     // ─────────────────────────────────────────────────────────────────────────
     match /support_tickets/{ticketId} {
-      allow read: if isAuthenticated() && (resource.data.clientId == request.auth.uid || isAdmin());
-      allow create: if isAuthenticated() && request.resource.data.clientId == request.auth.uid;
-      allow update: if isAuthenticated() && (
-        isAdmin() ||
-        (
-          resource.data.clientId == request.auth.uid &&
-          request.resource.data.clientId == resource.data.clientId &&
-          (!('status' in request.resource.data) || request.resource.data.status == resource.data.status || request.resource.data.status == 'CLOSED')
-        )
+      allow read: if isAdmin() || (isActiveCaller() && resource.data.clientId == request.auth.uid);
+      allow create: if isActiveCaller() && request.resource.data.clientId == request.auth.uid;
+      allow update: if isAdmin() || (
+        isActiveCaller() &&
+        resource.data.clientId == request.auth.uid &&
+        request.resource.data.clientId == resource.data.clientId &&
+        (!('status' in request.resource.data) ||
+          request.resource.data.status == resource.data.status ||
+          request.resource.data.status == 'CLOSED')
       );
       allow delete: if isAdmin();
 
       match /messages/{messageId} {
-        allow read: if isAuthenticated() && (
-          get(/databases/$(database)/documents/support_tickets/$(ticketId)).data.clientId == request.auth.uid ||
-          isAdmin()
+        allow read: if isAdmin() || (
+          isActiveCaller() &&
+          get(/databases/$(database)/documents/support_tickets/$(ticketId)).data.clientId == request.auth.uid
         );
-        allow create: if isAuthenticated() && (
+        allow create: if isAdmin() || (
+          isActiveCaller() &&
           request.resource.data.senderId == request.auth.uid &&
-          (
-            get(/databases/$(database)/documents/support_tickets/$(ticketId)).data.clientId == request.auth.uid ||
-            isAdmin()
-          )
+          get(/databases/$(database)/documents/support_tickets/$(ticketId)).data.clientId == request.auth.uid
         );
         allow update, delete: if isAdmin();
       }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 15. conversations & messages Collections
-    // 1-on-1 private messaging strictly restricted to legitimate bookings
+    // 15. conversations & messages Collections (Step 1.8)
+    // Only a client and trainer who share an accepted booking can start a conversation.
     // ─────────────────────────────────────────────────────────────────────────
     match /conversations/{convId} {
-      allow read: if isAuthenticated() && (
-        resource.data.clientId == request.auth.uid ||
-        resource.data.trainerId == request.auth.uid ||
-        isAdmin()
-      );
-
-      // Clients or Trainers can create conversation only if legitimately connected
-      allow create: if isAuthenticated() && (
-        isAdmin() ||
-        (
-          (request.resource.data.clientId == request.auth.uid || request.resource.data.trainerId == request.auth.uid) &&
-          (
-            request.resource.data.bookingId == null ||
-            request.resource.data.bookingId == '' ||
-            !exists(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)) ||
-            (
-              get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.clientId == request.resource.data.clientId &&
-              get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.trainerId == request.resource.data.trainerId
-            )
-          )
+      allow read: if isAdmin() || (
+        isActiveCaller() && (
+          resource.data.clientId == request.auth.uid ||
+          resource.data.trainerId == request.auth.uid
         )
       );
 
-      // Only the client or trainer can update conversation metadata (last message, unread count)
-      allow update: if isAuthenticated() && (
-        isAdmin() ||
-        (
-          (resource.data.clientId == request.auth.uid || resource.data.trainerId == request.auth.uid) &&
-          request.resource.data.clientId == resource.data.clientId &&
-          request.resource.data.trainerId == resource.data.trainerId
+      allow create: if isAdmin() || (
+        isActiveCaller() &&
+        (request.resource.data.clientId == request.auth.uid ||
+          request.resource.data.trainerId == request.auth.uid) &&
+        hasAcceptedBooking(
+          request.resource.data.bookingId,
+          request.resource.data.clientId,
+          request.resource.data.trainerId
         )
+      );
+
+      allow update: if isAdmin() || (
+        isActiveCaller() &&
+        (resource.data.clientId == request.auth.uid ||
+          resource.data.trainerId == request.auth.uid) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'clientId',
+          'trainerId',
+          'bookingId'
+        ])
       );
 
       allow delete: if isAdmin();
 
-      // Messages subcollection
       match /messages/{messageId} {
-        allow read: if isAuthenticated() && (
-          isAdmin() ||
-          get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid ||
-          get(/databases/$(database)/documents/conversations/$(convId)).data.trainerId == request.auth.uid
-        );
-
-        allow create: if isAuthenticated() && (
-          isAdmin() ||
-          (
-            request.resource.data.senderId == request.auth.uid &&
-            (
-              get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid ||
-              get(/databases/$(database)/documents/conversations/$(convId)).data.trainerId == request.auth.uid
-            )
+        allow read: if isAdmin() || (
+          isActiveCaller() && (
+            get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(convId)).data.trainerId == request.auth.uid
           )
         );
 
-        // Tamper protection: participants can only mark message as read; text and senderId are immutable
-        allow update: if isAuthenticated() && (
-          isAdmin() ||
-          (
-            (
-              get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid ||
-              get(/databases/$(database)/documents/conversations/$(convId)).data.trainerId == request.auth.uid
-            ) &&
-            request.resource.data.text == resource.data.text &&
-            request.resource.data.senderId == resource.data.senderId
+        allow create: if isAdmin() || (
+          isActiveCaller() &&
+          request.resource.data.senderId == request.auth.uid && (
+            get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(convId)).data.trainerId == request.auth.uid
           )
+        );
+
+        allow update: if isAdmin() || (
+          isActiveCaller() && (
+            get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid ||
+            get(/databases/$(database)/documents/conversations/$(convId)).data.trainerId == request.auth.uid
+          ) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'text',
+            'senderId',
+            'createdAt'
+          ])
         );
 
         allow delete: if isAdmin();
@@ -538,42 +564,32 @@ service cloud.firestore {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 16. trainer_certificates Collection (Section 3 & 4: Private Certificates)
-    // Strictly accessible to Trainer owner and Admin. Clients have zero access.
+    // 16. trainer_certificates Collection (Strictly Trainer owner & Admin)
     // ─────────────────────────────────────────────────────────────────────────
     match /trainer_certificates/{certId} {
-      allow read: if isAuthenticated() && (
-        resource.data.trainerId == request.auth.uid || isAdmin()
+      allow read: if isAdmin() || (isActiveCaller() && resource.data.trainerId == request.auth.uid);
+
+      allow create: if isAdmin() || (
+        isActiveCaller() &&
+        isTrainer() &&
+        request.resource.data.trainerId == request.auth.uid &&
+        request.resource.data.verificationStatus in ['PENDING', 'NOT_SUBMITTED']
       );
 
-      // Trainers can upload certificates for Admin review.
-      // Must start with PENDING or NOT_SUBMITTED status (prevent frontend self-approval).
-      allow create: if isAuthenticated() && (
-        isAdmin() || (
-          request.resource.data.trainerId == request.auth.uid &&
-          (request.resource.data.verificationStatus == 'PENDING' ||
-           request.resource.data.verificationStatus == 'NOT_SUBMITTED')
-        )
+      allow update: if isAdmin() || (
+        isActiveCaller() &&
+        isTrainer() &&
+        resource.data.trainerId == request.auth.uid &&
+        request.resource.data.trainerId == request.auth.uid &&
+        resource.data.verificationStatus != 'VERIFIED' &&
+        resource.data.verificationStatus != 'APPROVED' &&
+        (request.resource.data.verificationStatus == 'PENDING' ||
+          request.resource.data.verificationStatus == resource.data.verificationStatus)
       );
 
-      // Trainers can update their certificates or replace rejected documents (resets to PENDING).
-      // Trainers CANNOT self-approve (cannot set status to VERIFIED/APPROVED).
-      // Verified certificates cannot be modified by trainers (audit protection).
-      allow update: if isAuthenticated() && (
-        isAdmin() || (
-          resource.data.trainerId == request.auth.uid &&
-          request.resource.data.trainerId == request.auth.uid &&
-          resource.data.verificationStatus != 'VERIFIED' &&
-          resource.data.verificationStatus != 'APPROVED' &&
-          (request.resource.data.verificationStatus == 'PENDING' ||
-           request.resource.data.verificationStatus == resource.data.verificationStatus)
-        )
-      );
-
-      // Verified certificates cannot be deleted by trainers (prevents accidental deletion
-      // of documents required for audit purposes). Only Admins can delete verified certificates.
       allow delete: if isAdmin() || (
-        isAuthenticated() &&
+        isActiveCaller() &&
+        isTrainer() &&
         resource.data.trainerId == request.auth.uid &&
         resource.data.verificationStatus != 'VERIFIED' &&
         resource.data.verificationStatus != 'APPROVED'
@@ -582,114 +598,89 @@ service cloud.firestore {
 
     // ─────────────────────────────────────────────────────────────────────────
     // 17. trainer_earnings Collection
-    // Trainers can only view their own earnings. Writes strictly reserved to Admin & Cloud Functions.
     // ─────────────────────────────────────────────────────────────────────────
     match /trainer_earnings/{earningId} {
-      allow read: if isAuthenticated() && (
-        resource.data.trainerId == request.auth.uid || isAdmin()
-      );
-      // Authoritative calculations: Trainers cannot write, modify, or delete earnings records
+      allow read: if isAdmin() || (isActiveCaller() && resource.data.trainerId == request.auth.uid);
       allow write: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 18. trainer_payouts Collection
-    // Trainers can only view their own payout history. Writes strictly reserved to Admin & Cloud Functions.
     // ─────────────────────────────────────────────────────────────────────────
     match /trainer_payouts/{payoutId} {
-      allow read: if isAuthenticated() && (
-        resource.data.trainerId == request.auth.uid || isAdmin()
-      );
-      // Payout records can only be created or updated by Admin / backend services
+      allow read: if isAdmin() || (isActiveCaller() && resource.data.trainerId == request.auth.uid);
       allow write: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 19. review_reports Collection
-    // Trainers can report policy violations to Admins. Duplicate protection via deterministic docId.
+    // 19. review_reports Collection (Step 1.9: Merged single rule block)
     // ─────────────────────────────────────────────────────────────────────────
     match /review_reports/{reportId} {
-      allow read: if isAdmin() || (isAuthenticated() && resource.data.reporterId == request.auth.uid);
-      allow create: if isAuthenticated() &&
-        request.resource.data.reporterId == request.auth.uid &&
-        request.resource.data.trainerId == request.auth.uid;
+      allow read: if isAdmin() || (isActiveCaller() && resource.data.reporterId == request.auth.uid);
+      allow create: if isActiveCaller() && request.resource.data.reporterId == request.auth.uid;
       allow update, delete: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 20. trainer_client_notes Collection (Section 3: Private Training Notes)
-    // Notes are strictly visible to the Trainer who authored them and Admins.
-    // Clients have zero access to private training notes.
+    // 20. trainer_client_notes Collection (Private trainer notes)
     // ─────────────────────────────────────────────────────────────────────────
     match /trainer_client_notes/{noteId} {
-      allow read: if isAuthenticated() && (
-        resource.data.trainerId == request.auth.uid || isAdmin()
+      allow read: if isAdmin() || (isActiveCaller() && resource.data.trainerId == request.auth.uid);
+      allow create: if isActiveCaller() && isTrainer() && request.resource.data.trainerId == request.auth.uid;
+      allow update: if isAdmin() || (
+        isActiveCaller() &&
+        isTrainer() &&
+        resource.data.trainerId == request.auth.uid &&
+        request.resource.data.trainerId == request.auth.uid
       );
-      allow create: if isAuthenticated() &&
-        request.resource.data.trainerId == request.auth.uid;
-      allow update: if isAuthenticated() && (
-        isAdmin() || (
-          resource.data.trainerId == request.auth.uid &&
-          request.resource.data.trainerId == request.auth.uid
-        )
-      );
-      allow delete: if isAuthenticated() && (
-        resource.data.trainerId == request.auth.uid || isAdmin()
-      );
+      allow delete: if isAdmin() || (isActiveCaller() && isTrainer() && resource.data.trainerId == request.auth.uid);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 21. trainer_client_progress Collection (Section 4: Training Milestones & Progress)
-    // Progress records are visible to the authoring Trainer and Admins.
+    // 21. trainer_client_progress Collection
     // ─────────────────────────────────────────────────────────────────────────
     match /trainer_client_progress/{progressId} {
-      allow read: if isAuthenticated() && (
-        resource.data.trainerId == request.auth.uid || isAdmin()
+      allow read: if isAdmin() || (isActiveCaller() && resource.data.trainerId == request.auth.uid);
+      allow create: if isActiveCaller() && isTrainer() && request.resource.data.trainerId == request.auth.uid;
+      allow update: if isAdmin() || (
+        isActiveCaller() &&
+        isTrainer() &&
+        resource.data.trainerId == request.auth.uid &&
+        request.resource.data.trainerId == request.auth.uid
       );
-      allow create: if isAuthenticated() &&
-        request.resource.data.trainerId == request.auth.uid;
-      allow update: if isAuthenticated() && (
-        isAdmin() || (
-          resource.data.trainerId == request.auth.uid &&
-          request.resource.data.trainerId == request.auth.uid
-        )
-      );
-      allow delete: if isAuthenticated() && (
-        resource.data.trainerId == request.auth.uid || isAdmin()
-      );
+      allow delete: if isAdmin() || (isActiveCaller() && isTrainer() && resource.data.trainerId == request.auth.uid);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // 22. account_deletion_requests Collection
-    // Users can submit account deletion requests. Preserves required financial records.
     // ─────────────────────────────────────────────────────────────────────────
     match /account_deletion_requests/{requestId} {
-      allow read: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow read: if isAdmin() || (isActiveCaller() && resource.data.userId == request.auth.uid);
+      allow create: if isActiveCaller() && request.resource.data.userId == request.auth.uid;
       allow update, delete: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 23. gyms Collection (Commercial Gym Partnership Directory)
+    // 23. gyms Collection
     // ─────────────────────────────────────────────────────────────────────────
     match /gyms/{gymId} {
-      allow read: if isAuthenticated();
+      allow read: if isActiveCaller();
       allow write: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 24. gym_settlements Collection (Commercial Gym Compensation Ledger)
+    // 24. gym_settlements Collection
     // ─────────────────────────────────────────────────────────────────────────
     match /gym_settlements/{settlementId} {
       allow read, write: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 25. gym_sessions Collection (Gym Hosted Session Records)
+    // 25. gym_sessions Collection
     // ─────────────────────────────────────────────────────────────────────────
     match /gym_sessions/{sessionId} {
       allow read: if isAdmin() || (
-        isAuthenticated() && (
+        isActiveCaller() && (
           resource.data.trainerId == request.auth.uid ||
           resource.data.clientId == request.auth.uid
         )
@@ -698,8 +689,7 @@ service cloud.firestore {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 26. Legacy Admin Web Collections (Train Z Web dashboard sync)
-    // Strictly restricted to platform Admins; no client/public access.
+    // 26. Legacy Admin Web Collections (Admin claims only)
     // ─────────────────────────────────────────────────────────────────────────
     match /trainers/{trainerId} {
       allow read, write: if isAdmin();
@@ -723,13 +713,11 @@ service cloud.firestore {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 27. email_otps Collection (Brevo Email Verification OTP Hashes)
-    // Users may only read, create, update, or delete their own OTP record.
+    // 27. email_otps Collection (Step 1.5: Cloud Functions ONLY)
+    // Block all app/client reads and writes.
     // ─────────────────────────────────────────────────────────────────────────
     match /email_otps/{userId} {
-      allow read, create, update, delete: if isOwner(userId) || isAdmin();
+      allow read, write: if false;
     }
   }
 }
-
-

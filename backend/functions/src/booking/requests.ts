@@ -17,12 +17,14 @@ import {
   slotLockDocId,
 } from './availability';
 import { findMatchingTrainers } from './matching';
+import { assertNotSuspended } from '../onboarding/authClaims';
 
 export function createFlexibleBookingRequestHandler(db: admin.firestore.Firestore) {
   return onCall(async (request) => {
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in to create a booking request.');
     }
+    await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
     const clientId = request.auth.uid;
     const {
@@ -494,6 +496,7 @@ export function createRespondToBookingRequestHandler(db: admin.firestore.Firesto
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in as a trainer.');
     }
+    await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
     const trainerId = request.auth.uid;
     const { requestId, action, reason } = request.data || {};

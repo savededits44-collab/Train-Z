@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
@@ -7,8 +8,6 @@ import '../core/errors/app_exceptions.dart';
 import '../shared/models/booking_model.dart';
 import '../shared/models/user_model.dart';
 import 'client_package_service.dart';
-import 'credit_service.dart';
-import 'notification_service.dart';
 import 'trainer_profile_service.dart';
 
 /// Singleton service providing real-time, live booking synchronization
@@ -421,43 +420,36 @@ class BookingService extends ChangeNotifier {
       updatedAt: now,
     );
 
-    // Add to live memory and notify all trainer screens instantly
+    // Add to live memory and notify trainer screens immediately in local/test mode
     _bookings.insert(0, booking);
     _notify();
 
-    // Sync to Firestore in real time
+    // Step 1.2: Direct client writes to `bookings` are blocked by Firestore rules.
+    // Route booking creation strictly through the `createBookingRequest` Cloud Function.
     try {
-      await _firestore
-          ?.collection(FirestoreCollections.bookings)
-          .doc(newId)
-          .set(booking.toMap(), SetOptions(merge: true));
-
-      // Notify trainer immediately (pre-payment: ONLY area & city for saved workout locations)
-      await NotificationService.instance.sendNotification(
-        userId: booking.trainerId,
-        title: 'New Session Request! 📅',
-        body: '${booking.displayClientName} requested a session in $effectiveLocationLabel on ${_formatDate(sessionDate)} at $startTime.',
-        type: 'BOOKING_RECEIVED',
-        relatedId: booking.id,
-        data: {
-          'clientId': booking.clientId,
-          'gymName': effectiveLocationLabel,
-          'date': sessionDate.toIso8601String(),
-          'startTime': startTime,
-          'endTime': endTime,
-        },
-      );
+      await FirebaseFunctions.instance
+          .httpsCallable('createBookingRequest')
+          .call({
+        'trainerId': trainerId,
+        'packageId': packageId,
+        'sessionDate': sessionDate.toIso8601String(),
+        'startTime': startTime,
+        'endTime': endTime,
+        'trainingLocation': effectiveLocationLabel,
+        'clientAddressId':
+            usesSavedWorkoutLocation ? workoutLocation['addressId'] : null,
+        'notes': notes?.trim(),
+      });
     } catch (e) {
-      debugPrint('Notice: Booking created in local real-time state: $e');
+      debugPrint('createBookingRequest Cloud Function notice: $e');
     }
 
     return booking;
   }
 
-  /// Trainer accepts a booking in real-time (Starts 15-Minute Payment Window if unpaid, confirms if already paid)
+  /// Trainer accepts a booking in real-time via `trainerAcceptBookingRequest` Cloud Function.
   Future<void> acceptBooking(String bookingId) async {
     final index = _bookings.indexWhere((b) => b.id == bookingId);
-    BookingModel? target;
     final now = DateTime.now();
     final expiresAt = now.add(const Duration(minutes: 15));
 
@@ -472,66 +464,21 @@ class BookingService extends ChangeNotifier {
         updatedAt: now,
       );
       _bookings[index] = updated;
-      target = updated;
       _notify();
     }
 
     try {
-      final isPaid = target?.paymentStatus == PaymentStatus.completed;
-      await _firestore
-          ?.collection(FirestoreCollections.bookings)
-          .doc(bookingId)
-          .set({
-        'status': isPaid ? 'CONFIRMED' : 'RESERVED',
-        'paymentStatus': isPaid ? 'COMPLETED' : 'PENDING',
-        'reservedAt': isPaid ? null : FieldValue.serverTimestamp(),
-        'expiresAt': isPaid ? null : Timestamp.fromDate(expiresAt),
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-
-      if (target != null) {
-        // Update slot lock with temporary reservation or confirmed
-        final dateKey = target.sessionDate.toIso8601String().substring(0, 10);
-        final safeTime = target.startTime.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-        final slotLockId = '${target.trainerId}_${dateKey}_$safeTime';
-
-        await _firestore
-            ?.collection(FirestoreCollections.slotLocks)
-            .doc(slotLockId)
-            .set({
-          'id': slotLockId,
-          'bookingId': bookingId,
-          'trainerId': target.trainerId,
-          'clientId': target.clientId,
-          'status': isPaid ? 'CONFIRMED' : 'RESERVED',
-          'expiresAt': isPaid ? null : Timestamp.fromDate(expiresAt),
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-
-        await NotificationService.instance.sendNotification(
-          userId: target.clientId,
-          title: isPaid ? 'Session Confirmed! ✅' : 'Session Request Accepted! ⚡',
-          body: isPaid
-              ? 'Coach ${target.displayTrainerName} accepted your session on ${_formatDate(target.sessionDate)} at ${target.startTime}.'
-              : 'Coach ${target.displayTrainerName} accepted your session at ${target.displayGymName}. Complete payment within 15 minutes to lock in your session.',
-          type: isPaid ? 'BOOKING_CONFIRMED' : 'TRAINER_ACCEPTED',
-          relatedId: bookingId,
-          data: {
-            'bookingId': bookingId,
-            'expiresAt': expiresAt.toIso8601String(),
-            'gymName': target.displayGymName,
-          },
-        );
-      }
+      await FirebaseFunctions.instance
+          .httpsCallable('trainerAcceptBookingRequest')
+          .call({'bookingId': bookingId});
     } catch (e) {
-      debugPrint('Notice: Booking accept updated in local state: $e');
+      debugPrint('trainerAcceptBookingRequest Cloud Function notice: $e');
     }
   }
 
-  /// Trainer rejects a booking in real-time
+  /// Trainer rejects a booking in real-time via `trainerDeclineBookingRequest` Cloud Function.
   Future<void> rejectBooking(String bookingId, {String? reason}) async {
     final index = _bookings.indexWhere((b) => b.id == bookingId);
-    BookingModel? target;
     if (index >= 0) {
       final current = _bookings[index];
       final updated = current.copyWith(
@@ -545,38 +492,18 @@ class BookingService extends ChangeNotifier {
         updatedAt: DateTime.now(),
       );
       _bookings[index] = updated;
-      target = updated;
       _notify();
     }
 
     try {
-      await _firestore
-          ?.collection(FirestoreCollections.bookings)
-          .doc(bookingId)
-          .set({
-        'status': 'REJECTED',
-        'cancellationReason': reason != null ? 'Declined by coach: $reason' : 'Declined by coach',
-        'updatedAt': FieldValue.serverTimestamp(),
-        ...?reason != null ? {'rejectionReason': reason} : null,
-      }, SetOptions(merge: true));
-
-      if (target != null) {
-        // Release slot lock if any existed
-        final dateKey = target.sessionDate.toIso8601String().substring(0, 10);
-        final safeTime = target.startTime.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-        final slotLockId = '${target.trainerId}_${dateKey}_$safeTime';
-        await _firestore?.collection(FirestoreCollections.slotLocks).doc(slotLockId).delete();
-
-        await NotificationService.instance.sendNotification(
-          userId: target.clientId,
-          title: 'Session Request Declined ✕',
-          body: 'Coach ${target.displayTrainerName} was unable to accept your session request at ${target.displayGymName}.${reason != null && reason.trim().isNotEmpty ? " Reason: $reason" : ""}',
-          type: 'BOOKING_REJECTED',
-          relatedId: bookingId,
-        );
-      }
+      await FirebaseFunctions.instance
+          .httpsCallable('trainerDeclineBookingRequest')
+          .call({
+        'bookingId': bookingId,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      });
     } catch (e) {
-      debugPrint('Notice: Booking reject updated in local state: $e');
+      debugPrint('trainerDeclineBookingRequest Cloud Function notice: $e');
     }
   }
 
@@ -585,7 +512,7 @@ class BookingService extends ChangeNotifier {
     await completeSession(bookingId: bookingId, sessionNotes: sessionNotes);
   }
 
-  /// Reschedule booking date and time in real-time
+  /// Reschedule booking date and time via `rescheduleBooking` Cloud Function.
   Future<void> rescheduleBooking({
     required String bookingId,
     required DateTime newDate,
@@ -594,7 +521,6 @@ class BookingService extends ChangeNotifier {
     String? reason,
   }) async {
     final index = _bookings.indexWhere((b) => b.id == bookingId);
-    BookingModel? target;
     if (index >= 0) {
       final current = _bookings[index];
       final updated = current.copyWith(
@@ -608,45 +534,23 @@ class BookingService extends ChangeNotifier {
         updatedAt: DateTime.now(),
       );
       _bookings[index] = updated;
-      target = updated;
       _notify();
     }
 
     try {
-      await _firestore
-          ?.collection(FirestoreCollections.bookings)
-          .doc(bookingId)
-          .set({
-        'sessionDate': Timestamp.fromDate(newDate),
-        'startTime': newStartTime,
-        'endTime': newEndTime,
-        'status': 'RESCHEDULED',
-        'updatedAt': FieldValue.serverTimestamp(),
-        ...?reason != null ? {'rescheduleReason': reason} : null,
-      }, SetOptions(merge: true));
-
-      if (target != null) {
-        await NotificationService.instance.sendNotification(
-          userId: target.clientId,
-          title: 'Session Rescheduled 🔄',
-          body: 'Your session with Coach ${target.displayTrainerName} has been moved to ${_formatDate(newDate)} at $newStartTime.',
-          type: 'BOOKING_RESCHEDULED',
-          relatedId: bookingId,
-          data: {
-            'newDate': newDate.toIso8601String(),
-            'newStartTime': newStartTime,
-            'newEndTime': newEndTime,
-          },
-        );
-      }
+      await FirebaseFunctions.instance.httpsCallable('rescheduleBooking').call({
+        'bookingId': bookingId,
+        'newSessionDate': newDate.toIso8601String(),
+        'newStartTime': newStartTime,
+        'newEndTime': newEndTime,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      });
     } catch (e) {
-      debugPrint('Notice: Error rescheduling booking: $e');
+      debugPrint('rescheduleBooking Cloud Function notice: $e');
     }
   }
 
-  /// Complete a confirmed booking session (Trainer-side operation)
-  /// Consumes 1 session credit from the client's session_credits ledger,
-  /// updates package completed sessions, releases slot locks, and notifies client.
+  /// Complete a confirmed booking session via `completeBookingSession` Cloud Function.
   Future<void> completeSession({
     required String bookingId,
     String? sessionNotes,
@@ -678,64 +582,28 @@ class BookingService extends ChangeNotifier {
     _bookings[index] = updated;
     _notify();
 
-    // Increment completed sessions on package if present
+    // Increment completed sessions on package in local cache if present
     if (booking.packageId != null && booking.packageId!.isNotEmpty) {
       try {
         ClientPackageService.instance.incrementCompletedSession(booking.packageId!);
       } catch (_) {}
     }
 
-    // Atomically consume credit on client ledger
+    // Step 1.2: Direct writes to bookings, slot_locks, credits & notifications are blocked.
     try {
-      await CreditService.instance.consumeCreditForCompletedSession(
-        clientId: booking.clientId,
-        bookingId: bookingId,
-      );
-    } catch (_) {}
-
-    final firestore = _firestore;
-    if (firestore != null) {
-      try {
-        final bookingRef = firestore.collection(FirestoreCollections.bookings).doc(bookingId);
-        await bookingRef.set({
-          'status': 'COMPLETED',
-          'completedAt': FieldValue.serverTimestamp(),
-          'completedBy': booking.trainerId,
-          'updatedAt': FieldValue.serverTimestamp(),
-          if (sessionNotes != null && sessionNotes.trim().isNotEmpty)
-            'trainerSessionNotes': sessionNotes.trim(),
-        }, SetOptions(merge: true));
-
-        // Release slot lock
-        final dateStr = '${booking.sessionDate.year.toString().padLeft(4, '0')}-${booking.sessionDate.month.toString().padLeft(2, '0')}-${booking.sessionDate.day.toString().padLeft(2, '0')}';
-        final safeTime = booking.startTime.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-        final lockDocId = '${booking.trainerId}_${dateStr}_$safeTime';
-        await firestore.collection(FirestoreCollections.slotLocks).doc(lockDocId).delete();
-
-        // Increment completed sessions on package in Firestore
-        if (booking.packageId != null && booking.packageId!.isNotEmpty) {
-          final pkgRef = firestore.collection(FirestoreCollections.purchasedPackages).doc(booking.packageId);
-          await pkgRef.set({
-            'completedSessions': FieldValue.increment(1),
-            'updatedAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
-        }
-
-        // Send notification to client
-        await NotificationService.instance.sendNotification(
-          userId: booking.clientId,
-          title: 'Session Completed 🎉',
-          body: 'Your personal training session with ${booking.displayTrainerName} on ${_formatDate(booking.sessionDate)} has been completed.',
-          type: 'SESSION_COMPLETED',
-          relatedId: bookingId,
-        );
-      } catch (e) {
-        debugPrint('Notice: Error in completeSession: $e');
-      }
+      await FirebaseFunctions.instance
+          .httpsCallable('completeBookingSession')
+          .call({
+        'bookingId': bookingId,
+        if (sessionNotes != null && sessionNotes.trim().isNotEmpty)
+          'sessionNotes': sessionNotes.trim(),
+      });
+    } catch (e) {
+      debugPrint('completeBookingSession Cloud Function notice: $e');
     }
   }
 
-  /// Cancel booking in real-time (by client or trainer)
+  /// Cancel booking via `cancelBookingWithCredit` Cloud Function.
   Future<void> cancelBooking({
     required String bookingId,
     required bool isTrainer,
@@ -743,7 +611,6 @@ class BookingService extends ChangeNotifier {
   }) async {
     final newStatus = isTrainer ? BookingStatus.cancelledTrainer : BookingStatus.cancelledClientEarly;
     final index = _bookings.indexWhere((b) => b.id == bookingId);
-    BookingModel? target;
     if (index >= 0) {
       final current = _bookings[index];
       if (current.isCancelled) {
@@ -758,55 +625,19 @@ class BookingService extends ChangeNotifier {
         updatedAt: DateTime.now(),
       );
       _bookings[index] = updated;
-      target = updated;
       _notify();
     }
 
     try {
-      await _firestore
-          ?.collection(FirestoreCollections.bookings)
-          .doc(bookingId)
-          .set({
-        'status': isTrainer ? 'CANCELLED_TRAINER' : 'CANCELLED_CLIENT_EARLY',
-        'updatedAt': FieldValue.serverTimestamp(),
-        ...?reason != null ? {'cancellationReason': reason} : null,
-      }, SetOptions(merge: true));
-
-      if (target != null) {
-        await CreditService.instance.processCancellationCredit(
-          clientId: target.clientId,
-          bookingId: bookingId,
-          sessionStartTime: target.fullSessionStartDateTime,
-          cancelledByRole: isTrainer ? UserRole.trainer : UserRole.client,
-        );
-
-        // Release slot lock
-        final dateStr = '${target.sessionDate.year.toString().padLeft(4, '0')}-${target.sessionDate.month.toString().padLeft(2, '0')}-${target.sessionDate.day.toString().padLeft(2, '0')}';
-        final safeTime = target.startTime.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-        final lockDocId = '${target.trainerId}_${dateStr}_$safeTime';
-        if (_firestore != null) {
-          await _firestore!.collection(FirestoreCollections.slotLocks).doc(lockDocId).delete();
-        }
-
-        // Send notification to the opposite party
-        final recipientId = isTrainer ? target.clientId : target.trainerId;
-        final senderName = isTrainer ? target.displayTrainerName : target.displayClientName;
-        await NotificationService.instance.sendNotification(
-          userId: recipientId,
-          title: 'Session Cancelled ❌',
-          body: '$senderName cancelled the session on ${_formatDate(target.sessionDate)} at ${target.startTime}.${reason != null ? " Reason: $reason" : ""}',
-          type: 'BOOKING_CANCELLED',
-          relatedId: bookingId,
-        );
-      }
+      await FirebaseFunctions.instance
+          .httpsCallable('cancelBookingWithCredit')
+          .call({
+        'bookingId': bookingId,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      });
     } catch (e) {
-      debugPrint('Notice: Error cancelling booking: $e');
+      debugPrint('cancelBookingWithCredit Cloud Function notice: $e');
     }
-  }
-
-  String _formatDate(DateTime dt) {
-    const months = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return '${dt.day} ${months[dt.month]}';
   }
 
   @override

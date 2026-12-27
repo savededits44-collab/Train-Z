@@ -14,6 +14,7 @@ import {
 } from './config';
 import { buildSessionStartDate, slotLockDocId } from './availability';
 import { revealWorkoutLocationAfterPayment } from './workoutLocationReveal';
+import { assertNotSuspended } from '../onboarding/authClaims';
 
 function getRazorpayClient(): Razorpay {
   const keyId = RAZORPAY_KEY_ID.value();
@@ -34,6 +35,7 @@ export function createBookingRazorpayOrderHandler(db: admin.firestore.Firestore)
       if (!request.auth) {
         throw new HttpsError('unauthenticated', 'Please sign in to pay.');
       }
+      await assertNotSuspended(db, request.auth.uid, request.auth.token);
       const clientId = request.auth.uid;
       const { bookingId } = request.data || {};
       if (!bookingId || typeof bookingId !== 'string') {
@@ -266,6 +268,7 @@ export function createVerifyBookingRazorpayPaymentHandler(db: admin.firestore.Fi
     if (!request.auth) {
       throw new HttpsError('unauthenticated', 'Please sign in to verify payment.');
     }
+    await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
     const { paymentDocId, razorpayOrderId, razorpayPaymentId, razorpaySignature, paymentMethod } =
       request.data || {};
@@ -453,6 +456,7 @@ export function createCancelFlexibleBookingSessionHandler(db: admin.firestore.Fi
       if (!request.auth) {
         throw new HttpsError('unauthenticated', 'Please sign in.');
       }
+      await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
       const callerId = request.auth.uid;
       const { bookingId, sessionId, reason } = request.data || {};

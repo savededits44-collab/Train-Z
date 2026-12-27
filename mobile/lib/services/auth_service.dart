@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -92,6 +94,39 @@ class AuthService {
   // Authentication Actions
   // ───────────────────────────────────────────────────────────────────────────
 
+  bool _isTransientNetworkFailure(Object error) {
+    if (error is SocketException || error is TimeoutException) return true;
+    if (error is FirebaseAuthException) {
+      return error.code == 'network-request-failed' ||
+          error.code == 'timeout' ||
+          error.code == 'unavailable';
+    }
+    if (error is FirebaseException) {
+      return error.code == 'unavailable' ||
+          error.code == 'deadline-exceeded';
+    }
+    return false;
+  }
+
+  Future<T> _withTransientRetry<T>(
+    Future<T> Function() action, {
+    int maxAttempts = 3,
+  }) async {
+    Object? lastError;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await action();
+      } catch (e) {
+        lastError = e;
+        if (attempt >= maxAttempts || !_isTransientNetworkFailure(e)) {
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
+      }
+    }
+    throw lastError!;
+  }
+
   /// Sign up with Email and Password.
   /// Note: [requestedRole] must be CLIENT or TRAINER. ADMIN and null are strictly blocked.
   Future<UserCredential> signUpWithEmail({
@@ -124,16 +159,75 @@ class AuthService {
         ? Validators.sanitizePhone(phoneNumber)
         : null;
 
-    final credential = await _auth.createUserWithEmailAndPassword(
-      email: cleanEmail,
-      password: password,
-    );
+    // Auto-retry transient network/DNS blips during Firebase Auth account creation.
+    // If attempt 1 created the Auth account right before dropping the response,
+    // recover cleanly when attempt 2 sees email-already-in-use with matching credentials
+    // and no Firestore profile doc yet.
+    var sawTransientAuthFailure = false;
+    late final UserCredential credential;
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      try {
+        credential = await _auth
+            .createUserWithEmailAndPassword(
+              email: cleanEmail,
+              password: password,
+            )
+            .timeout(const Duration(seconds: 20));
+        break;
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'email-already-in-use' && sawTransientAuthFailure) {
+          try {
+            final recovered = await _auth
+                .signInWithEmailAndPassword(
+                  email: cleanEmail,
+                  password: password,
+                )
+                .timeout(const Duration(seconds: 15));
+            final recoveredUser = recovered.user;
+            if (recoveredUser != null) {
+              final existingDoc = await _firestore
+                  .collection(FirestoreCollections.users)
+                  .doc(recoveredUser.uid)
+                  .get();
+              if (!existingDoc.exists) {
+                credential = recovered;
+                break;
+              }
+            }
+          } catch (_) {
+            // Fall through to original email-already-in-use
+          }
+          rethrow;
+        }
+        if (attempt < 3 && _isTransientNetworkFailure(e)) {
+          sawTransientAuthFailure = true;
+          await Future<void>.delayed(Duration(milliseconds: 600 * attempt));
+          continue;
+        }
+        rethrow;
+      } on TimeoutException {
+        sawTransientAuthFailure = true;
+        if (attempt < 3) {
+          await Future<void>.delayed(Duration(milliseconds: 600 * attempt));
+          continue;
+        }
+        throw FirebaseAuthException(
+          code: 'network-request-failed',
+          message: 'Connection timed out while creating your account.',
+        );
+      }
+    }
 
     final user = credential.user;
     if (user != null) {
+      // Best-effort Auth display name update; Firestore batch below stores displayName authoritatively.
       try {
-        await user.updateDisplayName(cleanName);
+        await user.updateDisplayName(cleanName).timeout(const Duration(seconds: 8));
+      } catch (e) {
+        debugPrint('Notice: updateDisplayName skipped during signup: $e');
+      }
 
+      try {
         final batch = _firestore.batch();
 
         // 1. Create primary user document with explicit role
@@ -185,7 +279,8 @@ class AuthService {
           );
         }
 
-        // 3. If registered as TRAINER, initialize trainer_profiles with PENDING verification
+        // 3. If registered as TRAINER, initialize public trainer_profiles fields only.
+        // Category, approval, active flag, ratings, and private docs are backend-managed.
         if (requestedRole == UserRole.trainer) {
           batch.set(
             _firestore.collection(FirestoreCollections.trainerProfiles).doc(user.uid),
@@ -194,15 +289,12 @@ class AuthService {
               'displayName': cleanName,
               'displayTitle': 'Trainer - $cleanName',
               'age': ?age,
-              'category': (trainerCategory ?? TrainerCategory.trainer).toFirestore(),
               'verificationStatus': 'PENDING',
               'experienceYears': experienceYears ?? 0.0,
               'specialties': <String>[],
               'hourlyRate': 500,
-              'verificationDocuments': <String>[],
-              'certificationDocuments': <String>[],
-              'isActive': true,
-              'ratingAvg': 5.0,
+              'isActive': false,
+              'ratingAvg': 0.0,
               'totalReviews': 0,
               'createdAt': FieldValue.serverTimestamp(),
               'updatedAt': FieldValue.serverTimestamp(),
@@ -211,7 +303,10 @@ class AuthService {
           );
         }
 
-        await batch.commit();
+        await _withTransientRetry(
+          () => batch.commit().timeout(const Duration(seconds: 15)),
+          maxAttempts: 2,
+        );
       } catch (e) {
         // Atomic rollback: never leave an orphaned Firebase Auth user if Firestore provisioning fails
         try {
@@ -221,17 +316,25 @@ class AuthService {
           await _auth.signOut();
         } catch (_) {}
         if (e is TrainZException) rethrow;
+        if (_isTransientNetworkFailure(e)) {
+          throw FirebaseAuthException(
+            code: 'network-request-failed',
+            message: 'Connection interrupted while saving your profile.',
+          );
+        }
         throw const AuthException(
           'Could not complete account setup. No partial account was saved—please try again.',
         );
       }
 
-      // Dispatch 6-digit OTP email automatically
+      // Dispatch Firebase Auth verification email link automatically (production-grade, zero secrets needed)
       try {
-        await EmailOtpService.instance.sendVerificationOtp();
-        _lastVerificationEmailSentAt = DateTime.now();
+        if (!user.emailVerified) {
+          await user.sendEmailVerification().timeout(const Duration(seconds: 15));
+          _lastVerificationEmailSentAt = DateTime.now();
+        }
       } catch (e) {
-        debugPrint('Notice: Initial OTP dispatch notice: $e');
+        debugPrint('Notice: Initial verification email notice: $e');
       }
       await getUserModel(user.uid);
     }
@@ -245,27 +348,26 @@ class AuthService {
     required String password,
   }) async {
     final cleanEmail = Validators.sanitizeEmail(email);
-    final credential = await _auth.signInWithEmailAndPassword(
-      email: cleanEmail,
-      password: password,
+    final credential = await _withTransientRetry(
+      () => _auth
+          .signInWithEmailAndPassword(
+            email: cleanEmail,
+            password: password,
+          )
+          .timeout(const Duration(seconds: 20)),
+      maxAttempts: 2,
     );
 
     final user = credential.user;
     if (user != null) {
-      final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
-      final isVerified = user.emailVerified || isGoogle;
       final userRef = _firestore.collection(FirestoreCollections.users).doc(user.uid);
       final existingSnap = await userRef.get();
 
       if (existingSnap.exists) {
-        // Only update existing profile documents; never create a roleless stub doc on login
-        final loginUpdates = <String, dynamic>{
+        // Only update lastLoginAt; Step 1 rules lock client edits to `isEmailVerified`.
+        await userRef.update({
           'lastLoginAt': FieldValue.serverTimestamp(),
-        };
-        if (isVerified) {
-          loginUpdates['isEmailVerified'] = true;
-        }
-        await userRef.update(loginUpdates);
+        });
       }
       await getUserModel(user.uid);
     }
@@ -501,25 +603,26 @@ class AuthService {
     return diff < resendCooldownSeconds ? resendCooldownSeconds - diff : 0;
   }
 
-  /// Sends a 6-digit verification OTP via SMTP with cooldown protection
+  /// Sends a Firebase Auth email verification link with cooldown protection.
   Future<void> sendEmailVerification({bool enforceCooldown = true}) async {
     final user = _auth.currentUser;
     if (user == null) {
       throw const AuthException('No authenticated user session found.');
     }
 
+    if (user.emailVerified) {
+      await reloadAndCheckEmailVerification();
+      return;
+    }
+
     if (enforceCooldown && resendCooldownRemaining > 0) {
       throw AuthException(
-        'Please wait ${resendCooldownRemaining}s before requesting another verification code.',
+        'Please wait ${resendCooldownRemaining}s before requesting another verification email.',
       );
     }
 
-    final result = await EmailOtpService.instance.sendVerificationOtp();
+    await user.sendEmailVerification().timeout(const Duration(seconds: 15));
     _lastVerificationEmailSentAt = DateTime.now();
-
-    if (result.alreadyVerified) {
-      await reloadAndCheckEmailVerification();
-    }
   }
 
   /// Verifies the 6-digit Brevo OTP directly against Firestore, marks the user
@@ -568,20 +671,6 @@ class AuthService {
     final isGoogle = updated.providerData.any((p) => p.providerId == 'google.com');
     final verified = updated.emailVerified || isGoogle || (userModel?.isEmailVerified == true);
     _cachedEmailVerified = verified;
-
-    if (updated.emailVerified || isGoogle) {
-      try {
-        await _firestore
-            .collection(FirestoreCollections.users)
-            .doc(user.uid)
-            .set({
-          'isEmailVerified': true,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } catch (e) {
-        debugPrint('Notice: Error syncing verified email to Firestore: $e');
-      }
-    }
 
     return verified;
   }
@@ -844,7 +933,7 @@ class AuthService {
     }
     batch.set(userRef, userUpdates, SetOptions(merge: true));
 
-    // 2. Populate trainer_profiles collection
+    // 2. Populate public trainer_profiles fields only (protected fields are backend-managed)
     int years = int.tryParse(experience.replaceAll(RegExp(r'[^0-9]'), '')) ?? 1;
     final trainerProfileRef = _firestore.collection(FirestoreCollections.trainerProfiles).doc(uid);
     batch.set(trainerProfileRef, {
@@ -854,15 +943,9 @@ class AuthService {
       'experienceYears': years,
       'cityId': cityId,
       'hourlyRate': hourlyRate ?? 500,
-      // Section 6: Initial status is PENDING review
       'verificationStatus': 'PENDING',
-      'verificationDocuments': [],
-      'certificationDocuments': [],
-      'adminReviewNotes': null,
-      'approvedAt': null,
-      'approvedBy': null,
-      'isActive': true,
-      'ratingAvg': 5.0,
+      'isActive': false,
+      'ratingAvg': 0.0,
       'totalReviews': 0,
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
@@ -871,7 +954,7 @@ class AuthService {
     await batch.commit();
   }
 
-  /// Initialize or update category and experience for an existing authenticated trainer
+  /// Initialize or update experience for an existing authenticated trainer
   Future<void> initializeTrainerProfile({
     required String uid,
     required TrainerCategory category,
@@ -887,10 +970,9 @@ class AuthService {
     final trainerProfileRef = _firestore.collection(FirestoreCollections.trainerProfiles).doc(uid);
     batch.set(trainerProfileRef, {
       'uid': uid,
-      'category': category.toFirestore(),
       'experienceYears': experienceYears,
       'verificationStatus': 'PENDING',
-      'isActive': true,
+      'isActive': false,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
 
@@ -920,7 +1002,6 @@ class AuthService {
         'role': 'TRAINER',
         'displayName': name.trim(),
         'age': age,
-        'isEmailVerified': true,
         'onboarded': true,
         'isOnboarded': true,
         'updatedAt': FieldValue.serverTimestamp(),
@@ -929,7 +1010,6 @@ class AuthService {
       batch.set(userRef, {
         'displayName': name.trim(),
         'age': age,
-        'isEmailVerified': true,
         'onboarded': true,
         'isOnboarded': true,
         'updatedAt': FieldValue.serverTimestamp(),
@@ -941,15 +1021,12 @@ class AuthService {
         'uid': uid,
         'displayName': name.trim(),
         'age': age,
-        'category': category.toFirestore(),
         'experienceYears': experienceYears,
         'verificationStatus': 'PENDING',
         'specialties': <String>[],
         'hourlyRate': 500,
-        'verificationDocuments': <String>[],
-        'certificationDocuments': <String>[],
-        'isActive': true,
-        'ratingAvg': 5.0,
+        'isActive': false,
+        'ratingAvg': 0.0,
         'totalReviews': 0,
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),

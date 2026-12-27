@@ -118,7 +118,9 @@ class ClientAuthController extends ChangeNotifier {
       _setLoading(false);
       return true;
     } on FirebaseAuthException catch (e) {
-      await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
+      if (e.code != 'network-request-failed' && e.code != 'timeout') {
+        await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
+      }
       _setLoading(false);
       _setError(_resolveFirebaseAuthError(e));
       return false;
@@ -130,14 +132,19 @@ class ClientAuthController extends ChangeNotifier {
       _setError(e.message);
       return false;
     } on FirebaseException catch (e) {
-      await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
+      if (e.code != 'unavailable' && e.code != 'deadline-exceeded') {
+        await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
+      }
       _setLoading(false);
-      _setError(e.message ?? 'Could not save your profile. Please try again.');
+      _setError(
+        (e.code == 'unavailable' || e.code == 'deadline-exceeded')
+            ? 'Connection timed out while creating your account. Please check your internet and try again.'
+            : (e.message ?? 'Could not save your profile. Please try again.'),
+      );
       return false;
     } catch (_) {
-      await AuthRateLimiter.instance.recordAttemptFailure('signup', cleanEmail);
       _setLoading(false);
-      _setError('An unexpected error occurred during registration. Please try again.');
+      _setError('Connection issue while creating your account. Please check your internet and try again.');
       return false;
     } finally {
       AuthRateLimiter.instance.end('signup', cleanEmail);
@@ -569,6 +576,10 @@ class ClientAuthController extends ChangeNotifier {
         return 'Incorrect password or credentials. Please try again.';
       case 'too-many-requests':
         return 'Too many failed attempts. Please wait a moment and try again.';
+      case 'network-request-failed':
+      case 'timeout':
+      case 'unavailable':
+        return 'Connection interrupted. Please check your internet and try again.';
       default:
         return e.message ?? 'Authentication failed (${e.code}).';
     }

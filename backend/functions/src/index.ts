@@ -3,7 +3,16 @@ import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import * as admin from 'firebase-admin';
 import * as crypto from 'crypto';
 import Razorpay from 'razorpay';
-import { timingSafeHexEqual } from './booking/config';
+import {
+  RAZORPAY_KEY_ID,
+  RAZORPAY_KEY_SECRET,
+  RAZORPAY_WEBHOOK_SECRET,
+  timingSafeHexEqual,
+} from './booking/config';
+import {
+  createSendEmailVerificationOtpHandler,
+  createVerifyEmailVerificationOtpHandler,
+} from './auth/emailOtp';
 import { createSearchMatchingTrainersHandler } from './booking/matching';
 import {
   createFlexibleBookingRequestHandler,
@@ -35,7 +44,7 @@ import {
   createRespondToInstantBookingHandler,
   createVerifyAndBroadcastInstantBookingHandler,
 } from './booking/instant';
-import { verifyAdminClaim } from './onboarding/authClaims';
+import { assertNotSuspended, verifyAdminClaim } from './onboarding/authClaims';
 import {
   createAdminReviewTrainerHandler,
   createAdminSetTrainerSuspensionHandler,
@@ -276,6 +285,7 @@ export const cancelBookingWithCredit = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const callerUid = request.auth.uid;
   const { bookingId, reason } = request.data || {};
@@ -486,6 +496,7 @@ export const completeBookingSession = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const trainerUid = request.auth.uid;
   const { bookingId, sessionNotes } = request.data || {};
@@ -680,6 +691,7 @@ export const rescheduleBookingSession = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const callerUid = request.auth.uid;
   const { bookingId, newSessionDate, newStartTime, newEndTime, newTimeSlotId } = request.data || {};
@@ -788,6 +800,7 @@ export const adminApproveTrainer = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const isAdminCaller = await verifyIsAdmin(request.auth.uid);
   if (!isAdminCaller) {
@@ -916,10 +929,11 @@ export const adminVerifyCertificate = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
-  // Ensure caller is Admin
-  const adminDoc = await db.collection('users').doc(request.auth.uid).get();
-  if (!adminDoc.exists || adminDoc.data()?.role !== 'ADMIN') {
+  // Ensure caller is Admin (custom claim only)
+  const isCallerAdmin = await verifyIsAdmin(request.auth.uid, request.auth.token);
+  if (!isCallerAdmin) {
     throw new HttpsError('permission-denied', 'Only platform Admins can verify trainer certificates.');
   }
 
@@ -994,6 +1008,7 @@ export const createCustomTrainingPlan = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const uid = request.auth.uid;
   const trainerDoc = await db.collection('trainer_profiles').doc(uid).get();
@@ -1064,6 +1079,7 @@ export const updateCustomTrainingPlan = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const uid = request.auth.uid;
   const { planId, title, price, sessionsCount, validityDays, sessionDurationMinutes, description, submitForApproval } = request.data || {};
@@ -1150,6 +1166,7 @@ export const deleteCustomTrainingPlan = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const uid = request.auth.uid;
   const { planId } = request.data || {};
@@ -1187,6 +1204,7 @@ export const adminApproveCustomTrainingPlan = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const isAdminCaller = await verifyIsAdmin(request.auth.uid);
   if (!isAdminCaller) {
@@ -1228,6 +1246,7 @@ export const adminUnblockStandardTrainers = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
   const isAdminCaller = await verifyIsAdmin(request.auth.uid);
   if (!isAdminCaller) {
     throw new HttpsError('permission-denied', 'Only administrators can run unblock routine.');
@@ -1267,6 +1286,7 @@ export const submitTrainerProfileForReview = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const uid = request.auth.uid;
   const userDoc = await db.collection('users').doc(uid).get();
@@ -1389,6 +1409,7 @@ export const adminSetUserRole = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const isAdminCaller = await verifyIsAdmin(request.auth.uid);
   if (!isAdminCaller) {
@@ -1459,6 +1480,7 @@ export const createBookingRequest = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated to create a booking request.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const clientId = request.auth.uid;
   const {
@@ -1625,6 +1647,7 @@ export const trainerAcceptBookingRequest = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Trainer must be authenticated to accept booking.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const trainerId = request.auth.uid;
   const { bookingId } = request.data || {};
@@ -1737,6 +1760,7 @@ export const trainerDeclineBookingRequest = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Trainer must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const trainerId = request.auth.uid;
   const { bookingId, reason } = request.data || {};
@@ -1811,6 +1835,7 @@ export const updateTrainerActiveLocation = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Trainer must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const trainerId = request.auth.uid;
   const { locationName, locationAddress, latitude, longitude, travelRadiusKm } = request.data || {};
@@ -1841,6 +1866,7 @@ export const reserveBookingSlot = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated to reserve a slot.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const clientId = request.auth.uid;
   const {
@@ -2020,6 +2046,7 @@ export const confirmBookingPayment = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const { bookingId, paymentTransactionId } = request.data || {};
   if (!bookingId) {
@@ -2098,6 +2125,7 @@ export const releaseBookingReservation = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const { bookingId, reason } = request.data || {};
   if (!bookingId) {
@@ -2150,6 +2178,7 @@ export const rescheduleBooking = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated to reschedule.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const { bookingId, newSessionDateIso, newStartTime, newEndTime, reason } = request.data || {};
   if (!bookingId || !newSessionDateIso || !newStartTime || !newEndTime) {
@@ -2260,6 +2289,7 @@ export const cancelBooking = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const { bookingId, reason } = request.data || {};
   if (!bookingId) {
@@ -2323,6 +2353,7 @@ export const submitSessionReview = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated to submit a review.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const { bookingId, rating, comment, categories } = request.data || {};
   if (!bookingId || rating === undefined || rating === null || !comment) {
@@ -2474,6 +2505,7 @@ export const reportSessionReview = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated to report a review.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const { reviewId, reason, details } = request.data || {};
   if (!reviewId || !reason) {
@@ -2549,17 +2581,23 @@ export const reportSessionReview = onCall(async (request) => {
 // 10. Razorpay Payment Gateway Integration
 // ─────────────────────────────────────────────────────────────────────────────
 
-const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || 'rzp_test_TRAINZ_LIVE';
-const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || 'trainz_secret_mock_sandbox_key';
-const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || 'trainz_webhook_secret_key';
-
 let razorpayClient: Razorpay | null = null;
+let razorpayClientKeyId: string | null = null;
 function getRazorpayClient(): Razorpay {
-  if (!razorpayClient) {
+  const keyId = RAZORPAY_KEY_ID.value();
+  const keySecret = RAZORPAY_KEY_SECRET.value();
+  if (!keyId || !keySecret) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Razorpay secrets are not configured in Cloud Functions.'
+    );
+  }
+  if (!razorpayClient || razorpayClientKeyId !== keyId) {
     razorpayClient = new Razorpay({
-      key_id: RAZORPAY_KEY_ID,
-      key_secret: RAZORPAY_KEY_SECRET,
+      key_id: keyId,
+      key_secret: keySecret,
     });
+    razorpayClientKeyId = keyId;
   }
   return razorpayClient;
 }
@@ -2568,10 +2606,13 @@ function getRazorpayClient(): Razorpay {
  * Creates a server-side Razorpay Order with authoritative package pricing.
  * Never allows client-side price modification.
  */
-export const createRazorpayOrder = onCall(async (request) => {
+export const createRazorpayOrder = onCall(
+  { secrets: [RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET] },
+  async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated to create a payment order.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const clientId = request.auth.uid;
   const { packageId, bookingId, trainerId, trainerName } = request.data || {};
@@ -2707,7 +2748,7 @@ export const createRazorpayOrder = onCall(async (request) => {
     orderId: gatewayOrderId,
     amount: amountInPaise,
     currency: 'INR',
-    keyId: RAZORPAY_KEY_ID,
+    keyId: RAZORPAY_KEY_ID.value(),
     paymentDocId: paymentRef.id,
     packageName: planInfo.title,
     packagePrice: planInfo.price,
@@ -2984,10 +3025,13 @@ async function finalizePaymentAndGrantCredits(
 /**
  * Verifies Razorpay payment signature on the backend and triggers finalization.
  */
-export const verifyRazorpayPayment = onCall(async (request) => {
+export const verifyRazorpayPayment = onCall(
+  { secrets: [RAZORPAY_KEY_SECRET] },
+  async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated to verify payment.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const { paymentDocId, razorpayOrderId, razorpayPaymentId, razorpaySignature, paymentMethod } =
     request.data || {};
@@ -3010,7 +3054,7 @@ export const verifyRazorpayPayment = onCall(async (request) => {
   // 1. Signature Verification with HMAC SHA256
   const text = `${razorpayOrderId}|${razorpayPaymentId}`;
   const generatedSignature = crypto
-    .createHmac('sha256', RAZORPAY_KEY_SECRET)
+    .createHmac('sha256', RAZORPAY_KEY_SECRET.value())
     .update(text)
     .digest('hex');
 
@@ -3041,6 +3085,7 @@ export const recordRazorpayPaymentFailure = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const { paymentDocId, errorCode, errorDescription } = request.data || {};
   if (!paymentDocId) {
@@ -3117,7 +3162,9 @@ export const recordRazorpayPaymentFailure = onCall(async (request) => {
  * Listens for payment.captured or order.paid events, validates webhook signature,
  * and idempotently finalizes payment and session credits.
  */
-export const razorpayWebhook = onRequest(async (req, res) => {
+export const razorpayWebhook = onRequest(
+  { secrets: [RAZORPAY_WEBHOOK_SECRET] },
+  async (req, res) => {
   const signature = req.headers['x-razorpay-signature'] as string;
   if (!signature) {
     res.status(400).send('Missing webhook signature');
@@ -3127,7 +3174,7 @@ export const razorpayWebhook = onRequest(async (req, res) => {
   // Verify webhook signature
   const rawBody = (req as any).rawBody || JSON.stringify(req.body);
   const expectedSignature = crypto
-    .createHmac('sha256', RAZORPAY_WEBHOOK_SECRET)
+    .createHmac('sha256', RAZORPAY_WEBHOOK_SECRET.value())
     .update(rawBody)
     .digest('hex');
 
@@ -3489,6 +3536,7 @@ export const validateAndSaveTrainerAvailability = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const { trainerId, days, timezone } = request.data || {};
   if (!trainerId || !Array.isArray(days)) {
@@ -3590,6 +3638,7 @@ export const setTrainerDateOverride = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const { trainerId, date, isBlocked, windows, reason } = request.data || {};
   if (!trainerId || !date) {
@@ -3800,6 +3849,7 @@ export const submitSupportTicket = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated to submit a support request.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const { category, subject, description, bookingId, bookingReference, attachmentUrl, attachmentName } = request.data || {};
   if (!category || !subject || !description) {
@@ -3899,6 +3949,7 @@ export const sendSupportTicketMessage = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated to send a message.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const { ticketId, message, attachmentUrl, attachmentName } = request.data || {};
   if (!ticketId) {
@@ -3962,6 +4013,7 @@ export const updateSupportTicketStatus = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const { ticketId, status, supportNote } = request.data || {};
   if (!ticketId || !status) {
@@ -3983,9 +4035,8 @@ export const updateSupportTicketStatus = onCall(async (request) => {
   }
 
   const ticket = ticketSnap.data()!;
-  // Non-admins can only mark their own ticket as CLOSED
-  const userDoc = await db.collection('users').doc(uid).get();
-  const isAdmin = userDoc.exists && userDoc.data()!.role === 'ADMIN';
+  // Non-admins can only mark their own ticket as CLOSED (custom claim only for Admin)
+  const isAdmin = await verifyIsAdmin(uid, request.auth.token);
 
   if (!isAdmin) {
     if (ticket.clientId !== uid) {
@@ -4057,6 +4108,7 @@ export const requestClientAccountDeletion = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated to request account deletion.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const uid = request.auth.uid;
   const { reason } = request.data || {};
@@ -4164,6 +4216,7 @@ export const updateClientNotificationPreferences = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const uid = request.auth.uid;
   const {
@@ -4205,6 +4258,7 @@ export const checkUpcomingSessionReminders = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Must be authenticated to run reminder check.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const now = new Date();
   const next24h = new Date(now.getTime() + 25 * 60 * 60 * 1000);
@@ -4291,6 +4345,7 @@ export const getTrainerEarningsSummary = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const trainerUid = request.auth.uid;
 
@@ -4362,6 +4417,7 @@ export const submitTrainerReviewResponse = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const trainerUid = request.auth.uid;
   const { reviewId, responseText } = request.data || {};
@@ -4438,6 +4494,7 @@ export const deleteTrainerReviewResponse = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const trainerUid = request.auth.uid;
   const { reviewId } = request.data || {};
@@ -4474,6 +4531,7 @@ export const reportClientReview = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const trainerUid = request.auth.uid;
   const { reviewId, reason, details } = request.data || {};
@@ -4532,6 +4590,7 @@ export const addTrainerClientNote = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const trainerUid = request.auth.uid;
   const { clientId, title, content, category, sessionDate } = request.data || {};
@@ -4585,6 +4644,7 @@ export const deleteTrainerClientNote = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const trainerUid = request.auth.uid;
   const { noteId } = request.data || {};
@@ -4615,6 +4675,7 @@ export const recordTrainerClientProgress = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const trainerUid = request.auth.uid;
   const { clientId, title, notes, category, achievedDate } = request.data || {};
@@ -4660,6 +4721,7 @@ export const requestTrainerAccountDeletion = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'User must be authenticated.');
   }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const trainerUid = request.auth.uid;
   const { reason } = request.data || {};
@@ -4758,6 +4820,12 @@ export const verifyAndBroadcastInstantBooking = createVerifyAndBroadcastInstantB
 export const respondToInstantBooking = createRespondToInstantBookingHandler(db);
 export const cancelOrExpireInstantBooking = createCancelOrExpireInstantBookingHandler(db);
 export const expireInstantBookings = createExpireInstantBookingsScheduler(db);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Email Verification OTP (Cloud Functions ONLY; Brevo/SMTP secrets in Secret Manager)
+// ─────────────────────────────────────────────────────────────────────────────
+export const sendEmailVerificationOtp = createSendEmailVerificationOtpHandler(db);
+export const verifyEmailVerificationOtp = createVerifyEmailVerificationOtpHandler(db);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Trainer Onboarding, Approval, Suspension & Audit Workflow
