@@ -98,6 +98,7 @@ class TrainerOnboardingService extends ChangeNotifier {
     List<String>? workingDays,
     String? workingHours,
     String? gender,
+    String? trainsGenderPreference,
     Map<String, String>? bankDetails,
   }) async {
     final callable = _functions.httpsCallable('saveTrainerDraft');
@@ -115,6 +116,7 @@ class TrainerOnboardingService extends ChangeNotifier {
       'workingDays': ?workingDays,
       'workingHours': ?workingHours,
       'gender': ?gender,
+      'trainsGenderPreference': ?trainsGenderPreference,
       'bankDetails': ?bankDetails,
     });
     return Map<String, dynamic>.from(res.data as Map? ?? {});

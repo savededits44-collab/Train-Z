@@ -59,6 +59,60 @@ enum TrainerVerificationStatus {
   }
 }
 
+enum TrainsGenderPreference {
+  men,
+  women,
+  anyone;
+
+  String toFirestore() {
+    switch (this) {
+      case TrainsGenderPreference.men:
+        return 'MEN';
+      case TrainsGenderPreference.women:
+        return 'WOMEN';
+      case TrainsGenderPreference.anyone:
+        return 'ANYONE';
+    }
+  }
+
+  String get displayName {
+    switch (this) {
+      case TrainsGenderPreference.men:
+        return 'Men';
+      case TrainsGenderPreference.women:
+        return 'Women';
+      case TrainsGenderPreference.anyone:
+        return 'Anyone';
+    }
+  }
+
+  static TrainsGenderPreference? fromFirestore(dynamic val) {
+    if (val == null) return null;
+    final str = val.toString().trim().toUpperCase();
+    if (str == 'MEN' || str == 'MALE' || str == 'MEN_ONLY') {
+      return TrainsGenderPreference.men;
+    }
+    if (str == 'WOMEN' || str == 'FEMALE' || str == 'WOMEN_ONLY') {
+      return TrainsGenderPreference.women;
+    }
+    if (str == 'ANYONE' || str == 'ALL' || str == 'ANY' || str == 'BOTH') {
+      return TrainsGenderPreference.anyone;
+    }
+    return null;
+  }
+
+  bool acceptsClient(Gender clientGender) {
+    switch (this) {
+      case TrainsGenderPreference.anyone:
+        return true;
+      case TrainsGenderPreference.men:
+        return clientGender == Gender.male;
+      case TrainsGenderPreference.women:
+        return clientGender == Gender.female;
+    }
+  }
+}
+
 enum TrainerCategory {
   trainer,
   advancedTrainer,
@@ -140,6 +194,9 @@ class TrainerProfileModel {
   final String? fullName;
   final String? phoneNumber;
   final Gender? gender;
+  /// Step 2 Gender Rule: whom this trainer chooses to train (MEN, WOMEN, ANYONE).
+  /// Null means a legacy trainer who stays same-gender only until they change it.
+  final TrainsGenderPreference? trainsGenderPreference;
   final String? bio;
   final List<String> specialties;
   final double experienceYears;
@@ -205,6 +262,7 @@ class TrainerProfileModel {
     this.fullName,
     this.phoneNumber,
     this.gender,
+    this.trainsGenderPreference,
     this.bio,
     this.specialties = const [],
     this.experienceYears = 0.0,
@@ -264,6 +322,21 @@ class TrainerProfileModel {
   bool get isStandardTrainer => category == TrainerCategory.trainer;
   bool get canBeBooked => isApproved && isActive;
   int get experienceYearsInt => experienceYears.floor();
+
+  /// Step 2 Gender Rule: returns true if this trainer accepts [clientGender].
+  /// Legacy trainers with no explicit [trainsGenderPreference] stay same-gender only.
+  bool acceptsClientGender(
+    Gender clientGender, {
+    Gender? fallbackTrainerGender,
+  }) {
+    final pref = trainsGenderPreference;
+    if (pref != null) {
+      return pref.acceptsClient(clientGender);
+    }
+    final effectiveGender = fallbackTrainerGender ?? gender;
+    if (effectiveGender == null) return false;
+    return effectiveGender == clientGender;
+  }
 
   /// Effective latitude for travel calculation (active location preferred, falls back to primary)
   double? get effectiveLat => activeLat ?? primaryGymLat;
@@ -522,6 +595,7 @@ class TrainerProfileModel {
     String? fullName,
     String? phoneNumber,
     Gender? gender,
+    TrainsGenderPreference? trainsGenderPreference,
     String? bio,
     List<String>? specialties,
     double? experienceYears,
@@ -573,6 +647,8 @@ class TrainerProfileModel {
       fullName: fullName ?? this.fullName,
       phoneNumber: phoneNumber ?? this.phoneNumber,
       gender: gender ?? this.gender,
+      trainsGenderPreference:
+          trainsGenderPreference ?? this.trainsGenderPreference,
       bio: bio ?? this.bio,
       specialties: specialties ?? this.specialties,
       experienceYears: experienceYears ?? this.experienceYears,
@@ -627,6 +703,8 @@ class TrainerProfileModel {
       if (fullName != null) 'fullName': fullName,
       if (phoneNumber != null) 'phoneNumber': phoneNumber,
       if (gender != null) 'gender': gender!.toFirestore(),
+      if (trainsGenderPreference != null)
+        'trainsGenderPreference': trainsGenderPreference!.toFirestore(),
       'bio': bio,
       'specialties': specialties,
       'experienceYears': experienceYears,
@@ -688,6 +766,8 @@ class TrainerProfileModel {
       fullName: map['fullName'] as String?,
       phoneNumber: map['phoneNumber'] as String?,
       gender: Gender.fromFirestore(map['gender']),
+      trainsGenderPreference:
+          TrainsGenderPreference.fromFirestore(map['trainsGenderPreference']),
       bio: map['bio'] as String?,
       specialties: (map['specialties'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
       experienceYears: (map['experienceYears'] as num?)?.toDouble() ?? 0.0,
@@ -837,6 +917,10 @@ class TrainerDisplayModel {
   String get displayLocation => serviceArea ?? (gymName != null && gymName!.isNotEmpty ? gymName! : (cityId ?? 'All Cities'));
   String get availabilityText => hasAvailableSlots ? 'Slots Available' : 'Fully Booked';
   TrainerCategory get category => profile.category;
+  TrainsGenderPreference? get trainsGenderPreference =>
+      profile.trainsGenderPreference;
+  bool acceptsClientGender(Gender clientGender) =>
+      profile.acceptsClientGender(clientGender, fallbackTrainerGender: gender);
   List<VerifiedQualification> get verifiedQualifications => profile.verifiedQualifications;
   double? get effectiveLat => profile.effectiveLat;
   double? get effectiveLng => profile.effectiveLng;

@@ -315,6 +315,12 @@ export function createSaveTrainerDraftHandler(db: admin.firestore.Firestore) {
     if (typeof data.gender === 'string' && (data.gender === 'MALE' || data.gender === 'FEMALE')) {
       publicUpdate.gender = data.gender;
     }
+    if (typeof data.trainsGenderPreference === 'string') {
+      const pref = data.trainsGenderPreference.trim().toUpperCase();
+      if (pref === 'MEN' || pref === 'WOMEN' || pref === 'ANYONE') {
+        publicUpdate.trainsGenderPreference = pref;
+      }
+    }
 
     // Private fields (stored strictly in `trainer_private/{uid}`)
     const privateUpdate: Record<string, unknown> = {
@@ -446,6 +452,10 @@ export function createSubmitApplicationHandler(db: admin.firestore.Firestore) {
       if (!idProofPath) missing.push('ID proof upload');
       if (certPaths.length === 0) missing.push('Certification upload');
       if (workingDays.length === 0) missing.push('Weekly availability');
+      const pref = String(p.trainsGenderPreference || '').trim().toUpperCase();
+      if (!['MEN', 'WOMEN', 'ANYONE'].includes(pref) && currentStatus === 'DRAFT') {
+        missing.push('Who you train (Men / Women / Anyone)');
+      }
 
       if (missing.length > 0) {
         throw new HttpsError(

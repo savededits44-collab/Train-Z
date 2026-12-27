@@ -40,6 +40,42 @@ export interface RequestedSessionSlot {
   endTime: string; // e.g. "08:00 AM" or "08:00"
 }
 
+export type TrainsGenderPreference = 'MEN' | 'WOMEN' | 'ANYONE';
+
+export function normalizeTrainsGenderPreference(
+  value: unknown
+): TrainsGenderPreference | null {
+  const token = String(value ?? '').trim().toUpperCase();
+  if (token === 'MEN' || token === 'MALE' || token === 'MEN_ONLY') return 'MEN';
+  if (token === 'WOMEN' || token === 'FEMALE' || token === 'WOMEN_ONLY') return 'WOMEN';
+  if (token === 'ANYONE' || token === 'ALL' || token === 'ANY' || token === 'BOTH') return 'ANYONE';
+  return null;
+}
+
+/**
+ * Step 2 Gender Rule:
+ * - Trainers choose whom they train: MEN, WOMEN, or ANYONE.
+ * - Legacy trainers with no preference set stay same-gender only until they change it themselves.
+ */
+export function trainerAcceptsClientGender(params: {
+  trainerPreference?: unknown;
+  trainerGender?: unknown;
+  clientGender?: unknown;
+}): boolean {
+  const client = String(params.clientGender ?? '').trim().toUpperCase();
+  if (!client) return true;
+
+  const pref = normalizeTrainsGenderPreference(params.trainerPreference);
+  if (pref === 'ANYONE') return true;
+  if (pref === 'MEN') return client === 'MALE' || client === 'MEN';
+  if (pref === 'WOMEN') return client === 'FEMALE' || client === 'WOMEN';
+
+  // Legacy fallback: trainers who already joined stay same-gender only.
+  const trainer = String(params.trainerGender ?? '').trim().toUpperCase();
+  if (!trainer) return false;
+  return client === trainer;
+}
+
 export async function getBookingConfig(
   db: admin.firestore.Firestore
 ): Promise<BookingConfig> {

@@ -8,6 +8,7 @@ import {
   RAZORPAY_KEY_SECRET,
   RAZORPAY_WEBHOOK_SECRET,
   timingSafeHexEqual,
+  trainerAcceptsClientGender,
 } from './booking/config';
 import {
   createSendEmailVerificationOtpHandler,
@@ -169,11 +170,17 @@ export const createBookingWithCredit = onCall(async (request) => {
     const trainerData = trainerUserSnap.data()!;
     const trainerGender = trainerData.gender;
 
-    // Section 5: Gender Matching Enforcement
-    if (clientGender !== trainerGender) {
+    // Step 2 Gender Rule: trainer chooses MEN, WOMEN, or ANYONE; legacy stays same-gender only
+    if (
+      !trainerAcceptsClientGender({
+        trainerPreference: trainerProfileData.trainsGenderPreference,
+        trainerGender,
+        clientGender,
+      })
+    ) {
       throw new HttpsError(
         'permission-denied',
-        `Gender matching violation: ${clientGender} clients can only book ${clientGender} trainers.`
+        'This trainer does not currently accept bookings for your selected gender.'
       );
     }
 
@@ -1551,8 +1558,17 @@ export const createBookingRequest = onCall(async (request) => {
   const trainerData = trainerUserSnap.data()!;
   const trainerGender = trainerData.gender;
 
-  if (clientGender !== trainerGender) {
-    throw new HttpsError('permission-denied', `Gender matching violation: ${clientGender} clients can only book ${clientGender} trainers.`);
+  if (
+    !trainerAcceptsClientGender({
+      trainerPreference: trainerProfileData.trainsGenderPreference,
+      trainerGender,
+      clientGender,
+    })
+  ) {
+    throw new HttpsError(
+      'permission-denied',
+      'This trainer does not currently accept bookings for your selected gender.'
+    );
   }
 
   // 4. Informational Travel Distance Calculation (trainers can train at any gym)
@@ -1951,9 +1967,18 @@ export const reserveBookingSlot = onCall(async (request) => {
     const trainerData = trainerUserSnap.data()!;
     const trainerGender = trainerData.gender;
 
-    // Strict 1-on-1 Gender Matching
-    if (clientGender !== trainerGender) {
-      throw new HttpsError('permission-denied', `Gender matching violation: ${clientGender} clients can only book ${clientGender} trainers.`);
+    // Step 2 Gender Rule: trainer chooses MEN, WOMEN, or ANYONE; legacy stays same-gender only
+    if (
+      !trainerAcceptsClientGender({
+        trainerPreference: trainerProfileData.trainsGenderPreference,
+        trainerGender,
+        clientGender,
+      })
+    ) {
+      throw new HttpsError(
+        'permission-denied',
+        'This trainer does not currently accept bookings for your selected gender.'
+      );
     }
 
     // 4. Double-Booking Protection via Slot Lock

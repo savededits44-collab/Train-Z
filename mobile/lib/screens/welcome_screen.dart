@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../shared/models/user_model.dart';
 import '../theme/app_theme.dart';
+import 'onboarding/role_auth_choice_screen.dart';
 
 /// Trainuspro Landing / Welcome Screen
 /// Elegant light luxury corporate portal for Athletes & Trainers
@@ -155,7 +157,15 @@ class WelcomeScreen extends StatelessWidget {
                 title: 'Continue as Athlete',
                 subtitle: 'Find verified personal trainers, structured packages & 1-on-1 training',
                 isPrimary: true,
-                onTap: () {},
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const RoleAuthChoiceScreen(
+                        role: UserRole.client,
+                      ),
+                    ),
+                  );
+                },
               ),
               const SizedBox(height: 14),
               _PortalCard(
@@ -163,7 +173,15 @@ class WelcomeScreen extends StatelessWidget {
                 title: 'Continue as Trainer',
                 subtitle: 'Manage roster, client metrics, schedule & earnings',
                 isPrimary: false,
-                onTap: () {},
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const RoleAuthChoiceScreen(
+                        role: UserRole.trainer,
+                      ),
+                    ),
+                  );
+                },
               ),
 
               const Spacer(flex: 2),

@@ -33,6 +33,7 @@ class _TrainerApplicationFormScreenState
   final _specCtrl = TextEditingController(text: 'Strength Training, Weight Loss');
 
   final Set<String> _workingDays = {'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'};
+  String? _trainsGenderPreference; // Required for new applications: 'MEN' | 'WOMEN' | 'ANYONE'
   String? _idProofPath;
   final List<String> _certPaths = [];
   bool _busy = false;
@@ -96,6 +97,10 @@ class _TrainerApplicationFormScreenState
 
   Future<void> _save({required bool submit}) async {
     if (_busy || _uploadingDoc) return;
+    if (submit && _trainsGenderPreference == null) {
+      _toast('Please choose whom you train (Men, Women, or Anyone).');
+      return;
+    }
     setState(() => _busy = true);
     try {
       final specialties = _specCtrl.text
@@ -116,6 +121,7 @@ class _TrainerApplicationFormScreenState
         certificationPaths: _certPaths,
         workingDays: _workingDays.toList(),
         workingHours: _hoursCtrl.text.trim(),
+        trainsGenderPreference: _trainsGenderPreference,
       );
 
       if (submit) {
@@ -208,6 +214,43 @@ class _TrainerApplicationFormScreenState
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'WHO DO YOU TRAIN? *',
+            style: TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: kGrey,
+              letterSpacing: 0.7,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: const [
+              ('MEN', 'Men'),
+              ('WOMEN', 'Women'),
+              ('ANYONE', 'Anyone'),
+            ].map((option) {
+              final selected = _trainsGenderPreference == option.$1;
+              return ChoiceChip(
+                label: Text(option.$2),
+                selected: selected,
+                selectedColor: kDark,
+                backgroundColor: kField,
+                labelStyle: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? kLime : kDark,
+                ),
+                onSelected: (_) => setState(() {
+                  _trainsGenderPreference = option.$1;
+                }),
+              );
+            }).toList(),
           ),
           const SizedBox(height: 16),
           const Text(

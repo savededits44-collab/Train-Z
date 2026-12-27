@@ -124,9 +124,9 @@ class _ClientLegalScreenState extends State<ClientLegalScreen>
           _buildParagraph(
             'Physical exercise involves inherent physiological demands. You warrant that you are in suitable physical health to engage in intensive workouts and have obtained medical clearance where required. Athletes must disclose relevant injuries or physical limitations to their trainer prior to session commencement.',
           ),
-          _buildSectionTitle('3. Strict Gender Matching Policy', sf),
+          _buildSectionTitle('3. Trainer Preference Policy', sf),
           _buildParagraph(
-            'To uphold comfort, safety, and operational standards, TRAIN Z enforces a strict gender-aligned coaching model: male clients train exclusively with male trainers, and female clients train exclusively with female trainers.',
+            'Trainers choose whom they train: men, women, or anyone. Clients can filter by trainer gender and may book only trainers who accept them, verified server-side on every booking. Existing trainers who joined earlier remain same-gender only until they update their preference.',
           ),
           _buildSectionTitle('4. Training Packages & Payments', sf),
           _buildParagraph(

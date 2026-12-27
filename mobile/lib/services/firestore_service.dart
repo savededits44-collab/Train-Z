@@ -203,7 +203,10 @@ class FirestoreService {
         } catch (_) {
           // Keep trainer.gender fallback if user doc read is blocked
         }
-        if (trainerGender == clientGender) {
+        if (trainer.acceptsClientGender(
+          clientGender,
+          fallbackTrainerGender: trainerGender,
+        )) {
           list.add(trainer);
         }
       }
@@ -274,8 +277,13 @@ class FirestoreService {
         final userDoc = await userFuture;
         final user = (userDoc != null && userDoc.exists) ? UserModel.fromDocument(userDoc) : null;
         final trainerGender = user?.gender ?? profile.gender;
-        // STRICT 1-ON-1 GENDER MATCHING: Male clients with Male trainers only, Female with Female
-        if (trainerGender != clientGender) return null;
+        // Step 2 Gender Rule: trainer chooses MEN, WOMEN, or ANYONE; legacy trainers stay same-gender only.
+        if (!profile.acceptsClientGender(
+          clientGender,
+          fallbackTrainerGender: trainerGender,
+        )) {
+          return null;
+        }
 
         final rawData = doc.data() as Map<String, dynamic>? ?? {};
         final gymName = rawData['gymName'] as String?;
@@ -591,18 +599,34 @@ class FirestoreService {
       throw const AuthException('User record not found for booking validation.');
     }
 
-    final clientGender = clientUserDoc.data()?['gender'];
-    final trainerGender = trainerUserDoc.data()?['gender'];
+    final clientGender = Gender.fromFirestore(clientUserDoc.data()?['gender']);
+    final trainerProfileDoc = await _firestore
+        .collection(FirestoreCollections.trainerProfiles)
+        .doc(trainerId)
+        .get();
+    final trainerProfile = trainerProfileDoc.exists
+        ? TrainerProfileModel.fromDocument(trainerProfileDoc)
+        : null;
+    final trainerGender = Gender.fromFirestore(
+      trainerUserDoc.data()?['gender'] ?? trainerProfile?.gender?.toFirestore(),
+    );
 
-    if (clientGender == null || trainerGender == null) {
+    if (clientGender == null) {
       throw const GenderMismatchException(
-        'Both client and trainer must have a verified gender in their profile.',
+        'Please complete your gender in your profile before booking.',
       );
     }
 
-    if (clientGender != trainerGender) {
-      throw GenderMismatchException(
-        'Gender matching rule: $clientGender clients can only book $clientGender trainers.',
+    final accepts = trainerProfile != null
+        ? trainerProfile.acceptsClientGender(
+            clientGender,
+            fallbackTrainerGender: trainerGender,
+          )
+        : (trainerGender != null && clientGender == trainerGender);
+
+    if (!accepts) {
+      throw const GenderMismatchException(
+        'This trainer does not currently accept bookings for your selected gender.',
       );
     }
   }
@@ -833,12 +857,6 @@ class FirestoreService {
     Gender clientGender = Gender.male,
     Gender trainerGender = Gender.male,
   }) async {
-    if (clientGender != trainerGender) {
-      throw GenderMismatchException(
-        'Gender matching violation: $clientGender clients can only book $clientGender trainers.',
-      );
-    }
-
     if (isProhibitedTrainingLocation(trainingLocation)) {
       throw const LocationPolicyException(
         'All TRAIN Z personal training sessions take place exclusively at commercial gyms.',

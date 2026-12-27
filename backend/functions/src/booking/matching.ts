@@ -3,6 +3,7 @@ import * as admin from 'firebase-admin';
 import {
   calculateHaversineDistanceKm,
   RequestedSessionSlot,
+  trainerAcceptsClientGender,
 } from './config';
 import { assertNotSuspended } from '../onboarding/authClaims';
 import {
@@ -145,11 +146,17 @@ export async function findMatchingTrainers(
       continue;
     }
 
-    // Strict same-gender matching (preserving existing platform policy)
+    // Step 2 Gender Rule: trainer chooses MEN, WOMEN, or ANYONE; legacy trainers stay same-gender only.
     const userSnap = await db.collection('users').doc(trainerId).get();
     const u = userSnap.exists ? userSnap.data() || {} : {};
     const trainerGender = u.gender || p.gender || null;
-    if (params.clientGender && trainerGender && trainerGender !== params.clientGender) {
+    if (
+      !trainerAcceptsClientGender({
+        trainerPreference: p.trainsGenderPreference,
+        trainerGender,
+        clientGender: params.clientGender,
+      })
+    ) {
       continue;
     }
 

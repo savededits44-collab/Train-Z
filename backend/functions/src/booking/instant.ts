@@ -9,6 +9,7 @@ import {
   RAZORPAY_KEY_ID,
   RAZORPAY_KEY_SECRET,
   timingSafeHexEqual,
+  trainerAcceptsClientGender,
   writeNotificationAsync,
 } from './config';
 import { revealWorkoutLocationAfterPayment } from './workoutLocationReveal';
@@ -145,10 +146,16 @@ async function findEligibleInstantTrainers(
     const t = doc.data() || {};
     const trainerId = doc.id;
 
-    // 1. Strict same-gender policy
+    // 1. Step 2 Gender Rule: trainer chooses MEN, WOMEN, or ANYONE; legacy stays same-gender only
     const trainerGender = String(t.gender || '').trim().toUpperCase();
     const clientGender = String(params.clientGender || '').trim().toUpperCase();
-    if (clientGender && trainerGender && clientGender !== trainerGender) {
+    if (
+      !trainerAcceptsClientGender({
+        trainerPreference: t.trainsGenderPreference,
+        trainerGender,
+        clientGender,
+      })
+    ) {
       continue;
     }
 

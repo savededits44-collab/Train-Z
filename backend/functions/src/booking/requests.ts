@@ -6,6 +6,7 @@ import {
   getBookingConfig,
   isProhibitedTrainingLocation,
   RequestedSessionSlot,
+  trainerAcceptsClientGender,
   writeNotification,
   writeNotificationAsync,
 } from './config';
@@ -136,10 +137,16 @@ export function createFlexibleBookingRequestHandler(db: admin.firestore.Firestor
         throw new HttpsError('failed-precondition', 'This trainer is currently unavailable.');
       }
       const trainerGender = (tu.gender || tp.gender || null) as string | null;
-      if (clientGender && trainerGender && clientGender !== trainerGender) {
+      if (
+        !trainerAcceptsClientGender({
+          trainerPreference: tp.trainsGenderPreference,
+          trainerGender,
+          clientGender,
+        })
+      ) {
         throw new HttpsError(
           'permission-denied',
-          `Gender matching violation: ${clientGender} clients can only book ${clientGender} trainers.`
+          'This trainer does not currently accept bookings for your selected gender.'
         );
       }
 

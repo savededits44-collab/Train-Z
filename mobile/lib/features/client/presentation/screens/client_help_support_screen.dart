@@ -507,8 +507,8 @@ class _ClientHelpSupportScreenState extends State<ClientHelpSupportScreen> {
             'a': 'All TRAIN Z personal training sessions take place exclusively at verified commercial gyms and partner fitness facilities. Home and residential sessions are not permitted, ensuring optimal equipment access and safety.',
           },
           {
-            'q': 'What is the Strict Gender Policy?',
-            'a': 'TRAIN Z maintains strict gender matching: male clients train exclusively with male trainers, and female clients train exclusively with female trainers.',
+            'q': 'Can I choose the gender of my trainer?',
+            'a': 'Yes. Trainers choose whether they train men, women, or anyone. You can filter by trainer gender and will only see verified trainers who accept your selection. Existing trainers stay same-gender only until they update their preference.',
           },
           {
             'q': 'How do I edit my athlete profile?',
