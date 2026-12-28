@@ -57,3 +57,14 @@ app.*.map.json
 mobile/ios/Flutter/MapsKey.xcconfig
 mobile/android/local.properties
 mobile/.env
+
+# Admin Web (Next.js)
+web/node_modules/
+web/.next/
+web/out/
+web/build/
+web/.env*
+!web/.env.example
+web/*.tsbuildinfo
+web/next-env.d.ts
+web/.vercel/
