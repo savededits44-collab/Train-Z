@@ -700,6 +700,49 @@ class TrainerProfileService extends ChangeNotifier {
       }
 
       batch.set(trainerRef, trainerData, SetOptions(merge: true));
+
+      // 3. Keep trainer_availability/{uid}_weekly in sync whenever working days/hours change
+      final model = toModel(uid: uid);
+      final ranges = model.workingHoursRanges;
+      if (_workingDays.isNotEmpty && ranges.isNotEmpty) {
+        const dayNames = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+        final normalizedWorking = _workingDays.map((d) => d.trim().toUpperCase()).toSet();
+        String fmtMin(int m) {
+          final h = (m ~/ 60).toString().padLeft(2, '0');
+          final min = (m % 60).toString().padLeft(2, '0');
+          return '$h:$min';
+        }
+        final daysPayload = List.generate(7, (idx) {
+          final code = dayNames[idx];
+          final enabled = normalizedWorking.any(
+            (w) => w.startsWith(code) || code.startsWith(w),
+          );
+          return {
+            'dayOfWeek': idx + 1,
+            'isEnabled': enabled,
+            'windows': enabled
+                ? ranges
+                    .map((r) => {'start': fmtMin(r.startMin), 'end': fmtMin(r.endMin)})
+                    .toList()
+                : <Map<String, String>>[],
+          };
+        });
+
+        final availRef = FirebaseFirestore.instance
+            .collection(FirestoreCollections.trainerAvailability)
+            .doc('${uid}_weekly');
+        batch.set(
+          availRef,
+          {
+            'id': '${uid}_weekly',
+            'trainerId': uid,
+            'days': daysPayload,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        );
+      }
+
       await batch.commit();
     }
 

@@ -7,7 +7,8 @@ import '../../../../services/firestore_service.dart';
 import '../../../../shared/models/client_profile_model.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
-import '../../../../screens/onboarding/role_selection_screen.dart';
+import '../../../../widgets/design_system.dart';
+import '../../../../routing/auth_entry.dart';
 import 'client_account_deletion_screen.dart';
 import 'client_account_security_screen.dart';
 import 'client_help_support_screen.dart';
@@ -105,7 +106,7 @@ class _ClientSettingsScreenState extends State<ClientSettingsScreen> {
       await _settingsService.signOut();
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const RoleSelectionScreen()),
+        MaterialPageRoute(builder: (_) => authEntryScreen()),
         (route) => false,
       );
     }
@@ -171,9 +172,7 @@ class _ClientSettingsScreenState extends State<ClientSettingsScreen> {
                           CircleAvatar(
                             radius: 30,
                             backgroundColor: kDark,
-                            backgroundImage: (photoUrl != null && photoUrl.isNotEmpty)
-                                ? NetworkImage(photoUrl)
-                                : null,
+                            backgroundImage: resolveAppImageProvider(photoUrl),
                             child: (photoUrl == null || photoUrl.isEmpty)
                                 ? Text(
                                     displayName.isNotEmpty ? displayName[0].toUpperCase() : 'A',

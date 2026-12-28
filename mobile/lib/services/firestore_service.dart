@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -5,6 +6,7 @@ import 'package:firebase_core/firebase_core.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
 import '../core/utils/firestore_id_generator.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/booking_model.dart';
 import '../shared/models/city_model.dart';
 import '../shared/models/client_profile_model.dart';
@@ -66,27 +68,30 @@ class FirestoreService {
   /// Streams the 6 predefined TRAIN Z platform packages.
   /// Falls back to [TrainingPlanModel.platformPackages] if the collection has not yet been seeded.
   Stream<List<TrainingPlanModel>> streamPlatformTrainingPlans() {
-    if (!_isFirebaseActive) return Stream.value(TrainingPlanModel.platformPackages);
+    if (!_isFirebaseActive) {
+      return replayValueStream(TrainingPlanModel.platformPackages);
+    }
     try {
-      return _firestore
+      final query = _firestore
           .collection(FirestoreCollections.trainingPlans)
           .where('isActive', isEqualTo: true)
           .where('isApproved', isEqualTo: true)
-          .where('isDeleted', isEqualTo: false)
-          .snapshots()
-          .map((snap) {
-        final plans = snap.docs
-            .map((d) => TrainingPlanModel.fromDocument(d))
-            .where((p) => p.isPlatformPackage)
-            .toList();
-        if (plans.isEmpty) {
-          return TrainingPlanModel.platformPackages;
-        }
-        plans.sort((a, b) => a.price.compareTo(b.price));
-        return plans;
-      }).handleError((_) => TrainingPlanModel.platformPackages);
+          .where('isDeleted', isEqualTo: false);
+      return createReplayBroadcastStream(() {
+        return query.snapshots().map((snap) {
+          final plans = snap.docs
+              .map((d) => TrainingPlanModel.fromDocument(d))
+              .where((p) => p.isPlatformPackage)
+              .toList();
+          if (plans.isEmpty) {
+            return TrainingPlanModel.platformPackages;
+          }
+          plans.sort((a, b) => a.price.compareTo(b.price));
+          return plans;
+        }).handleError((_) => TrainingPlanModel.platformPackages);
+      });
     } catch (_) {
-      return Stream.value(TrainingPlanModel.platformPackages);
+      return replayValueStream(TrainingPlanModel.platformPackages);
     }
   }
 
@@ -94,22 +99,25 @@ class FirestoreService {
   /// Enforces that only plans approved (isApproved: true) and published (isActive: true)
   /// by TRAIN Z Admin are returned.
   Stream<List<TrainingPlanModel>> streamAdvancedTrainerPlans(String trainerUid) {
-    if (trainerUid.trim().isEmpty) return Stream.value([]);
+    if (!_isFirebaseActive || trainerUid.trim().isEmpty) {
+      return replayValueStream(<TrainingPlanModel>[]);
+    }
     try {
-      return _firestore
+      final query = _firestore
           .collection(FirestoreCollections.trainingPlans)
           .where('trainerId', isEqualTo: trainerUid)
           .where('isApproved', isEqualTo: true)
           .where('isActive', isEqualTo: true)
-          .where('isDeleted', isEqualTo: false)
-          .snapshots()
-          .map((snap) {
-        final plans = snap.docs.map((d) => TrainingPlanModel.fromDocument(d)).toList();
-        plans.sort((a, b) => a.price.compareTo(b.price));
-        return plans;
-      }).handleError((_) => <TrainingPlanModel>[]);
+          .where('isDeleted', isEqualTo: false);
+      return createReplayBroadcastStream(() {
+        return query.snapshots().map((snap) {
+          final plans = snap.docs.map((d) => TrainingPlanModel.fromDocument(d)).toList();
+          plans.sort((a, b) => a.price.compareTo(b.price));
+          return plans;
+        }).handleError((_) => <TrainingPlanModel>[]);
+      });
     } catch (e) {
-      return Stream.value([]);
+      return replayValueStream(<TrainingPlanModel>[]);
     }
   }
 
@@ -127,7 +135,7 @@ class FirestoreService {
       case TrainerCategory.advancedTrainer:
         return streamAdvancedTrainerPlans(trainer.uid);
       case TrainerCategory.professionalTrainer:
-        return Stream.value([]);
+        return replayValueStream(<TrainingPlanModel>[]);
     }
   }
 
@@ -158,11 +166,15 @@ class FirestoreService {
 
   /// Streams active launch cities
   Stream<List<CityModel>> streamLaunchCities() {
-    return _firestore
+    if (!_isFirebaseActive) return replayValueStream(const <CityModel>[]);
+    final query = _firestore
         .collection(FirestoreCollections.cities)
-        .where('isActive', isEqualTo: true)
-        .snapshots()
-        .map((snap) => snap.docs.map((d) => CityModel.fromDocument(d)).toList());
+        .where('isActive', isEqualTo: true);
+    return createReplayBroadcastStream(() {
+      return query
+          .snapshots()
+          .map((snap) => snap.docs.map((d) => CityModel.fromDocument(d)).toList());
+    });
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -178,6 +190,7 @@ class FirestoreService {
     required Gender clientGender,
     String? cityId,
   }) {
+    if (!_isFirebaseActive) return replayValueStream(const <TrainerProfileModel>[]);
     Query query = _firestore
         .collection(FirestoreCollections.trainerProfiles)
         .where('verificationStatus', isEqualTo: 'APPROVED')
@@ -187,30 +200,32 @@ class FirestoreService {
       query = query.where('cityId', isEqualTo: cityId);
     }
 
-    return query.snapshots().asyncMap((snap) async {
-      final List<TrainerProfileModel> list = [];
-      for (final doc in snap.docs) {
-        final trainer = TrainerProfileModel.fromDocument(doc);
-        if (trainer.uid.trim().isEmpty) continue;
-        // Verify gender match from users collection (fallback to trainer profile gender)
-        Gender? trainerGender = trainer.gender;
-        try {
-          final userDoc = await _firestore.collection(FirestoreCollections.users).doc(trainer.uid).get();
-          if (userDoc.exists) {
-            final user = UserModel.fromDocument(userDoc);
-            trainerGender = user.gender ?? trainerGender;
+    return createReplayBroadcastStream(() {
+      return query.snapshots().asyncMap((snap) async {
+        final List<TrainerProfileModel> list = [];
+        for (final doc in snap.docs) {
+          final trainer = TrainerProfileModel.fromDocument(doc);
+          if (trainer.uid.trim().isEmpty) continue;
+          // Verify gender match from users collection (fallback to trainer profile gender)
+          Gender? trainerGender = trainer.gender;
+          try {
+            final userDoc = await _firestore.collection(FirestoreCollections.users).doc(trainer.uid).get();
+            if (userDoc.exists) {
+              final user = UserModel.fromDocument(userDoc);
+              trainerGender = user.gender ?? trainerGender;
+            }
+          } catch (_) {
+            // Keep trainer.gender fallback if user doc read is blocked
           }
-        } catch (_) {
-          // Keep trainer.gender fallback if user doc read is blocked
+          if (trainer.acceptsClientGender(
+            clientGender,
+            fallbackTrainerGender: trainerGender,
+          )) {
+            list.add(trainer);
+          }
         }
-        if (trainer.acceptsClientGender(
-          clientGender,
-          fallbackTrainerGender: trainerGender,
-        )) {
-          list.add(trainer);
-        }
-      }
-      return list;
+        return list;
+      });
     });
   }
 
@@ -221,149 +236,254 @@ class FirestoreService {
   /// - Real-time slot availability from Firebase trainer_availability
   /// - Optional launch city filter
   /// - Pagination / limit support
+  /// Self-updating & self-arranging stream of verified trainers.
+  /// Re-emits and re-sorts automatically whenever either `trainer_profiles` or
+  /// `trainer_availability` changes in Firestore.
   Stream<List<TrainerDisplayModel>> streamApprovedTrainersDisplay({
     required Gender clientGender,
     String? cityId,
     int limit = 25,
   }) {
-    if (!_isFirebaseActive) return Stream.value(<TrainerDisplayModel>[]);
-    Query query = _firestore
+    if (!_isFirebaseActive) return replayValueStream(<TrainerDisplayModel>[]);
+    final profileQuery = _firestore
         .collection(FirestoreCollections.trainerProfiles)
         .where('verificationStatus', isEqualTo: 'APPROVED')
         .where('isActive', isEqualTo: true)
         .limit(limit);
+    final availQuery = _firestore.collection(FirestoreCollections.trainerAvailability);
 
-    return query.snapshots().asyncMap((snap) async {
-      final results = await Future.wait(snap.docs.map((doc) async {
-        final profile = TrainerProfileModel.fromDocument(doc);
-        if (!profile.isActive) return null;
+    final listeners = <MultiStreamController<List<TrainerDisplayModel>>>{};
+    bool hasLatest = false;
+    List<TrainerDisplayModel>? latestSorted;
+    QuerySnapshot? latestProfileSnap;
+    StreamSubscription<QuerySnapshot>? profileSub;
+    StreamSubscription<QuerySnapshot>? availSub;
+    int emitGeneration = 0;
 
-        // Inactive city guard: Never return trainers for inactive cities (Requirement 6)
-        if (cityId != null && !LocationService.instance.isCityActive(cityId)) {
-          return null;
+    void emitData(List<TrainerDisplayModel> sorted) {
+      latestSorted = sorted;
+      hasLatest = true;
+      for (final c in listeners.toList()) {
+        if (!c.isClosed) {
+          c.add(sorted);
         }
+      }
+    }
 
-        // Service city filtering: match cityId if specified
-        if (cityId != null &&
-            cityId.isNotEmpty &&
-            profile.cityId != null &&
-            profile.cityId!.isNotEmpty &&
-            profile.cityId != cityId) {
-          return null;
+    void emitError(Object err, StackTrace st) {
+      for (final c in listeners.toList()) {
+        if (!c.isClosed) {
+          c.addError(err, st);
         }
+      }
+    }
 
-        if (profile.uid.trim().isEmpty) return null;
+    Future<void> rebuildAndEmit() async {
+      final snap = latestProfileSnap;
+      if (snap == null || listeners.isEmpty) return;
+      final gen = ++emitGeneration;
+      try {
+        final results = await Future.wait(snap.docs.map((doc) async {
+          final profile = TrainerProfileModel.fromDocument(doc);
+          if (!profile.isActive) return null;
 
-        // Fetch user record and availability in parallel
-        final userFuture = _firestore
-            .collection(FirestoreCollections.users)
-            .doc(profile.uid)
-            .get()
-            .then<DocumentSnapshot?>((doc) => doc)
-            .catchError((_) => null);
-        final availFuture = _firestore
-            .collection(FirestoreCollections.trainerAvailability)
-            .where('trainerId', isEqualTo: profile.uid)
-            .limit(1)
-            .get()
-            .catchError((_) => throw Exception('avail_skip'));
-        final weeklyFuture = _firestore
-            .collection(FirestoreCollections.trainerAvailability)
-            .doc('${profile.uid}_weekly')
-            .get()
-            .then<DocumentSnapshot?>((doc) => doc)
-            .catchError((_) => null);
-
-        final userDoc = await userFuture;
-        final user = (userDoc != null && userDoc.exists) ? UserModel.fromDocument(userDoc) : null;
-        final trainerGender = user?.gender ?? profile.gender;
-        // Step 2 Gender Rule: trainer chooses MEN, WOMEN, or ANYONE; legacy trainers stay same-gender only.
-        if (!profile.acceptsClientGender(
-          clientGender,
-          fallbackTrainerGender: trainerGender,
-        )) {
-          return null;
-        }
-
-        final rawData = doc.data() as Map<String, dynamic>? ?? {};
-        final gymName = rawData['gymName'] as String?;
-        final serviceArea = rawData['serviceArea'] as String? ?? gymName;
-
-        bool hasSlots = true;
-        try {
-          final availSnap = await availFuture;
-          if (availSnap.docs.isNotEmpty) {
-            final availModel = TrainerAvailabilityModel.fromDocument(availSnap.docs.first);
-            hasSlots = availModel.timeSlots.isEmpty || availModel.timeSlots.any((s) => !s.isBooked);
+          // Inactive city guard: Never return trainers for inactive cities (Requirement 6)
+          if (cityId != null && !LocationService.instance.isCityActive(cityId)) {
+            return null;
           }
-        } catch (_) {
-          hasSlots = true;
-        }
 
-        Map<int, List<({int startMin, int endMin})>>? weeklySchedule;
-        try {
-          final weeklyDoc = await weeklyFuture;
-          final weeklyData = weeklyDoc?.data() as Map<String, dynamic>?;
-          final rawDays = weeklyData?['days'];
-          if (rawDays is List && rawDays.isNotEmpty) {
-            final parsed = <int, List<({int startMin, int endMin})>>{};
-            for (final item in rawDays) {
-              if (item is! Map) continue;
-              final dow = (item['dayOfWeek'] as num?)?.toInt();
-              final enabled = item['isEnabled'] == true;
-              if (dow == null || !enabled) continue;
-              final rawWindows = item['windows'];
-              final windows = <({int startMin, int endMin})>[];
-              if (rawWindows is List) {
-                for (final w in rawWindows) {
-                  if (w is! Map) continue;
-                  final s = _parseHHmmToMinutes(w['start']?.toString());
-                  final e = _parseHHmmToMinutes(w['end']?.toString());
-                  if (s >= 0 && e > s) {
-                    windows.add((startMin: s, endMin: e));
+          // Service city filtering: match cityId if specified
+          if (cityId != null &&
+              cityId.isNotEmpty &&
+              profile.cityId != null &&
+              profile.cityId!.isNotEmpty &&
+              profile.cityId != cityId) {
+            return null;
+          }
+
+          if (profile.uid.trim().isEmpty) return null;
+
+          // Fetch user record and availability in parallel
+          final userFuture = _firestore
+              .collection(FirestoreCollections.users)
+              .doc(profile.uid)
+              .get()
+              .then<DocumentSnapshot?>((doc) => doc)
+              .catchError((_) => null);
+          final availFuture = _firestore
+              .collection(FirestoreCollections.trainerAvailability)
+              .where('trainerId', isEqualTo: profile.uid)
+              .limit(1)
+              .get()
+              .catchError((_) => throw Exception('avail_skip'));
+          final weeklyFuture = _firestore
+              .collection(FirestoreCollections.trainerAvailability)
+              .doc('${profile.uid}_weekly')
+              .get()
+              .then<DocumentSnapshot?>((doc) => doc)
+              .catchError((_) => null);
+
+          final userDoc = await userFuture;
+          final user = (userDoc != null && userDoc.exists) ? UserModel.fromDocument(userDoc) : null;
+          final trainerGender = user?.gender ?? profile.gender;
+          // Step 2 Gender Rule: trainer chooses MEN, WOMEN, or ANYONE; legacy trainers stay same-gender only.
+          if (!profile.acceptsClientGender(
+            clientGender,
+            fallbackTrainerGender: trainerGender,
+          )) {
+            return null;
+          }
+
+          final rawData = doc.data() as Map<String, dynamic>? ?? {};
+          final gymName = rawData['gymName'] as String?;
+          final serviceArea = rawData['serviceArea'] as String? ?? gymName;
+
+          bool hasSlots = true;
+          try {
+            final availSnap = await availFuture;
+            if (availSnap.docs.isNotEmpty) {
+              final availModel = TrainerAvailabilityModel.fromDocument(availSnap.docs.first);
+              hasSlots = availModel.timeSlots.isEmpty || availModel.timeSlots.any((s) => !s.isBooked);
+            }
+          } catch (_) {
+            hasSlots = true;
+          }
+
+          Map<int, List<({int startMin, int endMin})>>? weeklySchedule;
+          try {
+            final weeklyDoc = await weeklyFuture;
+            final weeklyData = weeklyDoc?.data() as Map<String, dynamic>?;
+            final rawDays = weeklyData?['days'];
+            if (rawDays is List && rawDays.isNotEmpty) {
+              final parsed = <int, List<({int startMin, int endMin})>>{};
+              for (final item in rawDays) {
+                if (item is! Map) continue;
+                final dow = (item['dayOfWeek'] as num?)?.toInt();
+                final enabled = item['isEnabled'] == true;
+                if (dow == null || !enabled) continue;
+                final rawWindows = item['windows'];
+                final windows = <({int startMin, int endMin})>[];
+                if (rawWindows is List) {
+                  for (final w in rawWindows) {
+                    if (w is! Map) continue;
+                    final s = _parseHHmmToMinutes(w['start']?.toString());
+                    final e = _parseHHmmToMinutes(w['end']?.toString());
+                    if (s >= 0 && e > s) {
+                      windows.add((startMin: s, endMin: e));
+                    }
                   }
                 }
+                if (windows.isNotEmpty) {
+                  parsed[dow] = windows;
+                }
               }
-              if (windows.isNotEmpty) {
-                parsed[dow] = windows;
-              }
+              weeklySchedule = parsed;
             }
-            weeklySchedule = parsed;
+          } catch (_) {
+            weeklySchedule = null;
           }
-        } catch (_) {
-          weeklySchedule = null;
-        }
 
-        final trainingGoals = (rawData['trainingGoals'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
-            profile.specialties;
-        final certs = (rawData['verifiedCertifications'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
-            (rawData['certifications'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
-            <String>[];
+          final hasDays = profile.workingDays.isNotEmpty || (weeklySchedule != null && weeklySchedule.isNotEmpty);
+          final hasHours = (profile.workingHours ?? '').trim().isNotEmpty || (weeklySchedule != null && weeklySchedule.isNotEmpty);
+          if (!hasDays || !hasHours) {
+            return null;
+          }
 
-        return TrainerDisplayModel(
-          profile: profile,
-          uid: profile.uid,
-          displayName: user?.displayName ?? profile.fullName ?? (rawData['fullName'] as String?) ?? 'Personal Trainer',
-          photoUrl: user?.photoUrl ?? profile.photoUrl,
-          gender: trainerGender ?? clientGender,
-          email: user?.email,
-          phoneNumber: user?.phoneNumber ?? profile.phoneNumber,
-          gymName: gymName,
-          serviceArea: serviceArea,
-          specialties: profile.specialties,
-          experienceYears: profile.experienceYears,
-          cityId: profile.cityId,
-          ratingAvg: profile.ratingAvg,
-          totalReviews: profile.totalReviews,
-          hourlyRate: profile.hourlyRate,
-          hasAvailableSlots: hasSlots,
-          trainingGoals: trainingGoals,
-          certifications: certs,
-          weeklySchedule: weeklySchedule,
-        );
-      }));
+          final trainingGoals = (rawData['trainingGoals'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
+              profile.specialties;
+          final certs = (rawData['verifiedCertifications'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
+              (rawData['certifications'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
+              <String>[];
 
-      return results.whereType<TrainerDisplayModel>().toList();
+          return TrainerDisplayModel(
+            profile: profile,
+            uid: profile.uid,
+            displayName: (user?.displayName?.trim().isNotEmpty == true
+                    ? user!.displayName!.trim()
+                    : null) ??
+                profile.fullName ??
+                (rawData['fullName'] as String?) ??
+                (rawData['displayName'] as String?) ??
+                'Personal Trainer',
+            photoUrl: (profile.photoUrl?.trim().isNotEmpty == true
+                    ? profile.photoUrl!.trim()
+                    : null) ??
+                user?.photoUrl,
+            gender: trainerGender ?? clientGender,
+            email: user?.email,
+            phoneNumber: user?.phoneNumber ?? profile.phoneNumber,
+            gymName: gymName,
+            serviceArea: serviceArea,
+            specialties: profile.specialties,
+            experienceYears: profile.experienceYears,
+            cityId: profile.cityId,
+            ratingAvg: profile.ratingAvg,
+            totalReviews: profile.totalReviews,
+            hourlyRate: profile.hourlyRate,
+            hasAvailableSlots: hasSlots,
+            trainingGoals: trainingGoals,
+            certifications: certs,
+            weeklySchedule: weeklySchedule,
+          );
+        }));
+
+        if (gen != emitGeneration || listeners.isEmpty) return;
+        final sorted = results.whereType<TrainerDisplayModel>().toList()
+          ..sort((a, b) {
+            if (a.hasAvailableSlots != b.hasAvailableSlots) {
+              return a.hasAvailableSlots ? -1 : 1;
+            }
+            final ratingCmp = b.ratingAvg.compareTo(a.ratingAvg);
+            if (ratingCmp != 0) return ratingCmp;
+            final expCmp = b.experienceYears.compareTo(a.experienceYears);
+            if (expCmp != 0) return expCmp;
+            return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
+          });
+        emitData(sorted);
+      } catch (err, st) {
+        emitError(err, st);
+      }
+    }
+
+    void ensureUpstream() {
+      if (profileSub != null) return;
+      profileSub = profileQuery.snapshots().listen(
+        (snap) {
+          latestProfileSnap = snap;
+          rebuildAndEmit();
+        },
+        onError: emitError,
+      );
+      // Also react whenever trainer_availability changes so slots/hours auto-update
+      availSub = availQuery.snapshots().listen(
+        (_) {
+          if (latestProfileSnap != null) rebuildAndEmit();
+        },
+        onError: (_) {},
+      );
+    }
+
+    Future<void> stopUpstreamIfIdle() async {
+      if (listeners.isNotEmpty) return;
+      final pSub = profileSub;
+      final aSub = availSub;
+      profileSub = null;
+      availSub = null;
+      await pSub?.cancel();
+      await aSub?.cancel();
+    }
+
+    return Stream<List<TrainerDisplayModel>>.multi((controller) {
+      listeners.add(controller);
+      if (hasLatest && latestSorted != null) {
+        controller.add(latestSorted!);
+      }
+      ensureUpstream();
+
+      controller.onCancel = () async {
+        listeners.remove(controller);
+        await stopUpstreamIfIdle();
+      };
     });
   }
 
@@ -405,18 +525,21 @@ class FirestoreService {
 
   /// Stream client profile in real time (Restricted to authenticated owner or admin)
   Stream<ClientProfileModel?> streamClientProfile(String clientId) {
-    if (!_isFirebaseActive || clientId.trim().isEmpty) return Stream.value(null);
+    if (!_isFirebaseActive || clientId.trim().isEmpty) {
+      return replayValueStream(null);
+    }
     final currentUid = _currentAuthUid;
     if (currentUid != null && currentUid.isNotEmpty && currentUid != clientId) {
-      return Stream.value(null);
+      return replayValueStream(null);
     }
-    return _firestore
+    final docRef = _firestore
         .collection(FirestoreCollections.clientProfiles)
-        .doc(clientId)
-        .snapshots()
-        .map((snap) {
-      if (!snap.exists || snap.data() == null) return null;
-      return ClientProfileModel.fromDocument(snap);
+        .doc(clientId);
+    return createReplayBroadcastStream(() {
+      return docRef.snapshots().map((snap) {
+        if (!snap.exists || snap.data() == null) return null;
+        return ClientProfileModel.fromDocument(snap);
+      });
     });
   }
 
@@ -453,6 +576,50 @@ class FirestoreService {
     batch.set(profileRef, profile.toMap(), SetOptions(merge: true));
 
     await batch.commit();
+    await _syncClientDetailsToPaidBookings(
+      uid: uid,
+      clientName: displayName.trim(),
+      clientPhone: phoneNumber.trim(),
+      clientPhotoUrl: photoUrl,
+    );
+  }
+
+  /// Propagates updated client contact/identity details ONLY to already-paid
+  /// (`CONFIRMED`) bookings so the assigned trainer sees live updates without
+  /// ever leaking details onto unpaid bookings.
+  Future<void> _syncClientDetailsToPaidBookings({
+    required String uid,
+    String? clientName,
+    String? clientPhone,
+    String? clientPhotoUrl,
+  }) async {
+    try {
+      final snap = await _firestore
+          .collection(FirestoreCollections.bookings)
+          .where('clientId', isEqualTo: uid)
+          .where('status', isEqualTo: 'CONFIRMED')
+          .get();
+      if (snap.docs.isEmpty) return;
+      final batch = _firestore.batch();
+      final payload = <String, dynamic>{
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+      if (clientName != null && clientName.isNotEmpty) {
+        payload['clientName'] = clientName;
+      }
+      if (clientPhone != null && clientPhone.isNotEmpty) {
+        payload['clientPhone'] = clientPhone;
+      }
+      if (clientPhotoUrl != null && clientPhotoUrl.isNotEmpty) {
+        payload['clientPhotoUrl'] = clientPhotoUrl;
+      }
+      for (final d in snap.docs) {
+        batch.update(d.reference, payload);
+      }
+      await batch.commit();
+    } catch (_) {
+      // Best-effort live propagation
+    }
   }
 
   /// Atomically persists the 6 required client onboarding details
@@ -462,27 +629,32 @@ class FirestoreService {
     required String fullName,
     required int age,
     required Gender gender,
-    required String gymName,
-    required String gymAddress,
+    String? gymName,
+    String? gymAddress,
     required String preferredWorkoutTime,
   }) async {
     if (uid.trim().isEmpty) return;
     final cleanName = fullName.trim();
-    final cleanGymName = gymName.trim();
-    final cleanGymAddress = gymAddress.trim();
+    final cleanGymName = (gymName ?? '').trim();
+    final cleanGymAddress = (gymAddress ?? '').trim();
     final cleanWorkoutTime = preferredWorkoutTime.trim();
 
     final batch = _firestore.batch();
 
     final userRef = _firestore.collection(FirestoreCollections.users).doc(uid);
-    batch.update(userRef, {
-      'displayName': cleanName,
-      'displayTitle': 'Athlete - $cleanName',
-      'age': age,
-      'gender': gender.toFirestore(),
-      'onboarded': true,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    batch.set(
+      userRef,
+      {
+        'uid': uid,
+        'displayName': cleanName,
+        'displayTitle': 'Athlete - $cleanName',
+        'age': age,
+        'gender': gender.toFirestore(),
+        'onboarded': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
 
     final profileRef = _firestore.collection(FirestoreCollections.clientProfiles).doc(uid);
     batch.set(
@@ -491,15 +663,56 @@ class FirestoreService {
         'uid': uid,
         'displayTitle': 'Athlete - $cleanName',
         'age': age,
-        'gymName': cleanGymName,
-        'gymAddress': cleanGymAddress,
+        if (cleanGymName.isNotEmpty) 'gymName': cleanGymName,
+        if (cleanGymAddress.isNotEmpty) 'gymAddress': cleanGymAddress,
         'preferredWorkoutTime': cleanWorkoutTime,
-        'privateAddress': cleanGymName,
+        if (cleanGymName.isNotEmpty) 'privateAddress': cleanGymName,
         'updatedAt': FieldValue.serverTimestamp(),
       },
       SetOptions(merge: true),
     );
 
+    await batch.commit();
+    await _syncClientDetailsToPaidBookings(
+      uid: uid,
+      clientName: cleanName,
+    );
+  }
+
+  /// Persists preselected onboarding preferences (gender / preferred workout time)
+  /// without overwriting existing profile fields when a Google client signs up.
+  Future<void> saveClientPreselectedPreferences({
+    required String uid,
+    Gender? gender,
+    String? preferredWorkoutTime,
+  }) async {
+    if (uid.trim().isEmpty) return;
+    final cleanTime = (preferredWorkoutTime ?? '').trim();
+    if (gender == null && cleanTime.isEmpty) return;
+
+    final batch = _firestore.batch();
+    if (gender != null) {
+      batch.set(
+        _firestore.collection(FirestoreCollections.users).doc(uid),
+        {
+          'uid': uid,
+          'gender': gender.toFirestore(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    }
+    if (cleanTime.isNotEmpty) {
+      batch.set(
+        _firestore.collection(FirestoreCollections.clientProfiles).doc(uid),
+        {
+          'uid': uid,
+          'preferredWorkoutTime': cleanTime,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    }
     await batch.commit();
   }
 
@@ -554,32 +767,38 @@ class FirestoreService {
     required String clientId,
     required String trainerId,
   }) {
-    if (clientId.isEmpty || trainerId.isEmpty) return Stream.value(false);
+    if (!_isFirebaseActive || clientId.isEmpty || trainerId.isEmpty) {
+      return replayValueStream(false);
+    }
 
-    return _firestore
+    final docRef = _firestore
         .collection(FirestoreCollections.clientProfiles)
-        .doc(clientId)
-        .snapshots()
-        .map((snap) {
-      if (!snap.exists) return false;
-      final data = snap.data() ?? {};
-      final favorites = (data['favoriteTrainerIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [];
-      return favorites.contains(trainerId);
+        .doc(clientId);
+    return createReplayBroadcastStream(() {
+      return docRef.snapshots().map((snap) {
+        if (!snap.exists) return false;
+        final data = snap.data() ?? {};
+        final favorites = (data['favoriteTrainerIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [];
+        return favorites.contains(trainerId);
+      });
     });
   }
 
   /// Streams the list of all favorite trainer IDs for a client.
   Stream<List<String>> streamFavoriteTrainerIds(String clientId) {
-    if (clientId.isEmpty) return Stream.value(const []);
+    if (!_isFirebaseActive || clientId.isEmpty) {
+      return replayValueStream(const []);
+    }
 
-    return _firestore
+    final docRef = _firestore
         .collection(FirestoreCollections.clientProfiles)
-        .doc(clientId)
-        .snapshots()
-        .map((snap) {
-      if (!snap.exists) return const [];
-      final data = snap.data() ?? {};
-      return (data['favoriteTrainerIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [];
+        .doc(clientId);
+    return createReplayBroadcastStream(() {
+      return docRef.snapshots().map((snap) {
+        if (!snap.exists) return const <String>[];
+        final data = snap.data() ?? {};
+        return (data['favoriteTrainerIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const <String>[];
+      });
     });
   }
 
@@ -631,75 +850,212 @@ class FirestoreService {
     }
   }
 
-  /// Streams bookings for a client (Strictly restricted to authenticated client owner)
+  static List<BookingModel> _mergeBookingLists(
+    List<BookingModel> remote,
+    List<BookingModel> local,
+  ) {
+    final byId = <String, BookingModel>{};
+    for (final b in remote) {
+      byId[b.id] = b;
+    }
+    for (final l in local) {
+      if (byId.containsKey(l.id)) continue;
+      final supersededTemp = l.id.startsWith('book_') &&
+          remote.any((r) =>
+              r.clientId == l.clientId &&
+              r.trainerId == l.trainerId &&
+              r.sessionDate.year == l.sessionDate.year &&
+              r.sessionDate.month == l.sessionDate.month &&
+              r.sessionDate.day == l.sessionDate.day &&
+              r.startTime.trim().toUpperCase() == l.startTime.trim().toUpperCase());
+      if (!supersededTemp) {
+        byId[l.id] = l;
+      }
+    }
+    final merged = byId.values.toList()
+      ..sort((a, b) {
+        final dateCmp = b.sessionDate.compareTo(a.sessionDate);
+        if (dateCmp != 0) return dateCmp;
+        final aCreated = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final bCreated = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return bCreated.compareTo(aCreated);
+      });
+    return merged;
+  }
+
+  /// Streams bookings for a client (Strictly restricted to authenticated client owner).
+  /// Merges remote Firestore bookings with active in-session / locally persisted bookings
+  /// and uses a single-field query sorted in memory so missing composite indexes never block it.
   Stream<List<BookingModel>> streamClientBookings(String clientId) {
-    if (!_isFirebaseActive || clientId.trim().isEmpty) return Stream.value(<BookingModel>[]);
+    if (clientId.trim().isEmpty) {
+      return replayValueStream(<BookingModel>[]);
+    }
     final currentUid = _currentAuthUid;
-    if (currentUid != null && currentUid.isNotEmpty && currentUid != clientId) {
-      return Stream.value(<BookingModel>[]);
+    if (_isFirebaseActive &&
+        currentUid != null &&
+        currentUid.isNotEmpty &&
+        currentUid != clientId) {
+      return replayValueStream(<BookingModel>[]);
     }
-    try {
-      return _firestore
-          .collection(FirestoreCollections.bookings)
-          .where('clientId', isEqualTo: clientId)
-          .orderBy('sessionDate', descending: true)
-          .snapshots()
-          .map((snap) => snap.docs.map((d) => BookingModel.fromDocument(d)).toList())
-          .handleError((_) {
-            return BookingService.instance.allBookings
-                .where((b) => b.clientId == clientId)
-                .toList();
-          });
-    } catch (_) {
-      return Stream.value(
-        BookingService.instance.allBookings
-            .where((b) => b.clientId == clientId)
-            .toList(),
-      );
+
+    BookingService.instance.ensureLocalBookingsLoaded(clientId);
+
+    final listeners = <MultiStreamController<List<BookingModel>>>{};
+    List<BookingModel> latestRemote = const <BookingModel>[];
+    bool hasRemote = !_isFirebaseActive;
+    StreamSubscription<QuerySnapshot>? remoteSub;
+    StreamSubscription<List<BookingModel>>? localSub;
+
+    List<BookingModel> currentMerged() => _mergeBookingLists(
+          latestRemote,
+          BookingService.instance.bookingsForClient(clientId),
+        );
+
+    void emitMerged() {
+      final merged = currentMerged();
+      if (!hasRemote && merged.isEmpty) return;
+      for (final c in listeners.toList()) {
+        if (!c.isClosed) c.add(merged);
+      }
     }
+
+    void ensureUpstream() {
+      localSub ??= BookingService.instance.stream.listen((_) => emitMerged());
+      if (_isFirebaseActive && remoteSub == null) {
+        final query = _firestore
+            .collection(FirestoreCollections.bookings)
+            .where('clientId', isEqualTo: clientId);
+        remoteSub = query.snapshots().listen(
+          (snap) {
+            latestRemote = snap.docs.map((d) => BookingModel.fromDocument(d)).toList();
+            hasRemote = true;
+            emitMerged();
+          },
+          onError: (_) {
+            hasRemote = true;
+            emitMerged();
+          },
+        );
+      }
+    }
+
+    Future<void> stopUpstreamIfIdle() async {
+      if (listeners.isNotEmpty) return;
+      final rSub = remoteSub;
+      final lSub = localSub;
+      remoteSub = null;
+      localSub = null;
+      await rSub?.cancel();
+      await lSub?.cancel();
+    }
+
+    return Stream<List<BookingModel>>.multi((controller) {
+      listeners.add(controller);
+      final initial = currentMerged();
+      if (hasRemote || initial.isNotEmpty) {
+        controller.add(initial);
+      }
+      ensureUpstream();
+
+      controller.onCancel = () async {
+        listeners.remove(controller);
+        await stopUpstreamIfIdle();
+      };
+    });
   }
 
   /// Streams a single booking document by ID in real time (Restricted to booking participants)
   Stream<BookingModel?> streamBooking(String bookingId) {
-    if (bookingId.trim().isEmpty) return Stream.value(null);
+    if (bookingId.trim().isEmpty) return replayValueStream(null);
     final currentUid = _currentAuthUid;
-    try {
-      return _firestore
-          .collection(FirestoreCollections.bookings)
-          .doc(bookingId)
-          .snapshots()
-          .map((snap) {
-            if (!snap.exists) return null;
-            final booking = BookingModel.fromDocument(snap);
-            if (currentUid != null && currentUid.isNotEmpty) {
-              if (booking.clientId != currentUid && booking.trainerId != currentUid) {
-                return null;
-              }
-            }
-            return booking;
-          })
-          .handleError((_) {
-            try {
-              final b = BookingService.instance.allBookings.firstWhere((b) => b.id == bookingId);
-              if (currentUid != null && currentUid.isNotEmpty) {
-                if (b.clientId != currentUid && b.trainerId != currentUid) return null;
-              }
-              return b;
-            } catch (_) {
-              return null;
-            }
-          });
-    } catch (_) {
-      try {
-        final b = BookingService.instance.allBookings.firstWhere((b) => b.id == bookingId);
-        if (currentUid != null && currentUid.isNotEmpty) {
-          if (b.clientId != currentUid && b.trainerId != currentUid) return Stream.value(null);
+
+    BookingModel? findLocal() {
+      for (final b in BookingService.instance.allBookings) {
+        if (b.id == bookingId) {
+          if (_isFirebaseActive &&
+              currentUid != null &&
+              currentUid.isNotEmpty &&
+              b.clientId != currentUid &&
+              b.trainerId != currentUid) {
+            return null;
+          }
+          return b;
         }
-        return Stream.value(b);
-      } catch (_) {
-        return Stream.value(null);
+      }
+      return null;
+    }
+
+    final listeners = <MultiStreamController<BookingModel?>>{};
+    BookingModel? latestRemote;
+    bool hasRemote = !_isFirebaseActive;
+    StreamSubscription<DocumentSnapshot>? remoteSub;
+    StreamSubscription<List<BookingModel>>? localSub;
+
+    BookingModel? currentValue() => latestRemote ?? findLocal();
+
+    void emit() {
+      final val = currentValue();
+      if (!hasRemote && val == null) return;
+      for (final c in listeners.toList()) {
+        if (!c.isClosed) c.add(val);
       }
     }
+
+    void ensureUpstream() {
+      localSub ??= BookingService.instance.stream.listen((_) => emit());
+      if (_isFirebaseActive && remoteSub == null) {
+        final docRef = _firestore
+            .collection(FirestoreCollections.bookings)
+            .doc(bookingId);
+        remoteSub = docRef.snapshots().listen(
+          (snap) {
+            hasRemote = true;
+            if (!snap.exists) {
+              latestRemote = null;
+            } else {
+              final booking = BookingModel.fromDocument(snap);
+              if (currentUid != null &&
+                  currentUid.isNotEmpty &&
+                  booking.clientId != currentUid &&
+                  booking.trainerId != currentUid) {
+                latestRemote = null;
+              } else {
+                latestRemote = booking;
+              }
+            }
+            emit();
+          },
+          onError: (_) {
+            hasRemote = true;
+            emit();
+          },
+        );
+      }
+    }
+
+    Future<void> stopUpstreamIfIdle() async {
+      if (listeners.isNotEmpty) return;
+      final rSub = remoteSub;
+      final lSub = localSub;
+      remoteSub = null;
+      localSub = null;
+      await rSub?.cancel();
+      await lSub?.cancel();
+    }
+
+    return Stream<BookingModel?>.multi((controller) {
+      listeners.add(controller);
+      final initial = currentValue();
+      if (hasRemote || initial != null) {
+        controller.add(initial);
+      }
+      ensureUpstream();
+
+      controller.onCancel = () async {
+        listeners.remove(controller);
+        await stopUpstreamIfIdle();
+      };
+    });
   }
 
   /// Gets a single booking document by ID (Restricted to booking participants)
@@ -828,14 +1184,75 @@ class FirestoreService {
     return true;
   }
 
-  /// Streams bookings for a trainer
+  /// Streams bookings for a trainer using a single-field query sorted in memory,
+  /// merged with live local bookings so updates always appear immediately.
   Stream<List<BookingModel>> streamTrainerBookings(String trainerId) {
-    return _firestore
-        .collection(FirestoreCollections.bookings)
-        .where('trainerId', isEqualTo: trainerId)
-        .orderBy('sessionDate', descending: true)
-        .snapshots()
-        .map((snap) => snap.docs.map((d) => BookingModel.fromDocument(d)).toList());
+    if (trainerId.trim().isEmpty) {
+      return replayValueStream(const <BookingModel>[]);
+    }
+
+    final listeners = <MultiStreamController<List<BookingModel>>>{};
+    List<BookingModel> latestRemote = const <BookingModel>[];
+    bool hasRemote = !_isFirebaseActive;
+    StreamSubscription<QuerySnapshot>? remoteSub;
+    StreamSubscription<List<BookingModel>>? localSub;
+
+    List<BookingModel> currentMerged() => _mergeBookingLists(
+          latestRemote,
+          BookingService.instance.bookingsForTrainer(trainerId),
+        );
+
+    void emitMerged() {
+      final merged = currentMerged();
+      if (!hasRemote && merged.isEmpty) return;
+      for (final c in listeners.toList()) {
+        if (!c.isClosed) c.add(merged);
+      }
+    }
+
+    void ensureUpstream() {
+      localSub ??= BookingService.instance.stream.listen((_) => emitMerged());
+      if (_isFirebaseActive && remoteSub == null) {
+        final query = _firestore
+            .collection(FirestoreCollections.bookings)
+            .where('trainerId', isEqualTo: trainerId);
+        remoteSub = query.snapshots().listen(
+          (snap) {
+            latestRemote = snap.docs.map((d) => BookingModel.fromDocument(d)).toList();
+            hasRemote = true;
+            emitMerged();
+          },
+          onError: (_) {
+            hasRemote = true;
+            emitMerged();
+          },
+        );
+      }
+    }
+
+    Future<void> stopUpstreamIfIdle() async {
+      if (listeners.isNotEmpty) return;
+      final rSub = remoteSub;
+      final lSub = localSub;
+      remoteSub = null;
+      localSub = null;
+      await rSub?.cancel();
+      await lSub?.cancel();
+    }
+
+    return Stream<List<BookingModel>>.multi((controller) {
+      listeners.add(controller);
+      final initial = currentMerged();
+      if (hasRemote || initial.isNotEmpty) {
+        controller.add(initial);
+      }
+      ensureUpstream();
+
+      controller.onCancel = () async {
+        listeners.remove(controller);
+        await stopUpstreamIfIdle();
+      };
+    });
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -1048,11 +1465,17 @@ class FirestoreService {
 
   /// Streams trainer availability
   Stream<List<TrainerAvailabilityModel>> streamTrainerAvailability(String trainerId) {
-    return _firestore
+    if (!_isFirebaseActive || trainerId.trim().isEmpty) {
+      return replayValueStream(const <TrainerAvailabilityModel>[]);
+    }
+    final query = _firestore
         .collection(FirestoreCollections.trainerAvailability)
-        .where('trainerId', isEqualTo: trainerId)
-        .snapshots()
-        .map((snap) => snap.docs.map((d) => TrainerAvailabilityModel.fromDocument(d)).toList());
+        .where('trainerId', isEqualTo: trainerId);
+    return createReplayBroadcastStream(() {
+      return query
+          .snapshots()
+          .map((snap) => snap.docs.map((d) => TrainerAvailabilityModel.fromDocument(d)).toList());
+    });
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -1081,15 +1504,22 @@ class FirestoreService {
   // Notifications
   // ───────────────────────────────────────────────────────────────────────────
 
-  /// Streams unread notifications for a user
+  /// Streams unread notifications for a user (single-field query sorted in memory).
   Stream<List<NotificationModel>> streamUserNotifications(String userId) {
-    if (!_isFirebaseActive || userId.trim().isEmpty) return Stream.value(<NotificationModel>[]);
-    return _firestore
+    if (!_isFirebaseActive || userId.trim().isEmpty) {
+      return replayValueStream(<NotificationModel>[]);
+    }
+    final query = _firestore
         .collection(FirestoreCollections.notifications)
-        .where('userId', isEqualTo: userId)
-        .orderBy('createdAt', descending: true)
-        .snapshots()
-        .map((snap) => snap.docs.map((d) => NotificationModel.fromDocument(d)).toList());
+        .where('userId', isEqualTo: userId);
+    return createReplayBroadcastStream(() {
+      return query.snapshots().map((snap) {
+        final list = snap.docs.map((d) => NotificationModel.fromDocument(d)).toList()
+          ..sort((a, b) => (b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+              .compareTo(a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0)));
+        return list;
+      });
+    });
   }
 
   /// Marks notification as read
@@ -1104,15 +1534,22 @@ class FirestoreService {
   // Payments & Transaction History
   // ───────────────────────────────────────────────────────────────────────────
 
-  /// Streams payment transaction history for a client
+  /// Streams payment transaction history for a client (single-field query sorted in memory).
   Stream<List<PaymentModel>> streamClientPayments(String clientId) {
-    if (clientId.trim().isEmpty) return Stream.value(<PaymentModel>[]);
-    return _firestore
+    if (!_isFirebaseActive || clientId.trim().isEmpty) {
+      return replayValueStream(<PaymentModel>[]);
+    }
+    final query = _firestore
         .collection(FirestoreCollections.payments)
-        .where('clientId', isEqualTo: clientId)
-        .orderBy('createdAt', descending: true)
-        .snapshots()
-        .map((snap) => snap.docs.map((d) => PaymentModel.fromDocument(d)).toList());
+        .where('clientId', isEqualTo: clientId);
+    return createReplayBroadcastStream(() {
+      return query.snapshots().map((snap) {
+        final list = snap.docs.map((d) => PaymentModel.fromDocument(d)).toList()
+          ..sort((a, b) => (b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+              .compareTo(a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0)));
+        return list;
+      });
+    });
   }
 
   /// Get single payment record by ID

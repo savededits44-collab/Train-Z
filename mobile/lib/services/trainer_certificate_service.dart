@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/trainer_certificate_model.dart';
 import '../shared/models/trainer_profile_model.dart';
 
@@ -450,24 +451,26 @@ class TrainerCertificateService {
   }
 
   /// Streams certificates submitted by a specific trainer.
-  Stream<List<TrainerCertificateModel>> streamTrainerCertificates(String trainerId) async* {
-    if (_firestore != null) {
-      yield* _firestore!
-          .collection(FirestoreCollections.trainerCertificates)
-          .where('trainerId', isEqualTo: trainerId)
-          .where('isArchived', isEqualTo: false)
-          .snapshots()
-          .map((snap) {
-        final list = snap.docs.map(TrainerCertificateModel.fromDocument).toList();
-        list.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
-        return list;
-      });
-      return;
-    }
+  Stream<List<TrainerCertificateModel>> streamTrainerCertificates(String trainerId) {
+    return createReplayBroadcastStream(() async* {
+      if (_firestore != null) {
+        yield* _firestore!
+            .collection(FirestoreCollections.trainerCertificates)
+            .where('trainerId', isEqualTo: trainerId)
+            .where('isArchived', isEqualTo: false)
+            .snapshots()
+            .map((snap) {
+          final list = snap.docs.map(TrainerCertificateModel.fromDocument).toList();
+          list.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
+          return list;
+        });
+        return;
+      }
 
-    yield List<TrainerCertificateModel>.from(_mockCertificates[trainerId] ?? []);
-    yield* _mockStreamController.stream.map((_) {
-      return List<TrainerCertificateModel>.from(_mockCertificates[trainerId] ?? []);
+      yield List<TrainerCertificateModel>.from(_mockCertificates[trainerId] ?? []);
+      yield* _mockStreamController.stream.map((_) {
+        return List<TrainerCertificateModel>.from(_mockCertificates[trainerId] ?? []);
+      });
     });
   }
 

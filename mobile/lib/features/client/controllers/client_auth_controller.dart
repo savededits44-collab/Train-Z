@@ -5,6 +5,7 @@ import '../../../core/errors/app_exceptions.dart';
 import '../../../core/security/auth_rate_limiter.dart';
 import '../../../core/utils/validators.dart';
 import '../../../services/auth_service.dart';
+import '../../../services/client_address_service.dart';
 import '../../../services/firestore_service.dart';
 import '../../../shared/models/client_profile_model.dart';
 import '../../../shared/models/user_model.dart';
@@ -12,6 +13,7 @@ import '../../../shared/models/user_model.dart';
 enum ClientAuthNavigationTarget {
   verifyEmail,
   profileCompletion,
+  workoutLocation,
   clientHome,
 }
 
@@ -248,16 +250,25 @@ class ClientAuthController extends ChangeNotifier {
         return ClientAuthNavigationTarget.verifyEmail;
       }
 
-      // Verify all 6 required client details exist (name, age, gender, gym name, gym address, workout time)
+      // Verify all required client details exist (name, age, gender, workout time)
       final clientProfile = await _firestoreService.getClientProfile(user.uid);
       final hasAllDetails = ClientProfileModel.hasRequiredDetails(
         user: userModel,
         profile: clientProfile,
       );
-      _setLoading(false);
 
       if (!hasAllDetails) {
+        _setLoading(false);
         return ClientAuthNavigationTarget.profileCompletion;
+      }
+
+      final defaultAddress = await ClientAddressService.instance
+          .getDefaultAddress(user.uid)
+          .catchError((_) => null);
+      _setLoading(false);
+
+      if (defaultAddress == null) {
+        return ClientAuthNavigationTarget.workoutLocation;
       }
 
       return ClientAuthNavigationTarget.clientHome;
@@ -285,7 +296,10 @@ class ClientAuthController extends ChangeNotifier {
   }
 
   /// Sign in / Continue with Google for Clients (OAuth)
-  Future<ClientAuthNavigationTarget?> loginClientWithGoogle() async {
+  Future<ClientAuthNavigationTarget?> loginClientWithGoogle({
+    Gender? preselectedGender,
+    String? preselectedWorkoutTime,
+  }) async {
     _clearError();
     if (!AuthRateLimiter.instance.tryBegin('google_auth', 'client_portal')) {
       return null;
@@ -309,7 +323,7 @@ class ClientAuthController extends ChangeNotifier {
         return null;
       }
 
-      final userModel = await _authService.getUserModel(user.uid);
+      var userModel = await _authService.getUserModel(user.uid);
       if (userModel == null) {
         await _authService.signOut();
         _setLoading(false);
@@ -338,18 +352,45 @@ class ClientAuthController extends ChangeNotifier {
       }
 
       await AuthRateLimiter.instance.recordSuccess('google_auth', 'client_portal');
-      _currentClient = userModel;
 
-      // Verify all 6 required client details exist (name, age, gender, gym name, gym address, workout time)
-      final clientProfile = await _firestoreService.getClientProfile(user.uid);
+      // Verify all required client details exist (name, age, gender, workout time)
+      var clientProfile = await _firestoreService.getClientProfile(user.uid);
+      final missingGender =
+          userModel.gender == null ? preselectedGender : null;
+      final existingTime = (clientProfile?.preferredWorkoutTime ?? '').trim();
+      final missingTime = existingTime.isEmpty &&
+              (preselectedWorkoutTime?.trim().isNotEmpty ?? false)
+          ? preselectedWorkoutTime!.trim()
+          : null;
+
+      if (missingGender != null || missingTime != null) {
+        await _firestoreService.saveClientPreselectedPreferences(
+          uid: user.uid,
+          gender: missingGender,
+          preferredWorkoutTime: missingTime,
+        );
+        userModel = (await _authService.getUserModel(user.uid)) ?? userModel;
+        clientProfile = await _firestoreService.getClientProfile(user.uid);
+      }
+
+      _currentClient = userModel;
       final hasAllDetails = ClientProfileModel.hasRequiredDetails(
         user: userModel,
         profile: clientProfile,
       );
-      _setLoading(false);
 
       if (!hasAllDetails) {
+        _setLoading(false);
         return ClientAuthNavigationTarget.profileCompletion;
+      }
+
+      final defaultAddress = await ClientAddressService.instance
+          .getDefaultAddress(user.uid)
+          .catchError((_) => null);
+      _setLoading(false);
+
+      if (defaultAddress == null) {
+        return ClientAuthNavigationTarget.workoutLocation;
       }
       return ClientAuthNavigationTarget.clientHome;
     } on FirebaseAuthException catch (e) {

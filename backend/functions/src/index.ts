@@ -1490,23 +1490,25 @@ export const createBookingRequest = onCall(async (request) => {
   await assertNotSuspended(db, request.auth.uid, request.auth.token);
 
   const clientId = request.auth.uid;
+  const rawData = request.data || {};
   const {
     trainerId,
     packageId,
-    sessionDateIso,
     startTime,
     endTime,
-    gymName,
     gymAddress,
     gymLat,
     gymLng,
     gymMapsUrl,
     gymId,
+    workoutLocation,
     notes,
     clientName,
     clientPhone,
     workoutType,
-  } = request.data || {};
+  } = rawData;
+  const sessionDateIso = rawData.sessionDateIso || rawData.sessionDate;
+  const gymName = rawData.gymName || rawData.trainingLocation;
 
   if (!trainerId || !packageId || !sessionDateIso || !startTime || !endTime) {
     throw new HttpsError('invalid-argument', 'Missing required booking parameters (trainerId, packageId, sessionDateIso, startTime, endTime).');
@@ -1571,6 +1573,25 @@ export const createBookingRequest = onCall(async (request) => {
     );
   }
 
+  // City match helper (case-insensitive; allows trainers without city/cityId configured yet)
+  function _cityTokensMatch(clientCityRaw: unknown, trainerCityRaw: unknown): boolean {
+    const norm = (val: unknown): string =>
+      String(val ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/^city_/, '')
+        .replace(/\bcity\b/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const c = norm(clientCityRaw);
+    const t = norm(trainerCityRaw);
+    if (!c || !t) return true;
+    return c === t || t.includes(c) || c.includes(t);
+  }
+
+  // Avoid unused lint if _cityTokensMatch is declared at module scope below:
+  void _cityTokensMatch;
+
   // 4. Informational Travel Distance Calculation (trainers can train at any gym)
   const trainerLat = trainerProfileData.activeLat ?? trainerProfileData.primaryGymLat;
   const trainerLng = trainerProfileData.activeLng ?? trainerProfileData.primaryGymLng;
@@ -1589,12 +1610,24 @@ export const createBookingRequest = onCall(async (request) => {
       ? `${effectiveGymName} (${effectiveGymAddress})`
       : effectiveGymName;
 
-  const bookingData = {
+  const sanitizedWorkoutLocation =
+    workoutLocation && typeof workoutLocation === 'object'
+      ? {
+          addressId: workoutLocation.addressId || null,
+          label: workoutLocation.label || null,
+          area: workoutLocation.area || '',
+          city: workoutLocation.city || '',
+          isExactShared: false,
+        }
+      : null;
+
+  const bookingData: Record<string, unknown> = {
     id: bookingRef.id,
     clientId,
     trainerId,
     packageId,
     planId: packageId,
+    packageName: planInfo.title,
     clientGender,
     trainerGender,
     sessionDate: admin.firestore.Timestamp.fromDate(sessionDate),
@@ -1603,8 +1636,8 @@ export const createBookingRequest = onCall(async (request) => {
     status: 'PENDING',
     paymentStatus: 'PENDING',
     gymId: gymId || null,
-    gymName: effectiveGymName,
-    gymAddress: effectiveGymAddress,
+    gymName: sanitizedWorkoutLocation ? null : effectiveGymName,
+    gymAddress: sanitizedWorkoutLocation ? null : effectiveGymAddress,
     gymLat: gymLat != null ? Number(gymLat) : null,
     gymLng: gymLng != null ? Number(gymLng) : null,
     gymMapsUrl: gymMapsUrl || null,
@@ -1618,12 +1651,16 @@ export const createBookingRequest = onCall(async (request) => {
     validityDays: planInfo.validityDays,
     clientName: clientName || clientData.displayName || 'Athlete',
     clientPhone: clientPhone || clientData.phoneNumber || '',
-    trainerName: trainerData.displayName || 'Trainer',
-    workoutType: workoutType || 'Personal Training',
+    trainerName: trainerData.displayName || trainerProfileData.fullName || rawData.trainerName || 'Trainer',
+    trainerPhotoUrl: trainerProfileData.photoUrl || trainerData.photoUrl || rawData.trainerPhotoUrl || null,
+    workoutType: workoutType || planInfo.title || 'Personal Training',
     notes: notes || '',
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   };
+  if (sanitizedWorkoutLocation) {
+    bookingData.workoutLocation = sanitizedWorkoutLocation;
+  }
 
   await bookingRef.set(bookingData);
 
@@ -1766,6 +1803,436 @@ export const trainerAcceptBookingRequest = onCall(async (request) => {
       holdMinutes: RESERVATION_HOLD_MINUTES,
     };
   });
+});
+
+function broadcastCityMatches(clientCityRaw: unknown, clientCityIdRaw: unknown, trainerData: Record<string, unknown>): boolean {
+  const norm = (val: unknown): string =>
+    String(val ?? '')
+      .trim()
+      .toLowerCase()
+      .replace(/^city_/, '')
+      .replace(/\bcity\b/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const clientTokens = [norm(clientCityRaw), norm(clientCityIdRaw)].filter(Boolean);
+  const trainerTokens = [
+    norm(trainerData.city),
+    norm(trainerData.cityId),
+    norm(trainerData.primaryCity),
+  ].filter(Boolean);
+
+  // If either side hasn't restricted to a specific city, allow broadcast matching cleanly.
+  if (clientTokens.length === 0 || trainerTokens.length === 0) return true;
+
+  for (const c of clientTokens) {
+    for (const t of trainerTokens) {
+      if (c === t || t.includes(c) || c.includes(t)) return true;
+    }
+  }
+  return false;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 5B-1. Fixed-Plan Broadcast Booking (Uber-style: Sent to All City Trainers; First Accepts Wins)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const createFixedPlanBroadcastBooking = onCall(async (request) => {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'User must be authenticated to create a booking request.');
+  }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
+
+  const clientId = request.auth.uid;
+  const rawData = request.data || {};
+  const packageId = String(rawData.packageId || '').trim();
+  const sessionDateIso = rawData.sessionDateIso || rawData.sessionDate;
+  const startTime = String(rawData.startTime || '').trim();
+  const endTime = String(rawData.endTime || '').trim();
+  const notes = typeof rawData.notes === 'string' ? rawData.notes.trim() : '';
+
+  if (!packageId || !sessionDateIso || !startTime || !endTime) {
+    throw new HttpsError(
+      'invalid-argument',
+      'Missing required booking parameters (packageId, sessionDateIso, startTime, endTime).'
+    );
+  }
+
+  const sessionDate = new Date(sessionDateIso);
+  if (Number.isNaN(sessionDate.getTime())) {
+    throw new HttpsError('invalid-argument', 'Invalid sessionDateIso format.');
+  }
+  const now = new Date();
+  if (sessionDate.getTime() < now.getTime() - 24 * 60 * 60 * 1000) {
+    throw new HttpsError('invalid-argument', 'Session date cannot be in the past.');
+  }
+
+  const planInfo = await getAuthoritativePackageInfo(packageId);
+  if (!planInfo) {
+    throw new HttpsError('invalid-argument', `Unknown or unapproved training package: ${packageId}.`);
+  }
+
+  const [clientUserSnap, clientProfileSnap] = await Promise.all([
+    db.collection('users').doc(clientId).get(),
+    db.collection('client_profiles').doc(clientId).get(),
+  ]);
+  if (!clientUserSnap.exists) {
+    throw new HttpsError('not-found', 'Client account not found.');
+  }
+
+  const clientData = clientUserSnap.data() || {};
+  const clientProfileData = clientProfileSnap.exists ? clientProfileSnap.data() || {} : {};
+  const clientGender = clientData.gender || null;
+  const clientName = String(rawData.clientName || clientData.displayName || 'Athlete').trim();
+  const clientPhone = String(rawData.clientPhone || clientData.phoneNumber || '').trim();
+
+  const rawLoc =
+    rawData.workoutLocation && typeof rawData.workoutLocation === 'object'
+      ? (rawData.workoutLocation as Record<string, unknown>)
+      : {};
+  const area = String(rawLoc.area || '').trim();
+  const city = String(rawLoc.city || clientData.city || clientProfileData.city || '').trim();
+  const cityId = String(rawData.cityId || clientProfileData.preferredCityId || '').trim();
+  const sanitizedWorkoutLocation = {
+    addressId: rawLoc.addressId ? String(rawLoc.addressId).trim() : null,
+    label: rawLoc.label ? String(rawLoc.label).trim() : null,
+    area,
+    city,
+    isExactShared: false,
+  };
+  const publicAreaCity = [area, city].filter(Boolean).join(', ') || 'Client Workout Area';
+
+  // Find ALL Admin-Approved, active coaches matching gender + city (ignoring time/hours filter)
+  const trainersSnap = await db
+    .collection('trainer_profiles')
+    .where('verificationStatus', '==', 'APPROVED')
+    .where('isActive', '==', true)
+    .get();
+
+  const matchedTrainerIds: string[] = [];
+  await Promise.all(
+    trainersSnap.docs.map(async (tpDoc) => {
+      const tId = tpDoc.id;
+      if (tId === clientId) return;
+      const tp = tpDoc.data() || {};
+      if (!broadcastCityMatches(city, cityId, tp)) return;
+
+      let trainerGender = tp.gender;
+      if (!trainerGender) {
+        try {
+          const tUserSnap = await db.collection('users').doc(tId).get();
+          trainerGender = tUserSnap.data()?.gender;
+        } catch {
+          // keep fallback
+        }
+      }
+      if (
+        !trainerAcceptsClientGender({
+          trainerPreference: tp.trainsGenderPreference,
+          trainerGender,
+          clientGender,
+        })
+      ) {
+        return;
+      }
+      matchedTrainerIds.push(tId);
+    })
+  );
+
+  const bookingRef = db.collection('bookings').doc();
+  const dateStr = sessionDate.toISOString().slice(0, 10);
+
+  const bookingData: Record<string, unknown> = {
+    id: bookingRef.id,
+    flowType: 'FIXED_PLAN_BROADCAST',
+    bookingMode: 'FIXED_PLAN_BROADCAST',
+    clientId,
+    trainerId: '',
+    trainerName: null,
+    trainerPhotoUrl: null,
+    trainerGender: null,
+    packageId,
+    planId: packageId,
+    packageName: planInfo.title,
+    clientGender,
+    sessionDate: admin.firestore.Timestamp.fromDate(sessionDate),
+    startTime,
+    endTime,
+    status: 'PENDING',
+    paymentStatus: 'PENDING',
+    gymId: null,
+    gymName: null,
+    gymAddress: null,
+    workoutLocation: sanitizedWorkoutLocation,
+    meetingLocation: publicAreaCity,
+    locationReference: publicAreaCity,
+    packagePrice: planInfo.price,
+    sessionsCount: planInfo.sessionsCount,
+    validityDays: planInfo.validityDays,
+    clientName,
+    clientPhone,
+    workoutType: String(rawData.workoutType || planInfo.title),
+    notes,
+    notifiedTrainerIds: matchedTrainerIds,
+    notifiedCount: matchedTrainerIds.length,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  };
+
+  await bookingRef.set(bookingData);
+
+  // Fan out privacy-safe request docs & notifications to all matched trainers
+  if (matchedTrainerIds.length > 0) {
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const ops: Array<(b: admin.firestore.WriteBatch) => void> = [];
+    for (const tId of matchedTrainerIds) {
+      const reqId = `${bookingRef.id}_${tId}`;
+      const reqRef = db.collection('booking_requests').doc(reqId);
+      const notifRef = db.collection('notifications').doc();
+
+      ops.push((b) => {
+        b.set(reqRef, {
+          id: reqId,
+          bookingId: bookingRef.id,
+          flowType: 'FIXED_PLAN_BROADCAST',
+          clientId,
+          trainerId: tId,
+          status: 'PENDING',
+          packageId,
+          packageName: planInfo.title,
+          packagePrice: planInfo.price,
+          sessionsCount: planInfo.sessionsCount,
+          validityDays: planInfo.validityDays,
+          sessionDate: admin.firestore.Timestamp.fromDate(sessionDate),
+          startTime,
+          endTime,
+          area,
+          city,
+          meetingLocation: publicAreaCity,
+          notes,
+          expiresAt: admin.firestore.Timestamp.fromDate(expiresAt),
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        b.set(notifRef, {
+          id: notifRef.id,
+          userId: tId,
+          title: 'New Fixed-Plan Request ⚡',
+          body: `${planInfo.title} (${planInfo.sessionsCount} sessions) · ${dateStr} at ${startTime} in ${publicAreaCity}. First coach to accept gets assigned!`,
+          type: 'BOOKING_BROADCAST_NEW',
+          isRead: false,
+          data: {
+            bookingId: bookingRef.id,
+            requestId: reqId,
+            flowType: 'FIXED_PLAN_BROADCAST',
+            packageId,
+            packageName: planInfo.title,
+            sessionDate: dateStr,
+            startTime,
+            area,
+            city,
+          },
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      });
+    }
+
+    // Firestore batches allow up to 500 writes (each op does 2 writes => chunks of 200)
+    for (let i = 0; i < ops.length; i += 200) {
+      const batch = db.batch();
+      const slice = ops.slice(i, i + 200);
+      for (const fn of slice) fn(batch);
+      await batch.commit();
+    }
+  }
+
+  return {
+    success: true,
+    bookingId: bookingRef.id,
+    notifiedCount: matchedTrainerIds.length,
+    status: 'PENDING',
+  };
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 5B-2. First Trainer Accepts Fixed-Plan Broadcast (Atomic First-Wins Claim)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const respondFixedPlanBroadcastBooking = onCall(async (request) => {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'Trainer must be authenticated.');
+  }
+  await assertNotSuspended(db, request.auth.uid, request.auth.token);
+
+  const trainerUid = request.auth.uid;
+  const bookingId = String(request.data?.bookingId || '').trim();
+  const action = String(request.data?.action || 'ACCEPT').trim().toUpperCase();
+
+  if (!bookingId) {
+    throw new HttpsError('invalid-argument', 'bookingId is required.');
+  }
+  if (action !== 'ACCEPT' && action !== 'DECLINE') {
+    throw new HttpsError('invalid-argument', 'action must be ACCEPT or DECLINE.');
+  }
+
+  const [tpSnap, tUserSnap] = await Promise.all([
+    db.collection('trainer_profiles').doc(trainerUid).get(),
+    db.collection('users').doc(trainerUid).get(),
+  ]);
+  if (!tpSnap.exists) {
+    throw new HttpsError('not-found', 'Trainer profile not found.');
+  }
+  const tp = tpSnap.data() || {};
+  const tUser = tUserSnap.exists ? tUserSnap.data() || {} : {};
+  if (action === 'ACCEPT' && (tp.verificationStatus !== 'APPROVED' || tp.isActive !== true)) {
+    throw new HttpsError('failed-precondition', 'Only approved active trainers can accept bookings.');
+  }
+
+  const trainerName = String(
+    tUser.displayName || tp.fullName || tp.displayName || 'Personal Coach'
+  ).trim();
+  const trainerPhotoUrl = (tp.photoUrl || tUser.photoUrl || null) as string | null;
+  const trainerGender = (tUser.gender || tp.gender || null) as string | null;
+
+  const reqDocId = `${bookingId}_${trainerUid}`;
+  const txResult = await db.runTransaction(async (transaction) => {
+    const bookingRef = db.collection('bookings').doc(bookingId);
+    const reqRef = db.collection('booking_requests').doc(reqDocId);
+    const [bookingSnap, reqSnap] = await Promise.all([
+      transaction.get(bookingRef),
+      transaction.get(reqRef),
+    ]);
+
+    if (!bookingSnap.exists) {
+      throw new HttpsError('not-found', 'Booking request not found.');
+    }
+    const booking = bookingSnap.data() || {};
+
+    if (action === 'DECLINE') {
+      if (reqSnap.exists) {
+        transaction.update(reqRef, {
+          status: 'DECLINED',
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
+      return { declined: true, bookingId, trainerName };
+    }
+
+    const notifiedList = Array.isArray(booking.notifiedTrainerIds)
+      ? booking.notifiedTrainerIds.map((x: unknown) => String(x))
+      : [];
+    const isInvited = reqSnap.exists || notifiedList.includes(trainerUid);
+    if (!isInvited) {
+      throw new HttpsError('permission-denied', 'You were not notified for this booking request.');
+    }
+
+    if (
+      !trainerAcceptsClientGender({
+        trainerPreference: tp.trainsGenderPreference,
+        trainerGender,
+        clientGender: booking.clientGender,
+      })
+    ) {
+      throw new HttpsError(
+        'permission-denied',
+        'This client does not match your gender preference.'
+      );
+    }
+
+    if (booking.status !== 'PENDING' || (booking.trainerId && String(booking.trainerId).trim() !== '')) {
+      if (reqSnap.exists && reqSnap.data()?.status === 'PENDING') {
+        transaction.update(reqRef, {
+          status: 'TAKEN_BY_OTHER',
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
+      throw new HttpsError('already-exists', 'Another coach already accepted this booking.');
+    }
+
+    const expiresAt = new Date(Date.now() + RESERVATION_HOLD_MINUTES * 60 * 1000);
+    transaction.update(bookingRef, {
+      trainerId: trainerUid,
+      trainerName,
+      trainerPhotoUrl,
+      trainerGender: trainerGender || booking.clientGender || 'MALE',
+      status: 'RESERVED',
+      paymentStatus: 'PENDING',
+      reservedAt: admin.firestore.FieldValue.serverTimestamp(),
+      acceptedAt: admin.firestore.FieldValue.serverTimestamp(),
+      expiresAt: admin.firestore.Timestamp.fromDate(expiresAt),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    if (reqSnap.exists) {
+      transaction.update(reqRef, {
+        status: 'ACCEPTED',
+        acceptedAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    }
+
+    const dateStr = booking.sessionDate?.toDate
+      ? booking.sessionDate.toDate().toISOString().slice(0, 10)
+      : '';
+    const clientNotifRef = db.collection('notifications').doc();
+    transaction.set(clientNotifRef, {
+      id: clientNotifRef.id,
+      userId: booking.clientId,
+      title: 'Coach Assigned! ⚡',
+      body: `${trainerName} accepted your ${booking.packageName || 'training'} booking (${dateStr} · ${booking.startTime}). Tap to pay within 15 mins to confirm!`,
+      type: 'BOOKING_TRAINER_ASSIGNED',
+      isRead: false,
+      data: {
+        bookingId,
+        trainerId: trainerUid,
+        trainerName,
+        packageId: booking.packageId || '',
+        status: 'RESERVED',
+        expiresAt: expiresAt.toISOString(),
+      },
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    return {
+      declined: false,
+      bookingId,
+      trainerName,
+      expiresAtIso: expiresAt.toISOString(),
+    };
+  });
+
+  if (txResult.declined) {
+    return { success: true, bookingId, status: 'DECLINED' };
+  }
+
+  // Close all other trainers' pending broadcast requests for this booking
+  const otherReqsSnap = await db
+    .collection('booking_requests')
+    .where('bookingId', '==', bookingId)
+    .where('status', '==', 'PENDING')
+    .get();
+  if (!otherReqsSnap.empty) {
+    const docs = otherReqsSnap.docs.filter((d) => d.id !== reqDocId);
+    for (let i = 0; i < docs.length; i += 400) {
+      const batch = db.batch();
+      for (const docSnap of docs.slice(i, i + 400)) {
+        batch.update(docSnap.ref, {
+          status: 'TAKEN_BY_OTHER',
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  }
+
+  return {
+    success: true,
+    bookingId,
+    trainerId: trainerUid,
+    trainerName,
+    status: 'RESERVED',
+    expiresAt: txResult.expiresAtIso,
+  };
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2118,6 +2585,25 @@ export const confirmBookingPayment = onCall(async (request) => {
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
 
+    // Notify assigned trainer that payment succeeded & details are unlocked
+    if (booking.trainerId && String(booking.trainerId).trim().length > 0) {
+      const trainerNotifRef = db.collection('notifications').doc();
+      transaction.set(trainerNotifRef, {
+        id: trainerNotifRef.id,
+        userId: String(booking.trainerId),
+        title: 'Payment Confirmed · Booking Active 🎉',
+        body: `${booking.clientName || 'Client'} completed payment for ${booking.packageName || 'Personal Training'}. Client details & exact location are now unlocked in Bookings.`,
+        type: 'BOOKING_PAYMENT_CONFIRMED',
+        isRead: false,
+        data: {
+          bookingId,
+          clientId: booking.clientId,
+          status: 'CONFIRMED',
+        },
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    }
+
     // Update slot lock to CONFIRMED
     const dateKey = booking.sessionDate.toDate().toISOString().slice(0, 10);
     const safeTimeKey = (booking.startTime || '').replace(/[^a-zA-Z0-9]/g, '');
@@ -2140,6 +2626,16 @@ export const confirmBookingPayment = onCall(async (request) => {
       paymentStatus: 'COMPLETED',
     };
   });
+
+  // Unlock exact workout address onto the booking strictly after payment confirmation
+  await revealWorkoutLocationAfterPayment(db, bookingId);
+
+  return {
+    success: true,
+    bookingId,
+    status: 'CONFIRMED',
+    paymentStatus: 'COMPLETED',
+  };
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

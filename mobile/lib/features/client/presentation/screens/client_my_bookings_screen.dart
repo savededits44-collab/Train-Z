@@ -8,6 +8,7 @@ import '../../../../shared/models/booking_model.dart';
 import '../../../../shared/models/notification_model.dart';
 import '../../../../shared/models/review_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/design_system.dart';
 import '../widgets/client_review_modal.dart';
 import 'client_booking_confirmation_screen.dart';
 import 'client_booking_detail_screen.dart';
@@ -35,11 +36,24 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final _firestoreService = FirestoreService();
+  late Stream<List<BookingModel>> _bookingsStream;
+  bool _didAutoSelectInitialTab = false;
+  bool _userChangedTab = false;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
+    _bookingsStream = _firestoreService.streamClientBookings(widget.clientId);
+  }
+
+  @override
+  void didUpdateWidget(covariant ClientMyBookingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.clientId != widget.clientId) {
+      _didAutoSelectInitialTab = false;
+      _bookingsStream = _firestoreService.streamClientBookings(widget.clientId);
+    }
   }
 
   @override
@@ -129,9 +143,10 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
         const SizedBox(height: 6),
         Expanded(
           child: StreamBuilder<List<BookingModel>>(
-            stream: _firestoreService.streamClientBookings(widget.clientId),
+            stream: _bookingsStream,
             builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  !snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator(color: kDark));
               }
 
@@ -142,6 +157,17 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
               final pending = allBookings.where((b) => b.isPending).toList();
               final completed = allBookings.where((b) => b.isCompleted).toList();
               final cancelled = allBookings.where((b) => b.isCancelled).toList();
+
+              if (!_didAutoSelectInitialTab && !_userChangedTab && allBookings.isNotEmpty) {
+                _didAutoSelectInitialTab = true;
+                if (upcoming.isEmpty && pending.isNotEmpty && _tabController.index == 0) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && !_userChangedTab && _tabController.index == 0) {
+                      _tabController.animateTo(1);
+                    }
+                  });
+                }
+              }
 
               return Column(
                 children: [
@@ -154,6 +180,7 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
                     ),
                     child: TabBar(
                       controller: _tabController,
+                      onTap: (_) => _userChangedTab = true,
                       indicator: BoxDecoration(
                         color: kDark,
                         borderRadius: BorderRadius.circular(10),
@@ -196,6 +223,7 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
                           isUpcomingTab: true,
                           sf: sf,
                           hPad: hPad,
+                          pendingCount: pending.length,
                         ),
                         _buildBookingsList(
                           bookings: pending,
@@ -233,7 +261,7 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
     );
 
     if (widget.isEmbedded) {
-      return Container(color: Colors.white, child: content);
+      return Material(color: Colors.white, child: content);
     }
 
     return Scaffold(
@@ -322,9 +350,15 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
     required bool isUpcomingTab,
     required double sf,
     required double hPad,
+    int pendingCount = 0,
   }) {
     if (bookings.isEmpty) {
-      return _buildEmptyState(emptyTitle, emptySubtitle, sf);
+      return _buildEmptyState(
+        emptyTitle,
+        emptySubtitle,
+        sf,
+        pendingCount: isUpcomingTab ? pendingCount : 0,
+      );
     }
 
     return ListView.separated(
@@ -342,10 +376,15 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
     return InkWell(
       onTap: () {
         HapticFeedback.lightImpact();
+        final openConfirmation =
+            booking.status == BookingStatus.pending ||
+            (booking.status == BookingStatus.reserved && !booking.isReservationExpired);
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => ClientBookingDetailScreen(booking: booking),
+            builder: (_) => openConfirmation
+                ? ClientBookingConfirmationScreen(booking: booking)
+                : ClientBookingDetailScreen(booking: booking),
           ),
         );
       },
@@ -373,19 +412,24 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
                 CircleAvatar(
                   radius: 22,
                   backgroundColor: kDark,
-                  backgroundImage: booking.trainerPhotoUrl != null &&
-                          booking.trainerPhotoUrl!.isNotEmpty
-                      ? NetworkImage(booking.trainerPhotoUrl!)
-                      : null,
-                  child: booking.trainerPhotoUrl == null ||
-                          booking.trainerPhotoUrl!.isEmpty
-                      ? Text(
-                          booking.displayTrainerName.isNotEmpty
-                              ? booking.displayTrainerName[0].toUpperCase()
-                              : 'C',
-                          style: const TextStyle(fontFamily: 'Outfit', color: kLime, fontWeight: FontWeight.w600),
-                        )
-                      : null,
+                  backgroundImage: booking.isAwaitingTrainerAssignment
+                      ? null
+                      : resolveAppImageProvider(booking.trainerPhotoUrl),
+                  child: booking.isAwaitingTrainerAssignment
+                      ? const Icon(Iconsax.flash_1, color: kLime, size: 18)
+                      : (booking.trainerPhotoUrl == null ||
+                              booking.trainerPhotoUrl!.isEmpty
+                          ? Text(
+                              booking.displayTrainerName.isNotEmpty
+                                  ? booking.displayTrainerName[0].toUpperCase()
+                                  : 'C',
+                              style: const TextStyle(
+                                fontFamily: 'Outfit',
+                                color: kLime,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            )
+                          : null),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -435,31 +479,58 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
 
             // Date, Time & 60-Min Structure
             Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                const Icon(Iconsax.calendar_1, size: 14, color: kDark),
-                const SizedBox(width: 6),
-                Text(
-                  _formatDate(booking.sessionDate),
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: (11.5 * sf).clamp(10.5, 12.5),
-                    fontWeight: FontWeight.w600,
-                    color: kDark,
+                Expanded(
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Iconsax.calendar_1, size: 14, color: kDark),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              _formatDate(booking.sessionDate),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: (11.5 * sf).clamp(10.5, 12.5),
+                                fontWeight: FontWeight.w600,
+                                color: kDark,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Iconsax.clock, size: 14, color: kDark),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              '${booking.startTime} - ${booking.endTime}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: (11.5 * sf).clamp(10.5, 12.5),
+                                fontWeight: FontWeight.w600,
+                                color: kDark,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 12),
-                const Icon(Iconsax.clock, size: 14, color: kDark),
-                const SizedBox(width: 6),
-                Text(
-                  '${booking.startTime} - ${booking.endTime}',
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: (11.5 * sf).clamp(10.5, 12.5),
-                    fontWeight: FontWeight.w600,
-                    color: kDark,
-                  ),
-                ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
@@ -476,14 +547,14 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
 
             const SizedBox(height: 8),
 
-            // Commercial Gym Location
+            // Location Row
             Row(
               children: [
-                const Icon(Icons.fitness_center_rounded, size: 14, color: kDark),
+                const Icon(Iconsax.location, size: 14, color: kDark),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    booking.displayGymName,
+                    booking.displayLocation,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -555,21 +626,28 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.timer_outlined, size: 15, color: Color(0xFFB45309)),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Coach Accepted • 15m Hold Active',
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: (11.5 * sf).clamp(10.5, 12.5),
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF92400E),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            const Icon(Icons.timer_outlined, size: 15, color: Color(0xFFB45309)),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                'Coach Accepted • 15m Hold Active',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: 'Outfit',
+                                  fontSize: (11.5 * sf).clamp(10.5, 12.5),
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF92400E),
+                                ),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
@@ -605,7 +683,9 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
                     const SizedBox(width: 5),
                     Expanded(
                       child: Text(
-                        'Request sent to coach. Awaiting coach acceptance.',
+                        booking.isAwaitingTrainerAssignment
+                            ? 'Sent to approved coaches in your city. First coach to accept gets assigned!'
+                            : 'Request sent to coach. Awaiting coach acceptance.',
                         style: TextStyle(
                           fontFamily: 'Outfit',
                           fontSize: (10.0 * sf).clamp(9.0, 11.0),
@@ -821,16 +901,21 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  booking.bookingReference,
-                  style: const TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF9CA3AF),
-                    letterSpacing: 0.5,
+                Flexible(
+                  child: Text(
+                    booking.bookingReference,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF9CA3AF),
+                      letterSpacing: 0.5,
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   '60-Min Training',
                   style: TextStyle(
@@ -891,7 +976,9 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
-        booking.displayStatus,
+        booking.isAwaitingTrainerAssignment
+            ? 'Finding Coach'
+            : booking.displayStatus,
         style: TextStyle(
           fontFamily: 'Outfit',
           fontSize: 10,
@@ -902,7 +989,12 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
     );
   }
 
-  Widget _buildEmptyState(String title, String subtitle, double sf) {
+  Widget _buildEmptyState(
+    String title,
+    String subtitle,
+    double sf, {
+    int pendingCount = 0,
+  }) {
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
       child: Column(
@@ -936,7 +1028,28 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
               height: 1.4,
             ),
           ),
-          const SizedBox(height: 20),
+          if (pendingCount > 0) ...[
+            const SizedBox(height: 18),
+            ElevatedButton(
+              onPressed: () {
+                _userChangedTab = true;
+                _tabController.animateTo(1);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: kLime,
+                foregroundColor: kDark,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                elevation: 0,
+              ),
+              child: Text(
+                'View Pending ($pendingCount)',
+                style: const TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600, fontSize: 13),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ] else
+            const SizedBox(height: 20),
           ElevatedButton(
             onPressed: widget.onBookNew,
             style: ElevatedButton.styleFrom(

@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/utils/firestore_id_generator.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/conversation_model.dart';
 
 /// Exception thrown when an unauthorized user attempts to access or create a conversation.
@@ -268,25 +269,26 @@ class ChatService {
   /// Streams real-time conversations for a specific client.
   Stream<List<ConversationModel>> streamClientConversations(String clientId) {
     if (_firestore == null || clientId.trim().isEmpty) {
-      return Stream.value([]);
+      return replayValueStream(const []);
     }
 
-    return _firestore!
+    final query = _firestore!
         .collection(FirestoreCollections.conversations)
-        .where('clientId', isEqualTo: clientId)
-        .snapshots()
-        .map((snap) {
-      final list = snap.docs
-          .where((d) => d.data()['isInstantBookingAlert'] != true)
-          .map((d) => ConversationModel.fromDocument(d))
-          .toList();
-      // Sort in memory by updatedAt / lastMessageAt descending
-      list.sort((a, b) {
-        final aTime = a.updatedAt ?? a.lastMessageAt ?? a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final bTime = b.updatedAt ?? b.lastMessageAt ?? b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return bTime.compareTo(aTime);
+        .where('clientId', isEqualTo: clientId);
+    return createReplayBroadcastStream(() {
+      return query.snapshots().map((snap) {
+        final list = snap.docs
+            .where((d) => d.data()['isInstantBookingAlert'] != true)
+            .map((d) => ConversationModel.fromDocument(d))
+            .toList();
+        // Sort in memory by updatedAt / lastMessageAt descending
+        list.sort((a, b) {
+          final aTime = a.updatedAt ?? a.lastMessageAt ?? a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          final bTime = b.updatedAt ?? b.lastMessageAt ?? b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          return bTime.compareTo(aTime);
+        });
+        return list;
       });
-      return list;
     });
   }
 
@@ -299,28 +301,29 @@ class ChatService {
         final bTime = b.updatedAt ?? b.lastMessageAt ?? b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
         return bTime.compareTo(aTime);
       });
-      return Stream.value(List.unmodifiable(list));
+      return replayValueStream(List.unmodifiable(list));
     }
 
     if (_firestore == null || trainerId.trim().isEmpty) {
-      return Stream.value([]);
+      return replayValueStream(const []);
     }
 
-    return _firestore!
+    final query = _firestore!
         .collection(FirestoreCollections.conversations)
-        .where('trainerId', isEqualTo: trainerId)
-        .snapshots()
-        .map((snap) {
-      final list = snap.docs
-          .where((d) => d.data()['isInstantBookingAlert'] != true)
-          .map((d) => ConversationModel.fromDocument(d))
-          .toList();
-      list.sort((a, b) {
-        final aTime = a.updatedAt ?? a.lastMessageAt ?? a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final bTime = b.updatedAt ?? b.lastMessageAt ?? b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return bTime.compareTo(aTime);
+        .where('trainerId', isEqualTo: trainerId);
+    return createReplayBroadcastStream(() {
+      return query.snapshots().map((snap) {
+        final list = snap.docs
+            .where((d) => d.data()['isInstantBookingAlert'] != true)
+            .map((d) => ConversationModel.fromDocument(d))
+            .toList();
+        list.sort((a, b) {
+          final aTime = a.updatedAt ?? a.lastMessageAt ?? a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          final bTime = b.updatedAt ?? b.lastMessageAt ?? b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          return bTime.compareTo(aTime);
+        });
+        return list;
       });
-      return list;
     });
   }
 
@@ -329,22 +332,23 @@ class ChatService {
     if (_isTestMode) {
       final msgs = _testMessages[conversationId] ?? [];
       final limited = msgs.length > limit ? msgs.sublist(msgs.length - limit) : msgs;
-      return Stream.value(List.unmodifiable(limited));
+      return replayValueStream(List.unmodifiable(limited));
     }
 
     if (_firestore == null || conversationId.trim().isEmpty) {
-      return Stream.value([]);
+      return replayValueStream(const []);
     }
 
-    return _firestore!
+    final query = _firestore!
         .collection(FirestoreCollections.conversations)
         .doc(conversationId)
         .collection(FirestoreCollections.messages)
         .orderBy('createdAt', descending: false)
-        .limit(limit)
-        .snapshots()
-        .map((snap) {
-      return snap.docs.map((d) => ChatMessageModel.fromDocument(d)).toList();
+        .limit(limit);
+    return createReplayBroadcastStream(() {
+      return query.snapshots().map((snap) {
+        return snap.docs.map((d) => ChatMessageModel.fromDocument(d)).toList();
+      });
     });
   }
 
@@ -384,15 +388,19 @@ class ChatService {
 
   /// Streams the total unread message count for a client.
   Stream<int> streamClientTotalUnreadCount(String clientId) {
-    return streamClientConversations(clientId).map((conversations) {
-      return conversations.fold<int>(0, (total, conv) => total + conv.clientUnreadCount);
+    return createReplayBroadcastStream(() {
+      return streamClientConversations(clientId).map((conversations) {
+        return conversations.fold<int>(0, (total, conv) => total + conv.clientUnreadCount);
+      });
     });
   }
 
   /// Streams the total unread message count for a trainer across all active client conversations.
   Stream<int> streamTrainerTotalUnreadCount(String trainerId) {
-    return streamTrainerConversations(trainerId).map((conversations) {
-      return conversations.fold<int>(0, (total, conv) => total + conv.trainerUnreadCount);
+    return createReplayBroadcastStream(() {
+      return streamTrainerConversations(trainerId).map((conversations) {
+        return conversations.fold<int>(0, (total, conv) => total + conv.trainerUnreadCount);
+      });
     });
   }
 

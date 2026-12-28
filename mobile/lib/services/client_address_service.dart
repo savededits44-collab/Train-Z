@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/client_address_model.dart';
 
 /// Firestore service managing private client workout addresses using the
@@ -63,13 +64,16 @@ class ClientAddressService {
 
   /// Real-time stream of a client's saved addresses (default first, newest next).
   Stream<List<ClientAddressModel>> streamAddresses(String uid) {
-    if (uid.trim().isEmpty) return Stream.value(const []);
+    if (uid.trim().isEmpty) return replayValueStream(const []);
     try {
-      return _docRef(uid).snapshots().map(
-            (snap) => _parseAddressesDoc(snap.data()),
-          );
+      final docRef = _docRef(uid);
+      return createReplayBroadcastStream(() {
+        return docRef.snapshots().map(
+              (snap) => _parseAddressesDoc(snap.data()),
+            );
+      });
     } catch (_) {
-      return Stream.value(const []);
+      return replayValueStream(const []);
     }
   }
 
@@ -163,7 +167,47 @@ class ClientAddressService {
       return result;
     });
 
+    if (saved.isDefault) {
+      await _syncDefaultAddressToPaidBookings(uid: uid, address: saved);
+    }
     return saved;
+  }
+
+  /// Syncs an updated default workout address ONLY to already-paid (`CONFIRMED`)
+  /// bookings where exact address sharing is already active.
+  Future<void> _syncDefaultAddressToPaidBookings({
+    required String uid,
+    required ClientAddressModel address,
+  }) async {
+    try {
+      final snap = await _firestore
+          .collection(FirestoreCollections.bookings)
+          .where('clientId', isEqualTo: uid)
+          .where('status', isEqualTo: 'CONFIRMED')
+          .get();
+      if (snap.docs.isEmpty) return;
+      final batch = _firestore.batch();
+      final publicMap = address.toPublicBookingMap();
+      for (final d in snap.docs) {
+        final data = d.data();
+        if (data['workoutLocation'] is Map) {
+          final existing = Map<String, dynamic>.from(data['workoutLocation'] as Map);
+          final shared = existing['isExactShared'] == true;
+          batch.update(d.reference, {
+            'workoutLocation': {
+              ...publicMap,
+              'isExactShared': shared,
+              if (shared) 'fullAddress': address.fullAddress,
+            },
+            if (shared) 'exactAddress': address.fullAddress,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
+    } catch (_) {
+      // Best-effort propagation
+    }
   }
 
   /// Atomically sets [addressId] as the sole default address.
@@ -196,6 +240,11 @@ class ClientAddressService {
         'updatedAt': FieldValue.serverTimestamp(),
       });
     });
+
+    final updatedDefault = await getDefaultAddress(uid);
+    if (updatedDefault != null) {
+      await _syncDefaultAddressToPaidBookings(uid: uid, address: updatedDefault);
+    }
   }
 
   /// Atomically deletes [addressId]. If it was the default, promotes another address.

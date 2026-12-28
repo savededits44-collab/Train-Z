@@ -6,6 +6,7 @@ import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
 import '../core/utils/date_time_utils.dart';
 import '../core/utils/firestore_id_generator.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/session_credit_model.dart';
 import '../shared/models/user_model.dart';
 
@@ -62,54 +63,58 @@ class CreditService {
 
   /// Real-time stream of a client's credit account (Restricted to authenticated owner or admin)
   Stream<SessionCreditModel?> streamClientCredits(String clientId) {
-    if (clientId.trim().isEmpty) return Stream.value(null);
+    if (clientId.trim().isEmpty) return replayValueStream(null);
     final currentUid = _currentAuthUid;
     if (currentUid != null && currentUid.isNotEmpty && currentUid != clientId) {
-      return Stream.value(null);
+      return replayValueStream(null);
     }
     final fs = _firestore;
     if (fs == null) {
-      return Stream.value(_mockCredits[clientId] ?? SessionCreditModel(clientId: clientId));
+      return replayValueStream(_mockCredits[clientId] ?? SessionCreditModel(clientId: clientId));
     }
     try {
-      return fs
+      final docRef = fs
           .collection(FirestoreCollections.sessionCredits)
-          .doc(clientId)
-          .snapshots()
-          .map((snap) {
-        if (!snap.exists || snap.data() == null) {
+          .doc(clientId);
+      return createReplayBroadcastStream(() {
+        return docRef.snapshots().map((snap) {
+          if (!snap.exists || snap.data() == null) {
+            return _mockCredits[clientId] ?? SessionCreditModel(clientId: clientId);
+          }
+          final model = SessionCreditModel.fromDocument(snap);
+          _mockCredits[clientId] = model;
+          return model;
+        }).handleError((_) {
           return _mockCredits[clientId] ?? SessionCreditModel(clientId: clientId);
-        }
-        final model = SessionCreditModel.fromDocument(snap);
-        _mockCredits[clientId] = model;
-        return model;
-      }).handleError((_) {
-        return _mockCredits[clientId] ?? SessionCreditModel(clientId: clientId);
+        });
       });
     } catch (_) {
-      return Stream.value(_mockCredits[clientId] ?? SessionCreditModel(clientId: clientId));
+      return replayValueStream(_mockCredits[clientId] ?? SessionCreditModel(clientId: clientId));
     }
   }
 
   /// Real-time stream of immutable credit transaction history (Restricted to authenticated owner or admin)
   Stream<List<CreditTransactionModel>> streamCreditTransactions(String clientId) {
-    if (clientId.trim().isEmpty) return Stream.value(<CreditTransactionModel>[]);
+    if (clientId.trim().isEmpty) return replayValueStream(<CreditTransactionModel>[]);
     final currentUid = _currentAuthUid;
     if (currentUid != null && currentUid.isNotEmpty && currentUid != clientId) {
-      return Stream.value(<CreditTransactionModel>[]);
+      return replayValueStream(<CreditTransactionModel>[]);
     }
     final fs = _firestore;
-    if (fs == null) return Stream.value(<CreditTransactionModel>[]);
+    if (fs == null) return replayValueStream(<CreditTransactionModel>[]);
     try {
-      return fs
+      final query = fs
           .collection(FirestoreCollections.sessionCredits)
           .doc(clientId)
           .collection(FirestoreCollections.creditTransactions)
-          .orderBy('timestamp', descending: true)
-          .snapshots()
-          .map((snap) => snap.docs.map((d) => CreditTransactionModel.fromDocument(d)).toList());
+          .orderBy('timestamp', descending: true);
+      return createReplayBroadcastStream(() {
+        return query
+            .snapshots()
+            .map((snap) => snap.docs.map((d) => CreditTransactionModel.fromDocument(d)).toList());
+      });
     } catch (_) {
-      return Stream.value(<CreditTransactionModel>[]);
+      return replayValueStream(<CreditTransactionModel>[]);
     }
   }
 

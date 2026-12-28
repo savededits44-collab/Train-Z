@@ -4,6 +4,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/client_address_model.dart';
 import '../shared/models/instant_booking_models.dart';
 import '../shared/models/trainer_profile_model.dart';
@@ -590,131 +591,144 @@ class InstantBookingService {
   /// Client real-time status stream.
   Stream<InstantBookingStatusSnapshot?> streamBookingStatus(String bookingId) {
     final fs = _firestore;
-    if (fs == null || bookingId.trim().isEmpty) return Stream.value(null);
+    if (fs == null || bookingId.trim().isEmpty) return replayValueStream(null);
 
     if (!useDirectFirestoreMode) {
-      return fs
+      final docRef = fs
           .collection(FirestoreCollections.bookings)
-          .doc(bookingId)
-          .snapshots()
-          .map((snap) => snap.exists
-              ? InstantBookingStatusSnapshot.fromDocument(snap)
-              : null);
+          .doc(bookingId);
+      return createReplayBroadcastStream(() {
+        return docRef.snapshots().map((snap) => snap.exists
+            ? InstantBookingStatusSnapshot.fromDocument(snap)
+            : null);
+      });
     }
 
     final clientId = FirebaseAuth.instance.currentUser?.uid ?? '';
-    if (clientId.isEmpty) return Stream.value(null);
+    if (clientId.isEmpty) return replayValueStream(null);
 
-    final controller = StreamController<InstantBookingStatusSnapshot?>.broadcast();
-    bool finalizing = false;
+    return createReplayBroadcastStream(() {
+      late StreamController<InstantBookingStatusSnapshot?> controller;
+      StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? stateSub;
+      StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? replySub;
+      bool finalizing = false;
 
-    final stateSub = _activeStateRef(clientId).snapshots().listen(
-      (snap) {
-        final data = snap.data();
-        if (data == null || data['bookingId'] != bookingId) {
-          controller.add(null);
-          return;
-        }
-        controller.add(
-          InstantBookingStatusSnapshot.fromMap(data, bookingId: bookingId),
-        );
-      },
-      onError: controller.addError,
-    );
+      controller = StreamController<InstantBookingStatusSnapshot?>(
+        onListen: () {
+          stateSub = _activeStateRef(clientId).snapshots().listen(
+            (snap) {
+              if (controller.isClosed) return;
+              final data = snap.data();
+              if (data == null || data['bookingId'] != bookingId) {
+                controller.add(null);
+                return;
+              }
+              controller.add(
+                InstantBookingStatusSnapshot.fromMap(data, bookingId: bookingId),
+              );
+            },
+            onError: (Object err, StackTrace st) {
+              if (!controller.isClosed) controller.addError(err, st);
+            },
+          );
 
-    // Watch trainer replies on `conversations` where `clientId == uid` (single-field query).
-    final replySub = fs
-        .collection(FirestoreCollections.conversations)
-        .where('clientId', isEqualTo: clientId)
-        .snapshots()
-        .listen((snap) async {
-      if (finalizing) return;
-      final accepts = snap.docs.where((d) {
-        final m = d.data();
-        return m['isInstantBookingAlert'] == true &&
-            m['instantBookingId'] == bookingId &&
-            m['instantStatus'] == 'ACCEPTED';
-      }).toList();
-      if (accepts.isEmpty) return;
+          // Watch trainer replies on `conversations` where `clientId == uid` (single-field query).
+          replySub = fs
+              .collection(FirestoreCollections.conversations)
+              .where('clientId', isEqualTo: clientId)
+              .snapshots()
+              .listen((snap) async {
+            if (finalizing) return;
+            final accepts = snap.docs.where((d) {
+              final m = d.data();
+              return m['isInstantBookingAlert'] == true &&
+                  m['instantBookingId'] == bookingId &&
+                  m['instantStatus'] == 'ACCEPTED';
+            }).toList();
+            if (accepts.isEmpty) return;
 
-      accepts.sort((a, b) {
-        final ta = a.data()['updatedAt'];
-        final tb = b.data()['updatedAt'];
-        final da = ta is Timestamp ? ta.toDate() : DateTime.now();
-        final db = tb is Timestamp ? tb.toDate() : DateTime.now();
-        return da.compareTo(db);
-      });
+            accepts.sort((a, b) {
+              final ta = a.data()['updatedAt'];
+              final tb = b.data()['updatedAt'];
+              final da = ta is Timestamp ? ta.toDate() : DateTime.now();
+              final db = tb is Timestamp ? tb.toDate() : DateTime.now();
+              return da.compareTo(db);
+            });
 
-      final winnerDoc = accepts.first.data();
-      finalizing = true;
-      try {
-        await _finalizeDirectMatch(
-          clientId: clientId,
-          bookingId: bookingId,
-          alertDoc: winnerDoc,
-        );
-      } catch (e) {
-        debugPrint('Direct instant match finalize error: $e');
-        finalizing = false;
-      }
+            final winnerDoc = accepts.first.data();
+            finalizing = true;
+            try {
+              await _finalizeDirectMatch(
+                clientId: clientId,
+                bookingId: bookingId,
+                alertDoc: winnerDoc,
+              );
+            } catch (e) {
+              debugPrint('Direct instant match finalize error: $e');
+              finalizing = false;
+            }
+          });
+        },
+        onCancel: () async {
+          await stateSub?.cancel();
+          await replySub?.cancel();
+        },
+      );
+
+      return controller.stream;
     });
-
-    controller.onCancel = () async {
-      await stateSub.cancel();
-      await replySub.cancel();
-    };
-
-    return controller.stream;
   }
 
   /// Trainer real-time listener for incoming pending Instant Booking siren alerts.
   Stream<List<InstantBookingAlert>> streamTrainerPendingAlerts(String trainerId) {
     final fs = _firestore;
-    if (fs == null || trainerId.trim().isEmpty) return Stream.value(const []);
+    if (fs == null || trainerId.trim().isEmpty) return replayValueStream(const []);
 
     if (!useDirectFirestoreMode) {
-      return fs
+      final query = fs
           .collection(FirestoreCollections.bookingRequests)
           .where('trainerId', isEqualTo: trainerId)
           .where('flowType', isEqualTo: 'INSTANT')
-          .where('status', isEqualTo: 'PENDING')
-          .snapshots()
-          .map((snap) {
-        final now = DateTime.now();
-        final list = snap.docs
-            .map((d) => InstantBookingAlert.fromDocument(d))
-            .where((a) => a.expiresAt.isAfter(now))
-            .toList();
-        list.sort((a, b) => a.expiresAt.compareTo(b.expiresAt));
-        return list;
+          .where('status', isEqualTo: 'PENDING');
+      return createReplayBroadcastStream(() {
+        return query.snapshots().map((snap) {
+          final now = DateTime.now();
+          final list = snap.docs
+              .map((d) => InstantBookingAlert.fromDocument(d))
+              .where((a) => a.expiresAt.isAfter(now))
+              .toList();
+          list.sort((a, b) => a.expiresAt.compareTo(b.expiresAt));
+          return list;
+        });
       });
     }
 
     // Single-field equality query on `conversations` (no composite index needed).
-    return fs
+    final query = fs
         .collection(FirestoreCollections.conversations)
-        .where('trainerId', isEqualTo: trainerId)
-        .snapshots()
-        .map((snap) {
-      final now = DateTime.now();
-      final active = <InstantBookingAlert>[];
+        .where('trainerId', isEqualTo: trainerId);
+    return createReplayBroadcastStream(() {
+      return query.snapshots().map((snap) {
+        final now = DateTime.now();
+        final active = <InstantBookingAlert>[];
 
-      for (final doc in snap.docs) {
-        final m = doc.data();
-        if (m['isInstantBookingAlert'] != true) continue;
-        if (m['instantStatus'] != 'PENDING') continue;
+        for (final doc in snap.docs) {
+          final m = doc.data();
+          if (m['isInstantBookingAlert'] != true) continue;
+          if (m['instantStatus'] != 'PENDING') continue;
 
-        final payload = m['instantData'] is Map
-            ? Map<String, dynamic>.from(m['instantData'] as Map)
-            : const <String, dynamic>{};
-        final alert = InstantBookingAlert.fromMap(payload, id: doc.id);
-        if (alert.bookingId.isNotEmpty && alert.expiresAt.isAfter(now)) {
-          active.add(alert);
+          final payload = m['instantData'] is Map
+              ? Map<String, dynamic>.from(m['instantData'] as Map)
+              : const <String, dynamic>{};
+          final alert = InstantBookingAlert.fromMap(payload, id: doc.id);
+          if (alert.bookingId.isNotEmpty && alert.expiresAt.isAfter(now)) {
+            active.add(alert);
+          }
         }
-      }
 
-      active.sort((a, b) => a.expiresAt.compareTo(b.expiresAt));
-      return active;
+        active.sort((a, b) => a.expiresAt.compareTo(b.expiresAt));
+        return active;
+      });
     });
   }
 }

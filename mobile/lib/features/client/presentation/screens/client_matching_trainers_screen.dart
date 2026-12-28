@@ -5,6 +5,7 @@ import '../../../../services/flexible_booking_service.dart';
 import '../../../../shared/models/flexible_booking_models.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../../../widgets/apple_motion.dart';
+import '../../../../widgets/design_system.dart';
 import 'client_flexible_booking_status_screen.dart';
 
 /// Shows matching trainers free on ALL selected dates/slots, plus
@@ -162,10 +163,7 @@ class _ClientMatchingTrainersScreenState
                     CircleAvatar(
                       radius: 28,
                       backgroundColor: kDark,
-                      backgroundImage:
-                          (t.photoUrl != null && t.photoUrl!.isNotEmpty)
-                              ? NetworkImage(t.photoUrl!)
-                              : null,
+                      backgroundImage: resolveAppImageProvider(t.photoUrl),
                       child: (t.photoUrl == null || t.photoUrl!.isEmpty)
                           ? Text(
                               t.displayName.isNotEmpty
@@ -550,10 +548,10 @@ class _ClientMatchingTrainersScreenState
                                             CircleAvatar(
                                               radius: 25,
                                               backgroundColor: kDark,
-                                              backgroundImage: (t.photoUrl != null &&
-                                                      t.photoUrl!.isNotEmpty)
-                                                  ? NetworkImage(t.photoUrl!)
-                                                  : null,
+                                              backgroundImage:
+                                                  resolveAppImageProvider(
+                                                    t.photoUrl,
+                                                  ),
                                               child: (t.photoUrl == null ||
                                                       t.photoUrl!.isEmpty)
                                                   ? Text(

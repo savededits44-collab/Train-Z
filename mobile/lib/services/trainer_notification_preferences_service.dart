@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/trainer_notification_preferences_model.dart';
 
 /// Service managing Trainer notification channel preferences.
@@ -50,26 +51,27 @@ class TrainerNotificationPreferencesService {
   /// Streams notification preferences for a user.
   Stream<TrainerNotificationPreferencesModel> streamPreferences(String uid) {
     if (uid.trim().isEmpty) {
-      return Stream.value(const TrainerNotificationPreferencesModel());
+      return replayValueStream(const TrainerNotificationPreferencesModel());
     }
 
     if (_isTestMode) {
       final current = _testPreferences[uid] ?? const TrainerNotificationPreferencesModel();
-      return Stream.value(current);
+      return replayValueStream(current);
     }
 
     if (_firestore == null) {
-      return Stream.value(const TrainerNotificationPreferencesModel());
+      return replayValueStream(const TrainerNotificationPreferencesModel());
     }
 
-    return _firestore!
+    final docRef = _firestore!
         .collection(FirestoreCollections.users)
-        .doc(uid)
-        .snapshots()
-        .map((doc) {
-      if (!doc.exists) return const TrainerNotificationPreferencesModel();
-      final data = doc.data()?['notificationPreferences'] as Map<String, dynamic>?;
-      return TrainerNotificationPreferencesModel.fromMap(data);
+        .doc(uid);
+    return createReplayBroadcastStream(() {
+      return docRef.snapshots().map((doc) {
+        if (!doc.exists) return const TrainerNotificationPreferencesModel();
+        final data = doc.data()?['notificationPreferences'] as Map<String, dynamic>?;
+        return TrainerNotificationPreferencesModel.fromMap(data);
+      });
     });
   }
 

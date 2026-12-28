@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/booking_model.dart';
 import '../shared/models/user_model.dart';
 import 'client_package_service.dart';
+import 'notification_service.dart';
 import 'trainer_profile_service.dart';
 
 /// Singleton service providing real-time, live booking synchronization
@@ -30,8 +34,13 @@ class BookingService extends ChangeNotifier {
   StreamSubscription<User?>? _authSub;
 
   final List<BookingModel> _bookings = [];
+  final List<BroadcastBookingRequestModel> _localBroadcastRequests = [];
+  final Set<String> _loadedLocalClients = {};
   final StreamController<List<BookingModel>> _streamController =
       StreamController<List<BookingModel>>.broadcast();
+  final StreamController<List<BroadcastBookingRequestModel>>
+      _broadcastStreamController =
+      StreamController<List<BroadcastBookingRequestModel>>.broadcast();
 
   BookingService._internal() {
     _initFirestoreListener();
@@ -143,23 +152,27 @@ class BookingService extends ChangeNotifier {
 
   /// Scoped live stream of bookings for a specific trainer
   Stream<List<BookingModel>> streamBookingsForTrainer(String trainerId) {
-    if (trainerId.isEmpty) return Stream.value([]);
+    if (trainerId.isEmpty) return replayValueStream([]);
     final firestore = _firestore;
     if (firestore != null) {
-      return firestore
+      final query = firestore
           .collection(FirestoreCollections.bookings)
-          .where('trainerId', isEqualTo: trainerId)
-          .snapshots()
-          .map((snapshot) {
-        final list = snapshot.docs.map((doc) => BookingModel.fromDocument(doc)).toList();
-        list.sort((a, b) => a.sessionDate.compareTo(b.sessionDate));
-        return list;
-      }).handleError((err) {
-        debugPrint('Notice: Error streaming trainer bookings: $err');
-        return bookingsForTrainer(trainerId);
+          .where('trainerId', isEqualTo: trainerId);
+      return createReplayBroadcastStream(() {
+        return query.snapshots().map((snapshot) {
+          final list = snapshot.docs.map((doc) => BookingModel.fromDocument(doc)).toList();
+          list.sort((a, b) => a.sessionDate.compareTo(b.sessionDate));
+          return list;
+        }).handleError((err) {
+          debugPrint('Notice: Error streaming trainer bookings: $err');
+          return bookingsForTrainer(trainerId);
+        });
       });
     }
-    return _streamController.stream.map((_) => bookingsForTrainer(trainerId));
+    return createReplayBroadcastStream(() async* {
+      yield bookingsForTrainer(trainerId);
+      yield* _streamController.stream.map((_) => bookingsForTrainer(trainerId));
+    });
   }
 
   int activeClientsCountForTrainer(String trainerId) {
@@ -233,6 +246,8 @@ class BookingService extends ChangeNotifier {
       final uid = user.uid;
       if (uid.isEmpty) return;
 
+      ensureLocalBookingsLoaded(uid);
+
       // Scoped Client bookings listener (satisfies rule: resource.data.clientId == request.auth.uid)
       _clientSub = _firestore!
           .collection(FirestoreCollections.bookings)
@@ -263,6 +278,7 @@ class BookingService extends ChangeNotifier {
 
   void _handleSnapshot(QuerySnapshot snapshot) {
     bool changed = false;
+    final affectedClients = <String>{};
     for (final change in snapshot.docChanges) {
       final doc = change.doc;
       final item = BookingModel.fromDocument(doc);
@@ -270,12 +286,20 @@ class BookingService extends ChangeNotifier {
 
       if (change.type == DocumentChangeType.removed) {
         if (index >= 0) {
+          affectedClients.add(_bookings[index].clientId);
           _bookings.removeAt(index);
           changed = true;
         }
       } else {
-        if (index >= 0) {
-          _bookings[index] = item;
+        affectedClients.add(item.clientId);
+        // Drop any matching temporary local booking once Firestore doc arrives
+        _bookings.removeWhere((b) =>
+            b.id != item.id &&
+            b.id.startsWith('book_') &&
+            _isSameBookingSlot(b, item));
+        final refreshedIdx = _bookings.indexWhere((b) => b.id == item.id);
+        if (refreshedIdx >= 0) {
+          _bookings[refreshedIdx] = item;
           changed = true;
         } else {
           _bookings.insert(0, item);
@@ -285,6 +309,73 @@ class BookingService extends ChangeNotifier {
     }
     if (changed) {
       _notify();
+      for (final cid in affectedClients) {
+        if (cid.trim().isNotEmpty) {
+          _persistClientBookings(cid);
+        }
+      }
+    }
+  }
+
+  static bool _isSameBookingSlot(BookingModel a, BookingModel b) {
+    return a.clientId == b.clientId &&
+        a.trainerId == b.trainerId &&
+        a.sessionDate.year == b.sessionDate.year &&
+        a.sessionDate.month == b.sessionDate.month &&
+        a.sessionDate.day == b.sessionDate.day &&
+        a.startTime.trim().toUpperCase() == b.startTime.trim().toUpperCase();
+  }
+
+  static String _localStorageKey(String clientId) =>
+      'trainz_local_client_bookings_$clientId';
+
+  /// Restores persisted client bookings from device storage so bookings made
+  /// while Cloud Functions are offline/unavailable remain visible in My Bookings.
+  Future<void> ensureLocalBookingsLoaded(String clientId) async {
+    final trimmed = clientId.trim();
+    if (trimmed.isEmpty || _loadedLocalClients.contains(trimmed)) return;
+    _loadedLocalClients.add(trimmed);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_localStorageKey(trimmed));
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      bool added = false;
+      for (final entry in decoded) {
+        if (entry is! Map) continue;
+        final map = Map<String, dynamic>.from(entry);
+        final id = (map['id'] ?? '').toString().trim();
+        if (id.isEmpty) continue;
+        final parsed = BookingModel.fromMap(map, id: id);
+        final exists = _bookings.any((b) => b.id == id || _isSameBookingSlot(b, parsed));
+        if (!exists) {
+          _bookings.add(parsed);
+          added = true;
+        }
+      }
+      if (added) {
+        _bookings.sort((a, b) => b.sessionDate.compareTo(a.sessionDate));
+        _notify();
+      }
+    } catch (_) {
+      // Safe no-op in widget tests without SharedPreferences plugin registered
+    }
+  }
+
+  Future<void> _persistClientBookings(String clientId) async {
+    final trimmed = clientId.trim();
+    if (trimmed.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final items = _bookings
+          .where((b) => b.clientId == trimmed)
+          .take(40)
+          .map((b) => b.toLocalJson())
+          .toList();
+      await prefs.setString(_localStorageKey(trimmed), jsonEncode(items));
+    } catch (_) {
+      // Safe no-op in unit tests / environments without SharedPreferences
     }
   }
 
@@ -299,7 +390,10 @@ class BookingService extends ChangeNotifier {
   void clearBookings() {
     _cancelFirestoreSubs();
     _bookings.clear();
+    _localBroadcastRequests.clear();
+    _loadedLocalClients.clear();
     _notify();
+    _broadcastStreamController.add(const []);
   }
 
   /// Add or update booking in real-time memory and broadcast to all trainer screens immediately
@@ -311,13 +405,17 @@ class BookingService extends ChangeNotifier {
       _bookings.insert(0, booking);
     }
     _notify();
+    _persistClientBookings(booking.clientId);
   }
 
   /// Reset in-memory bookings for tests
   @visibleForTesting
   void resetForTest() {
     _bookings.clear();
+    _localBroadcastRequests.clear();
+    _loadedLocalClients.clear();
     _notify();
+    _broadcastStreamController.add(const []);
   }
 
   void _notify() {
@@ -343,11 +441,14 @@ class BookingService extends ChangeNotifier {
     double? trainerTravelDistanceKm,
     Map<String, dynamic>? workoutLocation,
     String? packageId,
+    String? packageName,
     int? packagePrice,
     int? sessionsCount,
     int? validityDays,
     String? notes,
     String? trainerId,
+    String? trainerName,
+    String? trainerPhotoUrl,
     String? clientId,
     Gender clientGender = Gender.male,
     Gender trainerGender = Gender.male,
@@ -410,6 +511,9 @@ class BookingService extends ChangeNotifier {
       meetingLocation: effectiveLocationLabel,
       packageId: packageId,
       planId: packageId,
+      packageName: packageName?.trim().isNotEmpty == true ? packageName!.trim() : workoutType.trim(),
+      trainerName: trainerName?.trim().isNotEmpty == true ? trainerName!.trim() : null,
+      trainerPhotoUrl: trainerPhotoUrl?.trim().isNotEmpty == true ? trainerPhotoUrl!.trim() : null,
       packagePrice: packagePrice,
       sessionsCount: sessionsCount,
       validityDays: validityDays,
@@ -420,31 +524,494 @@ class BookingService extends ChangeNotifier {
       updatedAt: now,
     );
 
-    // Add to live memory and notify trainer screens immediately in local/test mode
+    // Add to live memory and notify screens immediately
     _bookings.insert(0, booking);
     _notify();
+    await _persistClientBookings(booking.clientId);
 
     // Step 1.2: Direct client writes to `bookings` are blocked by Firestore rules.
     // Route booking creation strictly through the `createBookingRequest` Cloud Function.
     try {
-      await FirebaseFunctions.instance
+      final resp = await FirebaseFunctions.instance
           .httpsCallable('createBookingRequest')
           .call({
         'trainerId': trainerId,
         'packageId': packageId,
+        'sessionDateIso': sessionDate.toIso8601String(),
         'sessionDate': sessionDate.toIso8601String(),
         'startTime': startTime,
         'endTime': endTime,
+        'gymName': effectiveLocationLabel,
         'trainingLocation': effectiveLocationLabel,
-        'clientAddressId':
-            usesSavedWorkoutLocation ? workoutLocation['addressId'] : null,
-        'notes': notes?.trim(),
+        if (gymAddress != null && gymAddress.trim().isNotEmpty)
+          'gymAddress': gymAddress.trim(),
+        if (gymId != null && gymId.trim().isNotEmpty) 'gymId': gymId.trim(),
+        'gymLat': ?gymLat,
+        'gymLng': ?gymLng,
+        'gymMapsUrl': ?gymMapsUrl,
+        if (usesSavedWorkoutLocation)
+          'clientAddressId': workoutLocation['addressId'],
+        if (usesSavedWorkoutLocation)
+          'workoutLocation': {
+            'addressId': workoutLocation['addressId'],
+            'label': workoutLocation['label'],
+            'area': workoutLocation['area'],
+            'city': workoutLocation['city'],
+            'isExactShared': false,
+          },
+        'workoutType': workoutType.trim(),
+        'clientName': clientName.trim(),
+        'clientPhone': clientPhone.trim(),
+        if (trainerName != null && trainerName.trim().isNotEmpty)
+          'trainerName': trainerName.trim(),
+        if (trainerPhotoUrl != null && trainerPhotoUrl.trim().isNotEmpty)
+          'trainerPhotoUrl': trainerPhotoUrl.trim(),
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
       });
+
+      final data = resp.data is Map
+          ? Map<String, dynamic>.from(resp.data as Map)
+          : const <String, dynamic>{};
+      final remoteId = (data['bookingId'] ?? '').toString().trim();
+      if (remoteId.isNotEmpty) {
+        final synced = booking.copyWith(id: remoteId);
+        _bookings.removeWhere((b) => b.id == booking.id || b.id == remoteId);
+        _bookings.insert(0, synced);
+        _notify();
+        await _persistClientBookings(synced.clientId);
+        return synced;
+      }
+    } on FirebaseFunctionsException catch (e) {
+      final msg = (e.message ?? '').toLowerCase();
+      final isDomainNotFound = e.code == 'not-found' &&
+          (msg.contains('client account') ||
+              msg.contains('trainer') ||
+              msg.contains('package'));
+      final isValidationError = e.code == 'invalid-argument' ||
+          e.code == 'failed-precondition' ||
+          e.code == 'permission-denied' ||
+          e.code == 'unauthenticated' ||
+          isDomainNotFound;
+      if (isValidationError) {
+        _bookings.removeWhere((b) => b.id == booking.id);
+        _notify();
+        await _persistClientBookings(booking.clientId);
+        throw AuthException(e.message ?? 'Could not create booking request.');
+      }
+      // Undeployed Cloud Function (`not-found`/`unimplemented`/`unavailable`): keep local record synced
+      debugPrint('createBookingRequest Cloud Function unavailable (${e.code}): $e');
     } catch (e) {
       debugPrint('createBookingRequest Cloud Function notice: $e');
     }
 
     return booking;
+  }
+
+  /// Client creates a Fixed-Plan broadcast booking that notifies all approved,
+  /// active, gender- & city-matched trainers. First trainer to accept wins.
+  Future<BookingModel> createFixedPlanBroadcastBooking({
+    required String clientId,
+    required String clientName,
+    required String clientPhone,
+    required Gender clientGender,
+    required String packageId,
+    required String packageName,
+    required int packagePrice,
+    required int sessionsCount,
+    required int validityDays,
+    required DateTime sessionDate,
+    required String startTime,
+    required String endTime,
+    required Map<String, dynamic> workoutLocation,
+    String? cityId,
+    String? notes,
+    List<String> localCandidateTrainerIds = const [],
+  }) async {
+    final now = DateTime.now();
+    final tempId = 'book_${now.millisecondsSinceEpoch}';
+    final area = (workoutLocation['area'] ?? '').toString().trim();
+    final city = (workoutLocation['city'] ?? '').toString().trim();
+    final label = (workoutLocation['label'] ?? '').toString().trim();
+    final addressId = (workoutLocation['addressId'] ?? '').toString().trim();
+    final publicLocation = [area, city].where((e) => e.isNotEmpty).join(', ');
+    final effectiveLocation =
+        publicLocation.isNotEmpty ? publicLocation : 'Client Workout Area';
+
+    final sanitizedLocation = <String, dynamic>{
+      'addressId': addressId,
+      'label': label.isNotEmpty ? label : null,
+      'area': area,
+      'city': city,
+      'isExactShared': false,
+    };
+
+    var booking = BookingModel(
+      id: tempId,
+      clientId: clientId,
+      trainerId: '',
+      clientGender: clientGender,
+      trainerGender: clientGender,
+      packageId: packageId,
+      planId: packageId,
+      packageName: packageName,
+      packagePrice: packagePrice,
+      sessionsCount: sessionsCount,
+      validityDays: validityDays,
+      sessionDate: sessionDate,
+      startTime: startTime,
+      endTime: endTime,
+      status: BookingStatus.pending,
+      paymentStatus: PaymentStatus.pending,
+      clientName: clientName.trim(),
+      clientPhone: clientPhone.trim(),
+      workoutType: packageName,
+      workoutLocation: sanitizedLocation,
+      meetingLocation: effectiveLocation,
+      locationReference: effectiveLocation,
+      notes: notes?.trim(),
+      flowType: 'FIXED_PLAN_BROADCAST',
+      notifiedCount: localCandidateTrainerIds.isNotEmpty
+          ? localCandidateTrainerIds.length
+          : null,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    _bookings.insert(0, booking);
+    _notify();
+    await _persistClientBookings(booking.clientId);
+
+    try {
+      final resp = await FirebaseFunctions.instance
+          .httpsCallable('createFixedPlanBroadcastBooking')
+          .call({
+        'packageId': packageId,
+        'sessionDateIso': sessionDate.toIso8601String(),
+        'startTime': startTime,
+        'endTime': endTime,
+        'workoutLocation': sanitizedLocation,
+        'cityId': ?cityId,
+        'clientName': clientName.trim(),
+        'clientPhone': clientPhone.trim(),
+        'clientGender': clientGender.toFirestore(),
+        'workoutType': packageName,
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      });
+
+      final data = resp.data is Map
+          ? Map<String, dynamic>.from(resp.data as Map)
+          : const <String, dynamic>{};
+      final remoteId = (data['bookingId'] ?? '').toString().trim();
+      final remoteNotifiedCount = (data['notifiedCount'] as num?)?.toInt();
+
+      if (remoteId.isNotEmpty) {
+        booking = booking.copyWith(
+          id: remoteId,
+          notifiedCount: remoteNotifiedCount ?? booking.notifiedCount,
+        );
+        _bookings.removeWhere((b) => b.id == tempId || b.id == remoteId);
+        _bookings.insert(0, booking);
+        _notify();
+        await _persistClientBookings(booking.clientId);
+        return booking;
+      }
+    } on FirebaseFunctionsException catch (e) {
+      final msg = (e.message ?? '').toLowerCase();
+      final isDomainNotFound = e.code == 'not-found' &&
+          (msg.contains('client account') ||
+              msg.contains('package'));
+      final isValidationError = e.code == 'invalid-argument' ||
+          e.code == 'failed-precondition' ||
+          e.code == 'permission-denied' ||
+          e.code == 'unauthenticated' ||
+          isDomainNotFound;
+      if (isValidationError) {
+        _bookings.removeWhere((b) => b.id == tempId);
+        _notify();
+        await _persistClientBookings(booking.clientId);
+        throw AuthException(e.message ?? 'Could not send booking request.');
+      }
+      debugPrint('createFixedPlanBroadcastBooking CF unavailable (${e.code}): $e');
+    } catch (e) {
+      debugPrint('createFixedPlanBroadcastBooking CF notice: $e');
+    }
+
+    // Populate in-memory trainer broadcast requests when Cloud Function isn't reachable (offline/test mode)
+    if (localCandidateTrainerIds.isNotEmpty) {
+      for (final tId in localCandidateTrainerIds) {
+        _localBroadcastRequests.add(
+          BroadcastBookingRequestModel(
+            id: '${booking.id}_$tId',
+            bookingId: booking.id,
+            trainerId: tId,
+            clientId: clientId,
+            status: 'PENDING',
+            packageId: packageId,
+            packageName: packageName,
+            packagePrice: packagePrice,
+            sessionsCount: sessionsCount,
+            validityDays: validityDays,
+            sessionDate: sessionDate,
+            startTime: startTime,
+            endTime: endTime,
+            area: area,
+            city: city,
+            meetingLocation: effectiveLocation,
+            notes: notes?.trim() ?? '',
+            createdAt: now,
+          ),
+        );
+        try {
+          await NotificationService.instance.sendNotification(
+            userId: tId,
+            title: 'New $packageName Request ⚡',
+            body:
+                '$startTime - $endTime in $effectiveLocation. First coach to accept gets assigned!',
+            type: 'BOOKING_BROADCAST_NEW',
+            relatedId: booking.id,
+            data: {
+              'bookingId': booking.id,
+              'area': area,
+              'city': city,
+              'packageName': packageName,
+            },
+          );
+        } catch (_) {}
+      }
+      _broadcastStreamController.add(List.unmodifiable(_localBroadcastRequests));
+    }
+
+    return booking;
+  }
+
+  /// First-to-accept broadcast claim (`action`: `'ACCEPT'` or `'DECLINE'`).
+  Future<Map<String, dynamic>> respondFixedPlanBroadcastBooking({
+    required String bookingId,
+    required String action,
+    String? trainerId,
+    String? trainerName,
+    String? trainerPhotoUrl,
+    Gender? trainerGender,
+  }) async {
+    final upperAction = action.trim().toUpperCase();
+    final effectiveTrainerId = () {
+      if (trainerId != null && trainerId.trim().isNotEmpty) {
+        return trainerId.trim();
+      }
+      try {
+        return FirebaseAuth.instance.currentUser?.uid ?? '';
+      } catch (_) {
+        return '';
+      }
+    }();
+
+    try {
+      final resp = await FirebaseFunctions.instance
+          .httpsCallable('respondFixedPlanBroadcastBooking')
+          .call({
+        'bookingId': bookingId,
+        'action': upperAction,
+      });
+
+      final data = resp.data is Map
+          ? Map<String, dynamic>.from(resp.data as Map)
+          : <String, dynamic>{'success': true, 'bookingId': bookingId};
+
+      if (upperAction == 'DECLINE') {
+        _localBroadcastRequests.removeWhere(
+          (r) => r.bookingId == bookingId && r.trainerId == effectiveTrainerId,
+        );
+      } else {
+        _localBroadcastRequests.removeWhere((r) => r.bookingId == bookingId);
+        final idx = _bookings.indexWhere((b) => b.id == bookingId);
+        if (idx >= 0) {
+          final resolvedName = (data['trainerName'] ?? trainerName ?? 'Coach').toString();
+          _bookings[idx] = _bookings[idx].copyWith(
+            trainerId: effectiveTrainerId,
+            trainerName: resolvedName,
+            trainerPhotoUrl: trainerPhotoUrl,
+            trainerGender: trainerGender ?? _bookings[idx].trainerGender,
+            status: BookingStatus.reserved,
+            reservedAt: DateTime.now(),
+            expiresAt: DateTime.now().add(const Duration(minutes: 15)),
+            updatedAt: DateTime.now(),
+          );
+          _notify();
+        }
+      }
+      _broadcastStreamController.add(List.unmodifiable(_localBroadcastRequests));
+      return data;
+    } on FirebaseFunctionsException catch (e) {
+      if (e.code == 'already-exists') {
+        _localBroadcastRequests.removeWhere((r) => r.bookingId == bookingId);
+        _broadcastStreamController.add(List.unmodifiable(_localBroadcastRequests));
+        throw AuthException(
+          e.message ?? 'Another coach already accepted this booking.',
+        );
+      }
+      if (e.code == 'permission-denied' ||
+          e.code == 'failed-precondition' ||
+          e.code == 'invalid-argument' ||
+          e.code == 'unauthenticated') {
+        throw AuthException(e.message ?? 'Could not respond to booking request.');
+      }
+      debugPrint('respondFixedPlanBroadcastBooking CF unavailable (${e.code}): $e');
+    } catch (e) {
+      if (e is AuthException) rethrow;
+      debugPrint('respondFixedPlanBroadcastBooking CF notice: $e');
+    }
+
+    // Local / offline first-to-accept fallback for tests or offline preview
+    if (upperAction == 'DECLINE') {
+      _localBroadcastRequests.removeWhere(
+        (r) => r.bookingId == bookingId && r.trainerId == effectiveTrainerId,
+      );
+      _broadcastStreamController.add(List.unmodifiable(_localBroadcastRequests));
+      return {'success': true, 'bookingId': bookingId, 'status': 'DECLINED'};
+    }
+
+    final idx = _bookings.indexWhere((b) => b.id == bookingId);
+    if (idx >= 0) {
+      final existing = _bookings[idx];
+      if (existing.status != BookingStatus.pending ||
+          existing.trainerId.trim().isNotEmpty) {
+        _localBroadcastRequests.removeWhere((r) => r.bookingId == bookingId);
+        _broadcastStreamController.add(List.unmodifiable(_localBroadcastRequests));
+        throw const AuthException('Another coach already accepted this booking.');
+      }
+      final now = DateTime.now();
+      final resolvedName =
+          (trainerName != null && trainerName.trim().isNotEmpty)
+              ? trainerName.trim()
+              : 'Personal Coach';
+      _bookings[idx] = existing.copyWith(
+        trainerId: effectiveTrainerId,
+        trainerName: resolvedName,
+        trainerPhotoUrl: trainerPhotoUrl,
+        trainerGender: trainerGender ?? existing.trainerGender,
+        status: BookingStatus.reserved,
+        paymentStatus: PaymentStatus.pending,
+        reservedAt: now,
+        expiresAt: now.add(const Duration(minutes: 15)),
+        updatedAt: now,
+      );
+      _notify();
+      await _persistClientBookings(existing.clientId);
+
+      try {
+        await NotificationService.instance.sendNotification(
+          userId: existing.clientId,
+          title: 'Coach Assigned! ⚡',
+          body:
+              '$resolvedName accepted your ${existing.resolvedPackageName} booking. Tap to pay and confirm!',
+          type: 'BOOKING_TRAINER_ASSIGNED',
+          relatedId: bookingId,
+          data: {
+            'bookingId': bookingId,
+            'trainerId': effectiveTrainerId,
+            'trainerName': resolvedName,
+            'status': 'RESERVED',
+          },
+        );
+      } catch (_) {}
+    }
+
+    _localBroadcastRequests.removeWhere((r) => r.bookingId == bookingId);
+    _broadcastStreamController.add(List.unmodifiable(_localBroadcastRequests));
+    return {
+      'success': true,
+      'bookingId': bookingId,
+      'trainerId': effectiveTrainerId,
+      'trainerName': trainerName ?? 'Personal Coach',
+      'status': 'RESERVED',
+    };
+  }
+
+  /// Real-time stream of open Fixed-Plan broadcast requests for a specific trainer.
+  /// Privacy-safe: exposes only plan, date/time, and general area/city pre-payment.
+  Stream<List<BroadcastBookingRequestModel>> streamTrainerFixedBroadcastRequests(
+    String trainerId,
+  ) {
+    if (trainerId.trim().isEmpty) {
+      return replayValueStream(const <BroadcastBookingRequestModel>[]);
+    }
+
+    final listeners = <MultiStreamController<List<BroadcastBookingRequestModel>>>{};
+    List<BroadcastBookingRequestModel> remotePending = const [];
+    StreamSubscription<QuerySnapshot>? remoteSub;
+    StreamSubscription<List<BroadcastBookingRequestModel>>? localSub;
+
+    List<BroadcastBookingRequestModel> mergedRequests() {
+      final byId = <String, BroadcastBookingRequestModel>{};
+      for (final r in remotePending) {
+        byId[r.bookingId.isNotEmpty ? r.bookingId : r.id] = r;
+      }
+      for (final l in _localBroadcastRequests) {
+        if (l.trainerId == trainerId && l.status == 'PENDING') {
+          byId.putIfAbsent(l.bookingId.isNotEmpty ? l.bookingId : l.id, () => l);
+        }
+      }
+      final list = byId.values.toList()
+        ..sort((a, b) {
+          final aTs = a.createdAt ?? a.sessionDate;
+          final bTs = b.createdAt ?? b.sessionDate;
+          return bTs.compareTo(aTs);
+        });
+      return list;
+    }
+
+    void emit() {
+      final data = mergedRequests();
+      for (final c in listeners.toList()) {
+        if (!c.isClosed) c.add(data);
+      }
+    }
+
+    void ensureUpstream() {
+      localSub ??= _broadcastStreamController.stream.listen((_) => emit());
+      final fs = _firestore;
+      if (fs != null && remoteSub == null) {
+        final query = fs
+            .collection(FirestoreCollections.bookingRequests)
+            .where('trainerId', isEqualTo: trainerId);
+        remoteSub = query.snapshots().listen(
+          (snap) {
+            remotePending = snap.docs
+                .where((d) {
+                  final m = d.data();
+                  final ft = (m['flowType'] ?? '').toString().toUpperCase();
+                  final st = (m['status'] ?? '').toString().toUpperCase();
+                  return ft == 'FIXED_PLAN_BROADCAST' && st == 'PENDING';
+                })
+                .map(BroadcastBookingRequestModel.fromDocument)
+                .toList();
+            emit();
+          },
+          onError: (_) => emit(),
+        );
+      }
+    }
+
+    Future<void> stopUpstreamIfIdle() async {
+      if (listeners.isNotEmpty) return;
+      final rSub = remoteSub;
+      final lSub = localSub;
+      remoteSub = null;
+      localSub = null;
+      await rSub?.cancel();
+      await lSub?.cancel();
+    }
+
+    return Stream<List<BroadcastBookingRequestModel>>.multi((controller) {
+      listeners.add(controller);
+      controller.add(mergedRequests());
+      ensureUpstream();
+
+      controller.onCancel = () async {
+        listeners.remove(controller);
+        await stopUpstreamIfIdle();
+      };
+    });
   }
 
   /// Trainer accepts a booking in real-time via `trainerAcceptBookingRequest` Cloud Function.
@@ -645,6 +1212,7 @@ class BookingService extends ChangeNotifier {
     _authSub?.cancel();
     _cancelFirestoreSubs();
     _streamController.close();
+    _broadcastStreamController.close();
     super.dispose();
   }
 }

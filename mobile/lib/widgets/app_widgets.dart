@@ -22,6 +22,9 @@ class AppLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryText =
+        textColor ?? (isDark ? const Color(0xFFF9FAFB) : kDark);
     return RichText(
       text: TextSpan(
         children: [
@@ -31,7 +34,7 @@ class AppLogo extends StatelessWidget {
               fontFamily: 'Outfit',
               fontSize: fontSize,
               fontWeight: FontWeight.w700,
-              color: textColor ?? kDark,
+              color: primaryText,
               letterSpacing: fontSize * 0.04,
             ),
           ),
@@ -76,11 +79,16 @@ class AppTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final sf = scaleFactor(context);
     final fontSize  = (13.0 * sf).clamp(11.0, 15.0);
     final iconSize  = (17.0 * sf).clamp(14.0, 20.0);
     final radius    = (13.0 * sf).clamp(10.0, 16.0);
     final vPad      = (14.0 * sf).clamp(12.0, 18.0);
+    final fillColor = isDark ? const Color(0xFF1C1C23) : kField;
+    final textColor = isDark ? const Color(0xFFF9FAFB) : kDark;
+    final labelColor = isDark ? const Color(0xFFA1A1AA) : kGrey;
+    final prefixColor = isDark ? const Color(0xFF71717A) : const Color(0xFFAAAAAA);
 
     return TextFormField(
       controller: controller,
@@ -92,19 +100,19 @@ class AppTextField extends StatelessWidget {
         fontFamily: 'Outfit',
         fontSize: fontSize,
         fontWeight: FontWeight.w500,
-        color: kDark,
+        color: textColor,
       ),
       decoration: InputDecoration(
         labelText: label,
         labelStyle: TextStyle(
           fontFamily: 'Outfit',
           fontSize: fontSize - 1,
-          color: kGrey,
+          color: labelColor,
         ),
-        prefixIcon: Icon(icon, size: iconSize, color: const Color(0xFFAAAAAA)),
+        prefixIcon: Icon(icon, size: iconSize, color: prefixColor),
         suffixIcon: suffixIcon,
         filled: true,
-        fillColor: kField,
+        fillColor: fillColor,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radius),
           borderSide: BorderSide.none,
@@ -149,12 +157,15 @@ class AppPrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark    = Theme.of(context).brightness == Brightness.dark;
     final sf        = scaleFactor(context);
     final h         = MediaQuery.of(context).size.height;
     final btnH      = (h * 0.062 * sf).clamp(44.0, 58.0);
     final fontSize  = (14.0 * sf).clamp(13.0, 16.0);
     final radius    = (13.0 * sf).clamp(10.0, 16.0);
     final iconSize  = (17.0 * sf).clamp(14.0, 20.0);
+    final bg        = isDark ? kLime : kDark;
+    final fg        = isDark ? kDark : Colors.white;
 
     return ApplePressScale(
       scaleDown: 0.97,
@@ -166,9 +177,9 @@ class AppPrimaryButton extends StatelessWidget {
         child: ElevatedButton(
           onPressed: loading ? null : onTap,
           style: ElevatedButton.styleFrom(
-            backgroundColor: kDark,
-            foregroundColor: Colors.white,
-            disabledBackgroundColor: kDark.withValues(alpha: 0.5),
+            backgroundColor: bg,
+            foregroundColor: fg,
+            disabledBackgroundColor: bg.withValues(alpha: 0.5),
             elevation: 0,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(radius),
@@ -178,9 +189,9 @@ class AppPrimaryButton extends StatelessWidget {
               ? SizedBox(
                   width: iconSize,
                   height: iconSize,
-                  child: const CircularProgressIndicator(
+                  child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: Colors.white,
+                    color: fg,
                   ),
                 )
               : Text(
@@ -190,7 +201,7 @@ class AppPrimaryButton extends StatelessWidget {
                     fontSize: fontSize,
                     fontWeight: FontWeight.w500,
                     letterSpacing: 0.5,
-                    color: Colors.white,
+                    color: fg,
                   ),
                 ),
         ),
@@ -280,10 +291,12 @@ class OrDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final sf = scaleFactor(context);
+    final lineColor = isDark ? const Color(0xFF2B2B35) : kBorder;
     return Row(
       children: [
-        const Expanded(child: Divider(color: kBorder)),
+        Expanded(child: Divider(color: lineColor)),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: (12.0 * sf).clamp(8, 14)),
           child: Text(
@@ -291,11 +304,11 @@ class OrDivider extends StatelessWidget {
             style: TextStyle(
               fontFamily: 'Outfit',
               fontSize: (12.0 * sf).clamp(10, 13),
-              color: const Color(0xFFCCCCCC),
+              color: isDark ? const Color(0xFF71717A) : const Color(0xFFCCCCCC),
             ),
           ),
         ),
-        const Expanded(child: Divider(color: kBorder)),
+        Expanded(child: Divider(color: lineColor)),
       ],
     );
   }
@@ -308,6 +321,7 @@ class GoogleSignInButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark   = Theme.of(context).brightness == Brightness.dark;
     final sf       = scaleFactor(context);
     final h        = MediaQuery.of(context).size.height;
     final w        = MediaQuery.of(context).size.width;
@@ -315,33 +329,40 @@ class GoogleSignInButton extends StatelessWidget {
     final fontSize = (13.0 * sf).clamp(11.0, 15.0);
     final radius   = (13.0 * sf).clamp(10.0, 16.0);
     final logoSz   = (19.0 * sf).clamp(15.0, 22.0);
+    final border   = isDark ? const Color(0xFF2B2B35) : const Color(0xFFE0E0E0);
+    final textClr  = isDark ? const Color(0xFFF9FAFB) : kDark;
 
-    return SizedBox(
-      width: double.infinity,
-      height: btnH,
-      child: OutlinedButton(
-        onPressed: onTap,
-        style: OutlinedButton.styleFrom(
-          side: const BorderSide(color: Color(0xFFE0E0E0), width: 1.5),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radius),
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            GoogleLogo(size: logoSz),
-            SizedBox(width: (w * 0.025).clamp(8, 12)),
-            Text(
-              'Continue with Google',
-              style: TextStyle(
-                fontFamily: 'Outfit',
-                fontSize: fontSize,
-                fontWeight: FontWeight.w500,
-                color: kDark,
-              ),
+    return ApplePressScale(
+      scaleDown: 0.97,
+      pressedOpacity: 0.94,
+      enabled: onTap != null,
+      child: SizedBox(
+        width: double.infinity,
+        height: btnH,
+        child: OutlinedButton(
+          onPressed: onTap,
+          style: OutlinedButton.styleFrom(
+            side: BorderSide(color: border, width: 1.5),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(radius),
             ),
-          ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              GoogleLogo(size: logoSz),
+              SizedBox(width: (w * 0.025).clamp(8, 12)),
+              Text(
+                'Continue with Google',
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w500,
+                  color: textClr,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

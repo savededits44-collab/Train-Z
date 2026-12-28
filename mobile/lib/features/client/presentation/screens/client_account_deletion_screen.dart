@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
-import '../../../../screens/onboarding/role_selection_screen.dart';
+import '../../../../routing/auth_entry.dart';
 import '../../../../services/client_settings_service.dart';
 import '../../../../widgets/app_widgets.dart';
 
@@ -122,7 +122,7 @@ class _ClientAccountDeletionScreenState
               onPressed: () {
                 Navigator.pop(ctx);
                 Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (_) => const RoleSelectionScreen()),
+                  MaterialPageRoute(builder: (_) => authEntryScreen()),
                   (route) => false,
                 );
               },

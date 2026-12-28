@@ -59,10 +59,11 @@ class TrainusproApp extends StatelessWidget {
       themeMode: ThemeMode.system,
       scrollBehavior: const _SmoothScrollBehavior(),
       builder: (context, child) {
-        // Most screens use the light luxury surface; dark-aware screens override
-        // this region with AppTheme.darkOverlayStyle when rendering dark backgrounds.
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: AppTheme.lightOverlayStyle,
+          value: isDark
+              ? AppTheme.darkOverlayStyle
+              : AppTheme.lightOverlayStyle,
           child: child ?? const SizedBox.shrink(),
         );
       },

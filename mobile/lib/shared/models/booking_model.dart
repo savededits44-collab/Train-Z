@@ -123,6 +123,8 @@ class BookingModel {
   final String? cancellationReason;
   final DateTime? completedAt;
   final String? completedBy;
+  final String? flowType;
+  final int? notifiedCount;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -183,15 +185,33 @@ class BookingModel {
     this.cancellationReason,
     this.completedAt,
     this.completedBy,
+    this.flowType,
+    this.notifiedCount,
     this.createdAt,
     this.updatedAt,
   });
 
+  /// Whether this booking is a Fixed-Plan citywide broadcast (first coach to accept wins).
+  bool get isBroadcastBooking =>
+      (flowType ?? '').toUpperCase() == 'FIXED_PLAN_BROADCAST' ||
+      trainerId.trim().isEmpty;
+
+  /// True while waiting for the first matching coach to accept a broadcast booking.
+  bool get isAwaitingTrainerAssignment =>
+      trainerId.trim().isEmpty && status == BookingStatus.pending;
+
   /// Convenient display getters
   String get displayClientName =>
       (clientName != null && clientName!.trim().isNotEmpty) ? clientName! : 'Athlete #$id';
-  String get displayTrainerName =>
-      (trainerName != null && trainerName!.trim().isNotEmpty) ? trainerName! : 'Coach #$trainerId';
+  String get displayTrainerName {
+    if (trainerName != null && trainerName!.trim().isNotEmpty) {
+      return trainerName!;
+    }
+    if (trainerId.trim().isEmpty) {
+      return 'Finding Best Coach...';
+    }
+    return 'Coach #$trainerId';
+  }
   String get displayWorkoutType =>
       (workoutType != null && workoutType!.trim().isNotEmpty)
           ? workoutType!
@@ -218,7 +238,7 @@ class BookingModel {
 
   /// Status classification getters for client bookings section
   bool get isUpcoming =>
-      status == BookingStatus.confirmed &&
+      (status == BookingStatus.confirmed || status == BookingStatus.rescheduled) &&
       sessionDate.isAfter(DateTime.now().subtract(const Duration(hours: 1)));
 
   bool get isPending =>
@@ -244,6 +264,21 @@ class BookingModel {
 
   /// Whether credit was forfeited upon cancellation (<12h)
   bool get isCreditForfeited => status == BookingStatus.cancelledClientLate;
+
+  /// Whether the client has completed payment for this booking.
+  /// Trainers must never see personal client details before payment.
+  bool get hasClientPaid =>
+      status == BookingStatus.confirmed || status == BookingStatus.completed;
+
+  /// Safe client display name for the trainer UI.
+  String get trainerVisibleClientName =>
+      hasClientPaid ? displayClientName : 'Client (Payment Pending)';
+
+  /// Safe venue/location label for the trainer UI (area only before payment).
+  String get trainerVisibleLocation =>
+      hasClientPaid
+          ? displayLocation
+          : (workoutAreaCity.isNotEmpty ? workoutAreaCity : 'Location shared after payment');
 
   /// Formatted date in DD/MM/YYYY format
   String get formattedDate =>
@@ -576,6 +611,8 @@ class BookingModel {
     String? cancellationReason,
     DateTime? completedAt,
     String? completedBy,
+    String? flowType,
+    int? notifiedCount,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -636,6 +673,8 @@ class BookingModel {
       cancellationReason: cancellationReason ?? this.cancellationReason,
       completedAt: completedAt ?? this.completedAt,
       completedBy: completedBy ?? this.completedBy,
+      flowType: flowType ?? this.flowType,
+      notifiedCount: notifiedCount ?? this.notifiedCount,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -702,8 +741,76 @@ class BookingModel {
       'cancellationReason': cancellationReason,
       'completedAt': completedAt != null ? Timestamp.fromDate(completedAt!) : null,
       'completedBy': completedBy,
+      if (flowType != null) 'flowType': flowType,
+      if (notifiedCount != null) 'notifiedCount': notifiedCount,
       'createdAt': createdAt != null ? Timestamp.fromDate(createdAt!) : FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
+    };
+  }
+
+  /// JSON-safe map using ISO-8601 date strings for local persistence fallback.
+  Map<String, dynamic> toLocalJson() {
+    return {
+      'id': id,
+      'clientId': clientId,
+      'trainerId': trainerId,
+      'clientGender': clientGender.toFirestore(),
+      'trainerGender': trainerGender.toFirestore(),
+      'planId': planId ?? packageId,
+      'packageId': packageId ?? planId,
+      'packagePrice': packagePrice,
+      'sessionsCount': sessionsCount,
+      'validityDays': validityDays,
+      'sessionDate': sessionDate.toIso8601String(),
+      'startTime': startTime,
+      'endTime': endTime,
+      'status': status.toFirestore(),
+      'paymentStatus': paymentStatus.toFirestore(),
+      'clientName': clientName,
+      'clientPhone': clientPhone,
+      'clientPhotoUrl': clientPhotoUrl,
+      'clientAge': clientAge,
+      'fitnessGoal': fitnessGoal,
+      'packageName': packageName,
+      'packageStartDate': packageStartDate?.toIso8601String(),
+      'packageExpiryDate': packageExpiryDate?.toIso8601String(),
+      'totalPackageDays': totalPackageDays,
+      'sessionsCompleted': sessionsCompleted,
+      'totalSessions': totalSessions,
+      'trainerName': trainerName,
+      'trainerPhotoUrl': trainerPhotoUrl,
+      'workoutType': workoutType,
+      'creditTransactionId': creditTransactionId,
+      'paymentTransactionId': paymentTransactionId,
+      'meetingLocation': meetingLocation,
+      'locationReference': locationReference ?? meetingLocation,
+      'notes': notes,
+      'gymId': gymId,
+      'gymName': gymName,
+      'gymAddress': gymAddress,
+      'gymLat': gymLat,
+      'gymLng': gymLng,
+      'gymMapsUrl': gymMapsUrl,
+      'trainerTravelDistanceKm': trainerTravelDistanceKm,
+      if (workoutLocation != null) 'workoutLocation': workoutLocation,
+      if (exactAddress != null) 'exactAddress': exactAddress,
+      'gymSettlementStatus': gymSettlementStatus,
+      'gymCompensationAmount': gymCompensationAmount,
+      'isRescheduled': isRescheduled,
+      'rescheduledAt': rescheduledAt?.toIso8601String(),
+      'previousSessionDate': previousSessionDate?.toIso8601String(),
+      'previousStartTime': previousStartTime,
+      'previousEndTime': previousEndTime,
+      'reservedAt': reservedAt?.toIso8601String(),
+      'expiresAt': expiresAt?.toIso8601String(),
+      'confirmedAt': confirmedAt?.toIso8601String(),
+      'cancellationReason': cancellationReason,
+      'completedAt': completedAt?.toIso8601String(),
+      'completedBy': completedBy,
+      if (flowType != null) 'flowType': flowType,
+      if (notifiedCount != null) 'notifiedCount': notifiedCount,
+      'createdAt': (createdAt ?? DateTime.now()).toIso8601String(),
+      'updatedAt': (updatedAt ?? DateTime.now()).toIso8601String(),
     };
   }
 
@@ -773,6 +880,8 @@ class BookingModel {
       cancellationReason: map['cancellationReason'] as String?,
       completedAt: parseTimestamp(map['completedAt']),
       completedBy: map['completedBy'] as String?,
+      flowType: map['flowType'] as String? ?? map['bookingMode'] as String?,
+      notifiedCount: (map['notifiedCount'] as num?)?.toInt(),
       createdAt: parseTimestamp(map['createdAt']),
       updatedAt: parseTimestamp(map['updatedAt']),
     );
@@ -781,5 +890,94 @@ class BookingModel {
   factory BookingModel.fromDocument(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>? ?? {};
     return BookingModel.fromMap(data, id: doc.id);
+  }
+}
+
+/// Privacy-safe Fixed-Plan Broadcast Request delivered to matching trainers
+/// (`booking_requests/{bookingId}_{trainerId}`). Never contains client PII or
+/// exact address pre-payment — first coach to accept gets assigned to the booking.
+class BroadcastBookingRequestModel {
+  final String id;
+  final String bookingId;
+  final String trainerId;
+  final String clientId;
+  final String status; // PENDING | ACCEPTED | DECLINED | TAKEN_BY_OTHER
+  final String packageId;
+  final String packageName;
+  final int packagePrice;
+  final int sessionsCount;
+  final int validityDays;
+  final DateTime sessionDate;
+  final String startTime;
+  final String endTime;
+  final String area;
+  final String city;
+  final String meetingLocation;
+  final String? notes;
+  final DateTime? createdAt;
+
+  const BroadcastBookingRequestModel({
+    required this.id,
+    required this.bookingId,
+    required this.trainerId,
+    required this.clientId,
+    this.status = 'PENDING',
+    required this.packageId,
+    required this.packageName,
+    this.packagePrice = 0,
+    this.sessionsCount = 1,
+    this.validityDays = 1,
+    required this.sessionDate,
+    required this.startTime,
+    required this.endTime,
+    this.area = '',
+    this.city = '',
+    this.meetingLocation = '',
+    this.notes,
+    this.createdAt,
+  });
+
+  String get publicAreaLabel {
+    final parts = [area.trim(), city.trim()].where((p) => p.isNotEmpty).toList();
+    if (parts.isNotEmpty) return parts.join(', ');
+    if (meetingLocation.trim().isNotEmpty) return meetingLocation.trim();
+    return 'Client Workout Area';
+  }
+
+  factory BroadcastBookingRequestModel.fromMap(
+    Map<String, dynamic> map, {
+    required String id,
+  }) {
+    DateTime? parseTs(dynamic val) {
+      if (val is Timestamp) return val.toDate();
+      if (val is String) return DateTime.tryParse(val);
+      return null;
+    }
+
+    return BroadcastBookingRequestModel(
+      id: id,
+      bookingId: (map['bookingId'] ?? '').toString(),
+      trainerId: (map['trainerId'] ?? '').toString(),
+      clientId: (map['clientId'] ?? '').toString(),
+      status: (map['status'] ?? 'PENDING').toString().trim().toUpperCase(),
+      packageId: (map['packageId'] ?? '').toString(),
+      packageName: (map['packageName'] ?? 'Training Plan').toString(),
+      packagePrice: (map['packagePrice'] as num?)?.toInt() ?? 0,
+      sessionsCount: (map['sessionsCount'] as num?)?.toInt() ?? 1,
+      validityDays: (map['validityDays'] as num?)?.toInt() ?? 1,
+      sessionDate: parseTs(map['sessionDate']) ?? DateTime.now(),
+      startTime: (map['startTime'] ?? '07:00 AM').toString(),
+      endTime: (map['endTime'] ?? '08:00 AM').toString(),
+      area: (map['area'] ?? '').toString(),
+      city: (map['city'] ?? '').toString(),
+      meetingLocation: (map['meetingLocation'] ?? '').toString(),
+      notes: map['notes'] as String?,
+      createdAt: parseTs(map['createdAt']),
+    );
+  }
+
+  factory BroadcastBookingRequestModel.fromDocument(DocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>? ?? {};
+    return BroadcastBookingRequestModel.fromMap(data, id: doc.id);
   }
 }

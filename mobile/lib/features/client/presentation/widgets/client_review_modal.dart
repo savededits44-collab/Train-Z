@@ -6,6 +6,7 @@ import '../../../../services/review_service.dart';
 import '../../../../shared/models/booking_model.dart';
 import '../../../../shared/models/review_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/design_system.dart';
 
 /// Modal bottom sheet allowing verified clients to rate and review
 /// their personal trainer after completing a 60-minute training session.
@@ -189,10 +190,8 @@ class _ClientReviewModalState extends State<ClientReviewModal> {
                   CircleAvatar(
                     radius: 24,
                     backgroundColor: kDark,
-                    backgroundImage: widget.booking.trainerPhotoUrl != null &&
-                            widget.booking.trainerPhotoUrl!.isNotEmpty
-                        ? NetworkImage(widget.booking.trainerPhotoUrl!)
-                        : null,
+                    backgroundImage:
+                        resolveAppImageProvider(widget.booking.trainerPhotoUrl),
                     child: widget.booking.trainerPhotoUrl == null ||
                             widget.booking.trainerPhotoUrl!.isEmpty
                         ? Text(

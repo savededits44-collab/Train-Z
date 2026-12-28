@@ -6,6 +6,7 @@ import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../shared/models/training_plan_model.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/design_system.dart';
 import 'client_booking_schedule_screen.dart';
 import 'client_payment_screen.dart';
 
@@ -464,9 +465,7 @@ class _ClientPackageSelectionScreenState extends State<ClientPackageSelectionScr
           CircleAvatar(
             radius: 26,
             backgroundColor: const Color(0xFF111111),
-            backgroundImage: (trainer.photoUrl != null && trainer.photoUrl!.isNotEmpty)
-                ? NetworkImage(trainer.photoUrl!)
-                : null,
+            backgroundImage: resolveAppImageProvider(trainer.photoUrl),
             child: (trainer.photoUrl == null || trainer.photoUrl!.isEmpty)
                 ? Text(
                     trainer.displayName.isNotEmpty ? trainer.displayName[0].toUpperCase() : 'T',

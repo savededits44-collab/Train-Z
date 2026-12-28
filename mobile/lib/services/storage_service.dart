@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import '../core/constants/firestore_collections.dart';
@@ -27,8 +30,10 @@ class StorageService {
     required String userId,
     required File file,
     void Function(double progress)? onProgress,
+    bool syncToFirestore = true,
   }) async {
-    final bytes = await file.length();
+    final rawBytes = await file.readAsBytes();
+    final bytes = rawBytes.length;
     if (bytes > maxProfileImageBytes) {
       throw const StorageException(
         'Profile photo exceeds the 5MB size limit.',
@@ -37,37 +42,56 @@ class StorageService {
     }
 
     final ext = file.path.split('.').last.toLowerCase();
-    if (!['jpg', 'jpeg', 'png', 'webp'].contains(ext)) {
-      throw const StorageException(
-        'Invalid file type. Only JPG, JPEG, PNG, and WebP images are permitted.',
-        code: 'INVALID_FILE_TYPE',
+    final safeExt = ['jpg', 'jpeg', 'png', 'webp'].contains(ext) ? ext : 'jpg';
+    final mime = _resolveImageMime(safeExt);
+
+    String downloadUrl;
+    try {
+      final fileName = 'avatar_${DateTime.now().millisecondsSinceEpoch}.$safeExt';
+      final ref = _storage
+          .ref()
+          .child('${FirestoreCollections.storageProfilePictures}/$userId/$fileName');
+
+      final metadata = SettableMetadata(
+        contentType: mime,
+        customMetadata: {'userId': userId},
       );
+
+      final uploadTask = ref.putData(rawBytes, metadata);
+
+      if (onProgress != null) {
+        uploadTask.snapshotEvents.listen((event) {
+          if (event.totalBytes > 0) {
+            final progress =
+                (event.bytesTransferred / event.totalBytes).clamp(0.0, 1.0);
+            onProgress(progress);
+          }
+        });
+      }
+
+      final snapshot = await uploadTask;
+      downloadUrl = await snapshot.ref.getDownloadURL();
+    } on FirebaseException catch (e) {
+      final msg = (e.message ?? '').toLowerCase();
+      final missingBucket =
+          e.code == 'object-not-found' ||
+          e.code == 'bucket-not-found' ||
+          e.code == 'unimplemented' ||
+          e.code == 'unknown' ||
+          msg.contains('no object exists') ||
+          msg.contains('not found') ||
+          msg.contains('404');
+      if (!missingBucket) rethrow;
+
+      downloadUrl = await _buildInlinePhotoDataUrl(
+        rawBytes,
+        fallbackMime: mime,
+      );
+      onProgress?.call(1.0);
     }
-
-    final fileName = 'avatar_${DateTime.now().millisecondsSinceEpoch}.$ext';
-    final ref = _storage.ref().child('${FirestoreCollections.storageProfilePictures}/$userId/$fileName');
-
-    final metadata = SettableMetadata(
-      contentType: _resolveImageMime(ext),
-      customMetadata: {'userId': userId},
-    );
-
-    final uploadTask = ref.putFile(file, metadata);
-
-    if (onProgress != null) {
-      uploadTask.snapshotEvents.listen((event) {
-        if (event.totalBytes > 0) {
-          final progress = (event.bytesTransferred / event.totalBytes).clamp(0.0, 1.0);
-          onProgress(progress);
-        }
-      });
-    }
-
-    final snapshot = await uploadTask;
-    final downloadUrl = await snapshot.ref.getDownloadURL();
 
     // Sync photoUrl to users document and trainer_profiles document
-    if (userId.trim().isNotEmpty) {
+    if (syncToFirestore && userId.trim().isNotEmpty) {
       final batch = _firestore.batch();
       final userRef = _firestore.collection(FirestoreCollections.users).doc(userId);
       batch.set(userRef, {
@@ -85,6 +109,33 @@ class StorageService {
     }
 
     return downloadUrl;
+  }
+
+  Future<String> _buildInlinePhotoDataUrl(
+    Uint8List rawBytes, {
+    required String fallbackMime,
+  }) async {
+    var payload = rawBytes;
+    var mime = fallbackMime;
+
+    if (payload.length > 350 * 1024) {
+      try {
+        final codec = await ui.instantiateImageCodec(
+          rawBytes,
+          targetWidth: 240,
+        );
+        final frame = await codec.getNextFrame();
+        final byteData = await frame.image.toByteData(
+          format: ui.ImageByteFormat.png,
+        );
+        if (byteData != null) {
+          payload = byteData.buffer.asUint8List();
+          mime = 'image/png';
+        }
+      } catch (_) {}
+    }
+
+    return 'data:$mime;base64,${base64Encode(payload)}';
   }
 
   // ───────────────────────────────────────────────────────────────────────────

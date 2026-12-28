@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/review_model.dart';
 import '../shared/models/review_report_model.dart';
 import 'notification_service.dart';
@@ -43,38 +44,39 @@ class TrainerReviewService extends ChangeNotifier {
   /// Streams verified reviews for a trainer
   Stream<List<ReviewModel>> streamReviewsForTrainer(String trainerId) {
     if (trainerId.isEmpty) {
-      return Stream.value([]);
+      return replayValueStream(const []);
     }
 
     if (_firestore == null) {
-      return Stream.value(_reviews.where((r) => r.trainerId == trainerId).toList());
+      return replayValueStream(_reviews.where((r) => r.trainerId == trainerId).toList());
     }
 
     try {
-      return _firestore!
+      final query = _firestore!
           .collection(FirestoreCollections.reviews)
           .where('trainerId', isEqualTo: trainerId)
           .where('isPublic', isEqualTo: true)
-          .orderBy('createdAt', descending: true)
-          .snapshots()
-          .map((snap) {
-        final list = snap.docs.map((doc) => ReviewModel.fromDocument(doc)).toList();
-        // Update in-memory cache
-        for (final item in list) {
-          final idx = _reviews.indexWhere((r) => r.id == item.id);
-          if (idx >= 0) {
-            _reviews[idx] = item;
-          } else {
-            _reviews.add(item);
+          .orderBy('createdAt', descending: true);
+      return createReplayBroadcastStream(() {
+        return query.snapshots().map((snap) {
+          final list = snap.docs.map((doc) => ReviewModel.fromDocument(doc)).toList();
+          // Update in-memory cache
+          for (final item in list) {
+            final idx = _reviews.indexWhere((r) => r.id == item.id);
+            if (idx >= 0) {
+              _reviews[idx] = item;
+            } else {
+              _reviews.add(item);
+            }
           }
-        }
-        return list;
-      }).handleError((e) {
-        debugPrint('Notice: Firestore reviews stream error (using in-memory): $e');
-        return _reviews.where((r) => r.trainerId == trainerId).toList();
+          return list;
+        }).handleError((e) {
+          debugPrint('Notice: Firestore reviews stream error (using in-memory): $e');
+          return _reviews.where((r) => r.trainerId == trainerId).toList();
+        });
       });
     } catch (_) {
-      return Stream.value(_reviews.where((r) => r.trainerId == trainerId).toList());
+      return replayValueStream(_reviews.where((r) => r.trainerId == trainerId).toList());
     }
   }
 

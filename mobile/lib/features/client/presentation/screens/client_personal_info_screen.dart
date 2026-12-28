@@ -8,6 +8,7 @@ import '../../../../services/client_settings_service.dart';
 import '../../../../shared/models/client_profile_model.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/design_system.dart';
 import '../widgets/client_workout_time_selector.dart';
 
 class ClientPersonalInfoScreen extends StatefulWidget {
@@ -322,9 +323,7 @@ class _ClientPersonalInfoScreenState extends State<ClientPersonalInfoScreen> {
                       backgroundColor: kDark,
                       backgroundImage: _newPhotoFile != null
                           ? FileImage(_newPhotoFile!)
-                          : (currentPhoto != null && currentPhoto.isNotEmpty
-                              ? NetworkImage(currentPhoto)
-                              : null) as ImageProvider?,
+                          : resolveAppImageProvider(currentPhoto),
                       child: (_newPhotoFile == null && (currentPhoto == null || currentPhoto.isEmpty))
                           ? const Icon(Iconsax.user, size: 40, color: kLime)
                           : null,

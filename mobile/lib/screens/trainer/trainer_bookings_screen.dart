@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../services/booking_service.dart';
 import '../../shared/models/booking_model.dart';
+import '../../widgets/design_system.dart';
 
 const Color _kDark = Color(0xFF111111);
 const Color _kBg = Color(0xFFF9FAFB);
@@ -33,6 +34,9 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
   final BookingService _bookingService = BookingService.instance;
   late final String _trainerId;
   late TabController _tabController;
+  late Stream<List<BookingModel>> _bookingsStream;
+  late Stream<List<BroadcastBookingRequestModel>> _broadcastStream;
+  String? _claimingBookingId;
   String _searchQuery = '';
   final TextEditingController _searchCtrl = TextEditingController();
 
@@ -42,6 +46,9 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
     _trainerId = widget.trainerId ??
         FirebaseAuth.instance.currentUser?.uid ??
         '';
+    _bookingsStream = _bookingService.streamBookingsForTrainer(_trainerId);
+    _broadcastStream =
+        _bookingService.streamTrainerFixedBroadcastRequests(_trainerId);
 
     final int initialIndex = BookingFilterTab.values.indexOf(widget.initialTab);
     _tabController = TabController(
@@ -177,24 +184,325 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
       ),
       body: SafeArea(
         child: StreamBuilder<List<BookingModel>>(
-          stream: _bookingService.streamBookingsForTrainer(_trainerId),
+          stream: _bookingsStream,
           builder: (context, snapshot) {
-            final upcoming = _applySearch(_bookingService.upcomingBookingsForTrainer(_trainerId));
-            final pending = _applySearch(_bookingService.pendingBookingsForTrainer(_trainerId));
-            final completed = _applySearch(_bookingService.completedBookingsForTrainer(_trainerId));
-            final cancelled = _applySearch(_bookingService.cancelledBookingsForTrainer(_trainerId));
+            final startOfToday = DateTime(
+              DateTime.now().year,
+              DateTime.now().month,
+              DateTime.now().day,
+            );
+            final allTrainerBookings =
+                snapshot.data ?? _bookingService.bookingsForTrainer(_trainerId);
+            final upcoming = _applySearch(
+              allTrainerBookings
+                  .where((b) =>
+                      (b.status == BookingStatus.confirmed ||
+                          b.status == BookingStatus.rescheduled) &&
+                      !b.sessionDate.isBefore(startOfToday))
+                  .toList()
+                ..sort((a, b) => a.sessionDate.compareTo(b.sessionDate)),
+            );
+            final pending = _applySearch(
+              allTrainerBookings
+                  .where((b) =>
+                      b.status == BookingStatus.pending ||
+                      (b.status == BookingStatus.reserved && !b.isReservationExpired))
+                  .toList(),
+            );
+            final completed = _applySearch(
+              allTrainerBookings
+                  .where((b) => b.status == BookingStatus.completed)
+                  .toList()
+                ..sort((a, b) => b.sessionDate.compareTo(a.sessionDate)),
+            );
+            final cancelled = _applySearch(
+              allTrainerBookings.where((b) => b.isCancelled).toList()
+                ..sort((a, b) => b.sessionDate.compareTo(a.sessionDate)),
+            );
 
             return TabBarView(
               controller: _tabController,
               children: [
                 _buildBookingsList(upcoming, 'No Upcoming Sessions', 'You have no confirmed sessions scheduled.'),
-                _buildBookingsList(pending, 'No Pending Requests', 'There are no pending booking holds at this moment.'),
+                _buildPendingTabWithBroadcasts(pending),
                 _buildBookingsList(completed, 'No Completed Sessions', 'Completed sessions will appear here in your workout history.'),
                 _buildBookingsList(cancelled, 'No Cancelled Sessions', 'Cancelled sessions and refund audit records appear here.'),
               ],
             );
           },
         ),
+      ),
+    );
+  }
+
+  Widget _buildPendingTabWithBroadcasts(List<BookingModel> directPending) {
+    return StreamBuilder<List<BroadcastBookingRequestModel>>(
+      stream: _broadcastStream,
+      builder: (context, broadcastSnap) {
+        final broadcasts = (broadcastSnap.data ?? const <BroadcastBookingRequestModel>[])
+            .where((r) {
+          if (_searchQuery.trim().isEmpty) return true;
+          final q = _searchQuery.toLowerCase();
+          return r.packageName.toLowerCase().contains(q) ||
+              r.publicAreaLabel.toLowerCase().contains(q) ||
+              r.bookingId.toLowerCase().contains(q);
+        }).toList();
+
+        if (broadcasts.isEmpty && directPending.isEmpty) {
+          return _buildBookingsList(
+            const [],
+            'No Pending Requests',
+            'Open fixed-plan requests and booking holds appear here in real time.',
+          );
+        }
+
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (broadcasts.isNotEmpty) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Iconsax.flash_1, size: 15, color: Color(0xFFB45309)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${broadcasts.length} Open Fixed-Plan Request${broadcasts.length > 1 ? 's' : ''} · First Coach to Accept Wins',
+                        style: const TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              ...broadcasts.map(_buildBroadcastRequestCard),
+              if (directPending.isNotEmpty) const SizedBox(height: 6),
+            ],
+            ...directPending.map(_buildBookingCard),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildBroadcastRequestCard(BroadcastBookingRequestModel req) {
+    final isBusy = _claimingBookingId == req.bookingId;
+    final dateStr =
+        '${req.sessionDate.day.toString().padLeft(2, '0')}/${req.sessionDate.month.toString().padLeft(2, '0')}/${req.sessionDate.year}';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFF59E0B), width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: _kDark,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Iconsax.flash_1, size: 11, color: Color(0xFFC8E620)),
+                    SizedBox(width: 4),
+                    Text(
+                      'FIRST TO ACCEPT WINS',
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFFC8E620),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '₹${req.packagePrice}',
+                style: const TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: _kDark,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '${req.packageName} · ${req.sessionsCount} sessions',
+            style: const TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: _kDark,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const Icon(Iconsax.calendar_1, size: 14, color: _kGrey),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '$dateStr · ${req.startTime} - ${req.endTime}',
+                  style: const TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: _kDark,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(Iconsax.location, size: 14, color: Color(0xFF15803D)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${req.publicAreaLabel} · Details shared after client pays',
+                  style: const TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: _kGrey,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: isBusy
+                      ? null
+                      : () async {
+                          await _bookingService.respondFixedPlanBroadcastBooking(
+                            bookingId: req.bookingId,
+                            action: 'DECLINE',
+                            trainerId: _trainerId,
+                          );
+                        },
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: _kBorder),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: const Text(
+                    'Pass',
+                    style: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _kGrey,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: ElevatedButton(
+                  onPressed: isBusy
+                      ? null
+                      : () async {
+                          setState(() => _claimingBookingId = req.bookingId);
+                          HapticFeedback.heavyImpact();
+                          try {
+                            await _bookingService.respondFixedPlanBroadcastBooking(
+                              bookingId: req.bookingId,
+                              action: 'ACCEPT',
+                              trainerId: _trainerId,
+                            );
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                backgroundColor: _kDark,
+                                content: Text(
+                                  'Accepted! Client notified to complete payment.',
+                                  style: TextStyle(fontFamily: 'Outfit', color: Colors.white),
+                                ),
+                              ),
+                            );
+                          } catch (e) {
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                backgroundColor: const Color(0xFFDC2626),
+                                content: Text(
+                                  e.toString().replaceFirst('AuthException: ', ''),
+                                  style: const TextStyle(fontFamily: 'Outfit', color: Colors.white),
+                                ),
+                              ),
+                            );
+                          } finally {
+                            if (mounted) setState(() => _claimingBookingId = null);
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _kDark,
+                    foregroundColor: const Color(0xFFC8E620),
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: isBusy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFFC8E620),
+                          ),
+                        )
+                      : const Text(
+                          'Accept First & Claim',
+                          style: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFFC8E620),
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -279,12 +587,14 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                     CircleAvatar(
                       radius: 20,
                       backgroundColor: _kCardSubBg,
-                      backgroundImage: (booking.clientPhotoUrl != null && booking.clientPhotoUrl!.isNotEmpty)
-                          ? NetworkImage(booking.clientPhotoUrl!)
+                      backgroundImage: booking.hasClientPaid
+                          ? resolveAppImageProvider(booking.clientPhotoUrl)
                           : null,
-                      child: (booking.clientPhotoUrl == null || booking.clientPhotoUrl!.isEmpty)
+                      child: (!booking.hasClientPaid ||
+                              booking.clientPhotoUrl == null ||
+                              booking.clientPhotoUrl!.isEmpty)
                           ? Text(
-                              _initials(booking.displayClientName),
+                              booking.hasClientPaid ? _initials(booking.displayClientName) : '?',
                               style: const TextStyle(
                                 fontFamily: 'Outfit',
                                 fontWeight: FontWeight.w600,
@@ -300,7 +610,7 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            booking.displayClientName,
+                            booking.trainerVisibleClientName,
                             style: const TextStyle(
                               fontFamily: 'Outfit',
                               fontSize: 15,
@@ -403,7 +713,7 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        booking.displayGymName,
+                        booking.trainerVisibleLocation,
                         style: const TextStyle(
                           fontFamily: 'Outfit',
                           fontSize: 11.5,
@@ -433,7 +743,7 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                       ),
                   ],
                 ),
-                if (booking.displayGymAddress.isNotEmpty) ...[
+                if (booking.hasClientPaid && booking.displayGymAddress.isNotEmpty) ...[
                   const SizedBox(height: 3),
                   Row(
                     children: [
@@ -474,9 +784,12 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                             await _bookingService.acceptBooking(booking.id);
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
+                                const SnackBar(
                                   backgroundColor: _kDark,
-                                  content: Text('Accepted! 15-minute checkout hold created for ${booking.displayClientName}.', style: const TextStyle(fontFamily: 'Outfit', color: Colors.white)),
+                                  content: Text(
+                                    'Accepted! Client notified to complete payment.',
+                                    style: TextStyle(fontFamily: 'Outfit', color: Colors.white),
+                                  ),
                                 ),
                               );
                             }
@@ -879,12 +1192,14 @@ class _BookingDetailModalState extends State<_BookingDetailModal> {
                   CircleAvatar(
                     radius: 24,
                     backgroundColor: _kCardSubBg,
-                    backgroundImage: (b.clientPhotoUrl != null && b.clientPhotoUrl!.isNotEmpty)
-                        ? NetworkImage(b.clientPhotoUrl!)
+                    backgroundImage: b.hasClientPaid
+                        ? resolveAppImageProvider(b.clientPhotoUrl)
                         : null,
-                    child: (b.clientPhotoUrl == null || b.clientPhotoUrl!.isEmpty)
+                    child: (!b.hasClientPaid ||
+                            b.clientPhotoUrl == null ||
+                            b.clientPhotoUrl!.isEmpty)
                         ? Text(
-                            _initials(b.displayClientName),
+                            b.hasClientPaid ? _initials(b.displayClientName) : '?',
                             style: const TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600, color: _kDark, fontSize: 16),
                           )
                         : null,
@@ -895,7 +1210,7 @@ class _BookingDetailModalState extends State<_BookingDetailModal> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          b.displayClientName,
+                          b.trainerVisibleClientName,
                           style: const TextStyle(fontFamily: 'Outfit', fontSize: 17, fontWeight: FontWeight.w600, color: _kDark),
                         ),
                         const SizedBox(height: 2),
@@ -906,7 +1221,7 @@ class _BookingDetailModalState extends State<_BookingDetailModal> {
                       ],
                     ),
                   ),
-                  if (isConfirmed && b.clientPhone != null && b.clientPhone!.isNotEmpty)
+                  if (b.hasClientPaid && b.clientPhone != null && b.clientPhone!.isNotEmpty)
                     IconButton(
                       icon: const Icon(Iconsax.call, color: _kDark, size: 20),
                       tooltip: 'Call Client',
@@ -920,19 +1235,21 @@ class _BookingDetailModalState extends State<_BookingDetailModal> {
               _detailRow('Status', b.displayStatus, isHighlight: true),
               _detailRow('Session Date', _formatDate(b.sessionDate)),
               _detailRow('Time & Duration', '${b.startTime} - ${b.endTime} (60 min)'),
-              _detailRow('Commercial Gym', b.displayGymName),
-              _detailRow('Gym Address', b.displayGymAddress),
+              if (b.hasClientPaid) ...[
+                _detailRow('Workout Location', b.displayLocation),
+                if (b.googleMapsUrl.isNotEmpty)
+                  _detailRow('Google Maps Link', b.googleMapsUrl),
+                if (b.fitnessGoal != null && b.fitnessGoal!.isNotEmpty)
+                  _detailRow('Client Fitness Goal', b.fitnessGoal!),
+                if (b.notes != null && b.notes!.isNotEmpty)
+                  _detailRow('Client Goals / Notes', b.notes!),
+              ] else ...[
+                _detailRow('Area', b.trainerVisibleLocation),
+                _detailRow('Client Privacy', 'Full name, phone & exact address unlock after client payment.'),
+              ],
               if (b.trainerTravelDistanceKm != null)
                 _detailRow('Travel Distance', '${b.trainerTravelDistanceKm!.toStringAsFixed(1)} km from your active location'),
-              if (b.googleMapsUrl.isNotEmpty)
-                _detailRow('Google Maps Link', b.googleMapsUrl),
               _detailRow('Package Plan', b.resolvedPackageName),
-
-              if (b.fitnessGoal != null && b.fitnessGoal!.isNotEmpty)
-                _detailRow('Client Fitness Goal', b.fitnessGoal!),
-
-              if (b.notes != null && b.notes!.isNotEmpty)
-                _detailRow('Client Goals / Notes', b.notes!),
 
               if (b.status == BookingStatus.completed && b.completedAt != null)
                 _detailRow('Completed At', _formatDateTime(b.completedAt!)),

@@ -10,6 +10,7 @@ import '../../../../shared/models/conversation_model.dart';
 import '../../../../shared/models/payment_model.dart';
 import '../../../../shared/models/review_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/design_system.dart';
 import '../widgets/client_reschedule_modal.dart';
 import '../widgets/client_review_modal.dart';
 import 'client_booking_confirmation_screen.dart';
@@ -441,10 +442,8 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
           CircleAvatar(
             radius: 28,
             backgroundColor: kDark,
-            backgroundImage: _currentBooking.trainerPhotoUrl != null &&
-                    _currentBooking.trainerPhotoUrl!.isNotEmpty
-                ? NetworkImage(_currentBooking.trainerPhotoUrl!)
-                : null,
+            backgroundImage:
+                resolveAppImageProvider(_currentBooking.trainerPhotoUrl),
             child: _currentBooking.trainerPhotoUrl == null ||
                     _currentBooking.trainerPhotoUrl!.isEmpty
                 ? Text(

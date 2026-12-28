@@ -4,6 +4,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/stream_helpers.dart';
 
 /// Owner-only private trainer record (`trainer_private/{uid}`).
 class TrainerPrivateData {
@@ -131,18 +132,26 @@ class TrainerOnboardingService extends ChangeNotifier {
 
   /// Streams the authenticated trainer's private metadata (reasons, notes, pendingChanges).
   Stream<TrainerPrivateData?> streamPrivateData(String trainerId) {
-    return _firestore
-        .collection(FirestoreCollections.trainerPrivate)
-        .doc(trainerId)
-        .snapshots()
-        .map((doc) => doc.exists ? TrainerPrivateData.fromDocument(doc) : null);
+    if (trainerId.trim().isEmpty) return replayValueStream(null);
+    try {
+      final docRef = _firestore
+          .collection(FirestoreCollections.trainerPrivate)
+          .doc(trainerId);
+      return createReplayBroadcastStream(() {
+        return docRef
+            .snapshots()
+            .map((doc) => doc.exists ? TrainerPrivateData.fromDocument(doc) : null);
+      });
+    } catch (_) {
+      return replayValueStream(null);
+    }
   }
 
   /// Streams public status for live client/trainer sync.
   Stream<DocumentSnapshot> streamTrainerPublicDoc(String trainerId) {
-    return _firestore
+    final docRef = _firestore
         .collection(FirestoreCollections.trainerProfiles)
-        .doc(trainerId)
-        .snapshots();
+        .doc(trainerId);
+    return createReplayBroadcastStream(() => docRef.snapshots());
   }
 }

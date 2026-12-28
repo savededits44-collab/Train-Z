@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/utils/firestore_id_generator.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/notification_model.dart';
 import '../shared/models/notification_preferences_model.dart';
 
@@ -82,45 +83,47 @@ class NotificationService extends ChangeNotifier {
   }
 
   /// Streams notifications specifically for a trainer.
-  Stream<List<NotificationModel>> streamNotificationsForTrainer(String trainerId) async* {
-    if (_isTestMode) {
-      List<NotificationModel> getList() {
-        final list = _testNotifications.where((n) => n.userId == trainerId).toList();
-        list.sort((a, b) {
+  Stream<List<NotificationModel>> streamNotificationsForTrainer(String trainerId) {
+    return createReplayBroadcastStream(() async* {
+      if (_isTestMode) {
+        List<NotificationModel> getList() {
+          final list = _testNotifications.where((n) => n.userId == trainerId).toList();
+          list.sort((a, b) {
+            final aTime = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final bTime = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            return bTime.compareTo(aTime);
+          });
+          return List.unmodifiable(list);
+        }
+
+        yield getList();
+        await for (final _ in _streamController.stream) {
+          yield getList();
+        }
+        return;
+      }
+
+      if (_firestore == null || trainerId.trim().isEmpty) {
+        yield notifications.where((n) => n.userId == trainerId).toList();
+        await for (final _ in _streamController.stream) {
+          yield notifications.where((n) => n.userId == trainerId).toList();
+        }
+        return;
+      }
+
+      yield* _firestore!
+          .collection(FirestoreCollections.notifications)
+          .where('userId', isEqualTo: trainerId)
+          .snapshots()
+          .map((snap) {
+        final items = snap.docs.map((d) => NotificationModel.fromDocument(d)).toList();
+        items.sort((a, b) {
           final aTime = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
           final bTime = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
           return bTime.compareTo(aTime);
         });
-        return List.unmodifiable(list);
-      }
-
-      yield getList();
-      await for (final _ in _streamController.stream) {
-        yield getList();
-      }
-      return;
-    }
-
-    if (_firestore == null || trainerId.trim().isEmpty) {
-      yield notifications.where((n) => n.userId == trainerId).toList();
-      await for (final _ in _streamController.stream) {
-        yield notifications.where((n) => n.userId == trainerId).toList();
-      }
-      return;
-    }
-
-    yield* _firestore!
-        .collection(FirestoreCollections.notifications)
-        .where('userId', isEqualTo: trainerId)
-        .snapshots()
-        .map((snap) {
-      final items = snap.docs.map((d) => NotificationModel.fromDocument(d)).toList();
-      items.sort((a, b) {
-        final aTime = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final bTime = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return bTime.compareTo(aTime);
+        return items;
       });
-      return items;
     });
   }
 

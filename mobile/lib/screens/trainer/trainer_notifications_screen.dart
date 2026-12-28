@@ -88,9 +88,16 @@ class _TrainerNotificationsScreenState
         notification.categoryEnum == NotificationCategory.sessions ||
         type.startsWith('BOOKING_') ||
         type.contains('REMINDER')) {
+      final openPending = type == 'BOOKING_BROADCAST_NEW' ||
+          type == 'NEW_BOOKING_REQUEST';
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => TrainerBookingsScreen(trainerId: _trainerId),
+          builder: (_) => TrainerBookingsScreen(
+            trainerId: _trainerId,
+            initialTab: openPending
+                ? BookingFilterTab.pending
+                : BookingFilterTab.upcoming,
+          ),
         ),
       );
       return;

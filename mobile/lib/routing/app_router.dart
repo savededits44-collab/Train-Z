@@ -9,6 +9,7 @@ import '../shared/models/user_model.dart';
 import '../widgets/apple_motion.dart';
 import '../screens/login_screen.dart';
 import '../screens/onboarding/client_onboarding.dart';
+import '../screens/onboarding/get_in_screen.dart';
 import '../screens/onboarding/role_auth_choice_screen.dart';
 import '../screens/onboarding/role_selection_screen.dart';
 import '../screens/onboarding/trainer_onboarding.dart';
@@ -43,6 +44,7 @@ class AppRouter {
   AppRouter._();
 
   static const String splash = '/';
+  static const String getIn = '/get-in';
   static const String welcome = '/welcome';
   static const String login = '/login';
   static const String signup = '/signup';
@@ -67,6 +69,7 @@ class AppRouter {
   static const String clientHome = '/client/home';
   static const String clientTrainerDetail = '/client/trainer-detail';
   static const String clientPackageSelection = '/client/package-selection';
+  static const String clientPlanBookingFlow = '/client/plan-booking-flow';
   static const String clientBookingSchedule = '/client/booking-schedule';
   static const String clientInstantBooking = '/client/instant-booking';
   static const String clientInstantBookingStatus = '/client/instant-booking-status';
@@ -129,6 +132,8 @@ class AppRouter {
     switch (settings.name) {
       case splash:
         return MaterialPageRoute(builder: (_) => const SplashScreen());
+      case getIn:
+        return MaterialPageRoute(builder: (_) => const GetInScreen());
       case welcome:
         return MaterialPageRoute(builder: (_) => const WelcomeScreen());
       case login:
@@ -246,6 +251,18 @@ class AppRouter {
             trainer: args['trainer'],
             clientGender: args['clientGender'],
             clientId: args['clientId'] ?? '',
+          ),
+        );
+      case clientPlanBookingFlow:
+        final args = settings.arguments as Map<String, dynamic>? ?? {};
+        return MaterialPageRoute(
+          builder: (_) => ClientPlanBookingFlowScreen(
+            clientGender: args['clientGender'],
+            clientId: args['clientId'],
+            cityId: args['cityId'],
+            clientProfile: args['clientProfile'],
+            initialPlan: args['initialPlan'],
+            initialStep: (args['initialStep'] as int?) ?? 0,
           ),
         );
       case clientBookingSchedule:

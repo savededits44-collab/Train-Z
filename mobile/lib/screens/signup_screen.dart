@@ -2,11 +2,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../core/config/auth_config.dart';
 import '../core/utils/validators.dart';
 import '../features/client/client_feature.dart';
 import '../services/auth_service.dart';
 import '../shared/models/user_model.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/luxury_google_auth_widgets.dart';
 import 'login_screen.dart';
 import 'onboarding/role_selection_screen.dart';
 import 'trainer/trainer_dashboard.dart';
@@ -246,60 +248,81 @@ class _SignupScreenState extends State<SignupScreen>
 
                 SizedBox(height: (h * 0.035 * sf).clamp(20.0, 36.0)),
 
-                AppTextField(
-                  controller: _nameController,
-                  label: 'Full Name',
-                  icon: Iconsax.user,
-                ),
+                if (AuthConfig.googleOnlyMode) ...[
+                  LuxuryAuthShowcaseCard(
+                    eyebrow: 'GOOGLE-ONLY ACCESS',
+                    title: 'Join TrainZ\nin one quick tap.',
+                    subtitle:
+                        'Connect your Google account to match with verified personal trainers and schedule workouts.',
+                    highlights: const [
+                      (icon: Iconsax.verify, label: 'Certified Coaches'),
+                      (icon: Iconsax.shield_tick, label: 'No Passwords'),
+                    ],
+                    sf: sf,
+                  ),
+                  SizedBox(height: (h * 0.035 * sf).clamp(18.0, 32.0)),
+                  LuxuryGoogleContinueButton(
+                    label: 'Continue with Google',
+                    loading: _loading,
+                    onTap: _handleGoogleSignup,
+                  ),
+                ] else ...[
+                  AppTextField(
+                    controller: _nameController,
+                    label: 'Full Name',
+                    icon: Iconsax.user,
+                  ),
 
-                SizedBox(height: (12.0 * sf).clamp(8.0, 14.0)),
+                  SizedBox(height: (12.0 * sf).clamp(8.0, 14.0)),
 
-                AppTextField(
-                  controller: _emailController,
-                  label: 'Email',
-                  keyboardType: TextInputType.emailAddress,
-                  icon: Iconsax.sms,
-                ),
+                  AppTextField(
+                    controller: _emailController,
+                    label: 'Email',
+                    keyboardType: TextInputType.emailAddress,
+                    icon: Iconsax.sms,
+                  ),
 
-                SizedBox(height: (12.0 * sf).clamp(8.0, 14.0)),
+                  SizedBox(height: (12.0 * sf).clamp(8.0, 14.0)),
 
-                AppTextField(
-                  controller: _passwordController,
-                  label: 'Password',
-                  obscure: _obscurePassword,
-                  icon: Iconsax.lock,
-                  suffixIcon: IconButton(
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                    icon: Icon(
-                      _obscurePassword ? Iconsax.eye_slash : Iconsax.eye,
-                      size: 18,
-                      color: const Color(0xFFAAAAAA),
+                  AppTextField(
+                    controller: _passwordController,
+                    label: 'Password',
+                    obscure: _obscurePassword,
+                    icon: Iconsax.lock,
+                    suffixIcon: IconButton(
+                      onPressed: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
+                      icon: Icon(
+                        _obscurePassword ? Iconsax.eye_slash : Iconsax.eye,
+                        size: 18,
+                        color: const Color(0xFFAAAAAA),
+                      ),
                     ),
                   ),
-                ),
 
-                SizedBox(height: (h * 0.035 * sf).clamp(18.0, 32.0)),
+                  SizedBox(height: (h * 0.035 * sf).clamp(18.0, 32.0)),
 
-                AppPrimaryButton(
-                  label: 'Create Account',
-                  loading: _loading,
-                  onTap: _handleSignup,
-                ),
+                  AppPrimaryButton(
+                    label: 'Create Account',
+                    loading: _loading,
+                    onTap: _handleSignup,
+                  ),
 
-                SizedBox(height: (14.0 * sf).clamp(10.0, 18.0)),
-                const OrDivider(),
-                SizedBox(height: (14.0 * sf).clamp(10.0, 18.0)),
+                  SizedBox(height: (14.0 * sf).clamp(10.0, 18.0)),
+                  const OrDivider(),
+                  SizedBox(height: (14.0 * sf).clamp(10.0, 18.0)),
 
-                GoogleSignInButton(
-                  onTap: _handleGoogleSignup,
-                ),
+                  GoogleSignInButton(
+                    onTap: _handleGoogleSignup,
+                  ),
+                ],
 
                 SizedBox(height: (h * 0.04 * sf).clamp(20.0, 36.0)),
 
                 Center(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         'Already have an account?  ',

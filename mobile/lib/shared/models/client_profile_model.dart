@@ -54,8 +54,8 @@ class ClientProfileModel {
     return (years >= 12 && years <= 100) ? years : null;
   }
 
-  /// Lists which of the 6 required client onboarding fields are missing:
-  /// name, age, gender, gym name, gym address, and workout time.
+  /// Lists which of the 4 required client onboarding fields are missing:
+  /// name, age, gender, and workout time.
   static List<String> missingRequiredDetails({
     required UserModel? user,
     required ClientProfileModel? profile,
@@ -71,19 +71,13 @@ class ClientProfileModel {
     if (user?.gender == null) {
       missing.add('gender');
     }
-    if ((profile?.gymName ?? '').trim().isEmpty) {
-      missing.add('gym name');
-    }
-    if ((profile?.gymAddress ?? '').trim().isEmpty) {
-      missing.add('gym address');
-    }
     if ((profile?.preferredWorkoutTime ?? '').trim().isEmpty) {
       missing.add('workout time');
     }
     return missing;
   }
 
-  /// Returns true only when name, age, gender, gym name, gym address, and workout time are all stored.
+  /// Returns true only when name, age, gender, and workout time are all stored.
   static bool hasRequiredDetails({
     required UserModel? user,
     required ClientProfileModel? profile,

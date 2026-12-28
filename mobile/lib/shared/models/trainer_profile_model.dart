@@ -361,6 +361,62 @@ class TrainerProfileModel {
       effectiveLat!.abs() <= 90.0 &&
       effectiveLng!.abs() <= 180.0;
 
+  /// Parses [workingHours] (e.g. "6:00 AM - 9:00 PM" or "06:00-11:00, 16:00-20:00")
+  /// into one or more minute ranges since midnight.
+  List<({int startMin, int endMin})> get workingHoursRanges {
+    final raw = workingHours?.trim();
+    if (raw == null || raw.isEmpty) return const [];
+    final ranges = <({int startMin, int endMin})>[];
+    for (final segment in raw.split(',')) {
+      final parts = segment.trim().split('-');
+      if (parts.length != 2) continue;
+      final startMin = _parseTimeStrToMinutes(parts[0].trim());
+      final endMin = _parseTimeStrToMinutes(parts[1].trim());
+      if (startMin != null && endMin != null && endMin > startMin) {
+        ranges.add((startMin: startMin, endMin: endMin));
+      }
+    }
+    return ranges;
+  }
+
+  /// Convenience single-range getter when a single window is configured.
+  ({int startMin, int endMin})? get workingHoursRange {
+    final ranges = workingHoursRanges;
+    if (ranges.isEmpty) return null;
+    return (
+      startMin: ranges.first.startMin,
+      endMin: ranges.last.endMin,
+    );
+  }
+
+  /// Returns true if a slot's [start]–[end] (e.g. "07:00 AM" to "08:00 AM") fits inside any window of [workingHoursRanges].
+  bool isSlotWithinWorkingHours(String start, [String? end]) {
+    final ranges = workingHoursRanges;
+    if (ranges.isEmpty) return true;
+    final s = _parseTimeStrToMinutes(start);
+    if (s == null) return true;
+    final e = end != null ? _parseTimeStrToMinutes(end) : null;
+    return ranges.any((r) {
+      if (e != null) {
+        return s >= r.startMin && e <= r.endMin;
+      }
+      return s >= r.startMin && s < r.endMin;
+    });
+  }
+
+  static int? _parseTimeStrToMinutes(String raw) {
+    final clean = raw.trim().toUpperCase();
+    final match = RegExp(r'^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$').firstMatch(clean);
+    if (match == null) return null;
+    var hour = int.tryParse(match.group(1)!);
+    final minute = int.tryParse(match.group(2) ?? '0') ?? 0;
+    final period = match.group(3);
+    if (hour == null) return null;
+    if (period == 'PM' && hour < 12) hour += 12;
+    if (period == 'AM' && hour == 12) hour = 0;
+    return hour * 60 + minute;
+  }
+
   /// Accurate Haversine distance from trainer's active location to a target gym (in km)
   double? calculateDistanceToGym(double gymLat, double gymLng) {
     if (!hasValidCoordinates) return null;
@@ -763,7 +819,7 @@ class TrainerProfileModel {
 
     return TrainerProfileModel(
       uid: uid,
-      fullName: map['fullName'] as String?,
+      fullName: (map['fullName'] as String?) ?? (map['displayName'] as String?),
       phoneNumber: map['phoneNumber'] as String?,
       gender: Gender.fromFirestore(map['gender']),
       trainsGenderPreference:
@@ -869,11 +925,35 @@ class TrainerDisplayModel {
     this.weeklySchedule,
   });
 
-  /// Checks whether this trainer is available on [dayOfWeek] (1=Mon..7=Sun)
-  /// and/or during [timePeriod] ('Morning', 'Afternoon', 'Evening', or 'All').
-  /// Falls back to the platform baseline (Mon–Sat 06:00–11:00, 16:00–20:00)
-  /// when no custom weekly schedule document exists.
-  bool isAvailableOn({int? dayOfWeek, String timePeriod = 'All'}) {
+  static const Map<String, int> _dayNameToNumber = {
+    'MON': 1,
+    'MONDAY': 1,
+    'TUE': 2,
+    'TUESDAY': 2,
+    'WED': 3,
+    'WEDNESDAY': 3,
+    'THU': 4,
+    'THURSDAY': 4,
+    'FRI': 5,
+    'FRIDAY': 5,
+    'SAT': 6,
+    'SATURDAY': 6,
+    'SUN': 7,
+    'SUNDAY': 7,
+  };
+
+  /// Checks whether this trainer is available on [dayOfWeek] (1=Mon..7=Sun),
+  /// during [timePeriod] ('Morning', 'Afternoon', 'Evening', or 'All'),
+  /// and/or for a specific 1-hour slot starting at [exactHour] (0-23, e.g. 19 = 7-8 PM).
+  ///
+  /// Uses live [profile.workingDays] & [profile.workingHoursRanges] first so any
+  /// profile edit immediately re-filters clients; falls back to [weeklySchedule]
+  /// or the platform baseline when unconfigured.
+  bool isAvailableOn({
+    int? dayOfWeek,
+    String timePeriod = 'All',
+    int? exactHour,
+  }) {
     final periodRange = switch (timePeriod) {
       'Morning' => (start: 5 * 60, end: 12 * 60),
       'Afternoon' => (start: 12 * 60, end: 16 * 60),
@@ -881,32 +961,59 @@ class TrainerDisplayModel {
       _ => null,
     };
 
-    if (dayOfWeek == null && periodRange == null) return true;
+    if (dayOfWeek == null && periodRange == null && exactHour == null) {
+      return true;
+    }
 
-    final effectiveSchedule = weeklySchedule ?? const {
-      1: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
-      2: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
-      3: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
-      4: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
-      5: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
-      6: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
-    };
+    Map<int, List<({int startMin, int endMin})>>? liveProfileSchedule;
+    if (profile.workingDays.isNotEmpty || profile.workingHoursRanges.isNotEmpty) {
+      final days = profile.workingDays.isNotEmpty
+          ? profile.workingDays
+              .map((d) => _dayNameToNumber[d.trim().toUpperCase()])
+              .whereType<int>()
+              .toList()
+          : [1, 2, 3, 4, 5, 6];
+      final ranges = profile.workingHoursRanges.isNotEmpty
+          ? profile.workingHoursRanges
+          : const [(startMin: 360, endMin: 1260)];
+      if (days.isNotEmpty) {
+        liveProfileSchedule = {for (final d in days) d: ranges};
+      }
+    }
 
-    bool windowsMatchPeriod(List<({int startMin, int endMin})> windows) {
+    final effectiveSchedule = liveProfileSchedule ??
+        weeklySchedule ??
+        const {
+          1: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
+          2: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
+          3: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
+          4: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
+          5: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
+          6: [(startMin: 360, endMin: 660), (startMin: 960, endMin: 1200)],
+        };
+
+    bool windowsMatch(List<({int startMin, int endMin})> windows) {
       if (windows.isEmpty) return false;
-      if (periodRange == null) return true;
-      return windows.any(
-        (w) => w.startMin < periodRange.end && w.endMin > periodRange.start,
-      );
+      final matchesPeriod = periodRange == null ||
+          windows.any(
+            (w) => w.startMin < periodRange.end && w.endMin > periodRange.start,
+          );
+      if (!matchesPeriod) return false;
+      if (exactHour != null) {
+        final slotStart = exactHour * 60;
+        final slotEnd = (exactHour + 1) * 60;
+        return windows.any((w) => w.startMin <= slotStart && w.endMin >= slotEnd);
+      }
+      return true;
     }
 
     if (dayOfWeek != null) {
       final windows = effectiveSchedule[dayOfWeek];
       if (windows == null) return false;
-      return windowsMatchPeriod(windows);
+      return windowsMatch(windows);
     }
 
-    return effectiveSchedule.values.any(windowsMatchPeriod);
+    return effectiveSchedule.values.any(windowsMatch);
   }
 
   String get experienceText =>

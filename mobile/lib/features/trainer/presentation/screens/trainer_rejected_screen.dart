@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/config/auth_config.dart';
+import '../../../../routing/auth_entry.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../controllers/trainer_auth_controller.dart';
@@ -19,7 +21,11 @@ class TrainerRejectedScreen extends StatelessWidget {
     controller.dispose();
     if (!context.mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const TrainerLoginScreen()),
+      MaterialPageRoute(
+        builder: (_) => AuthConfig.unifiedGetInFlow
+            ? authEntryScreen()
+            : const TrainerLoginScreen(),
+      ),
       (route) => false,
     );
   }

@@ -291,7 +291,9 @@ class _TrainerBookingRequestsScreenState
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              '${r.clientName} · ${r.goal}',
+                              r.status.toUpperCase() == 'ACCEPTED'
+                                  ? '${r.clientName} · ${r.goal}'
+                                  : 'New Request · ${r.goal}',
                               style: const TextStyle(
                                 fontFamily: 'Outfit',
                                 fontSize: 15.5,
@@ -306,7 +308,9 @@ class _TrainerBookingRequestsScreenState
                                 const SizedBox(width: 4),
                                 Expanded(
                                   child: Text(
-                                    '${r.gymName}${r.gymAddress.isNotEmpty ? ' — ${r.gymAddress}' : ''}${r.distanceKm != null ? ' (${r.distanceKm} km)' : ''}',
+                                    r.status.toUpperCase() == 'ACCEPTED'
+                                        ? '${r.gymName}${r.gymAddress.isNotEmpty ? ' — ${r.gymAddress}' : ''}${r.distanceKm != null ? ' (${r.distanceKm} km)' : ''}'
+                                        : '${r.gymArea?.isNotEmpty == true ? r.gymArea : 'Nearby Area'}${r.distanceKm != null ? ' (${r.distanceKm} km)' : ''} · Details locked until payment',
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(

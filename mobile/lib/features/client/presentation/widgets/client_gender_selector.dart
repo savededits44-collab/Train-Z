@@ -127,7 +127,7 @@ class _GenderOptionCard extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(14),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -136,15 +136,21 @@ class _GenderOptionCard extends StatelessWidget {
                   size: iconSize,
                   color: isSelected ? kLime : const Color(0xFF888888),
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: fontSize,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                    color: isSelected ? Colors.white : kDark,
-                    letterSpacing: 0.3,
+                const SizedBox(width: 6),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: fontSize,
+                        fontWeight:
+                            isSelected ? FontWeight.w700 : FontWeight.w600,
+                        color: isSelected ? Colors.white : kDark,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
                   ),
                 ),
               ],

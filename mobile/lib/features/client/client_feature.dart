@@ -17,6 +17,7 @@ export 'presentation/screens/workout_location_screen.dart';
 export 'presentation/screens/saved_locations_screen.dart';
 export 'presentation/screens/client_home_screen.dart';
 export 'presentation/screens/client_package_selection_screen.dart';
+export 'presentation/screens/client_plan_booking_flow_screen.dart';
 export 'presentation/screens/client_booking_schedule_screen.dart';
 export 'presentation/screens/client_instant_booking_screen.dart';
 export 'presentation/screens/client_instant_booking_status_screen.dart';

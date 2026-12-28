@@ -59,5 +59,38 @@ void main() {
       expect(clearedDay.timeSlot, 'Evening');
       expect(clearedDay.activeFilterCount, 2);
     });
+
+    test('live profile workingHours & workingDays immediately re-filter exactHour (7-8 PM example)', () {
+      final eveningTrainer = TrainerDisplayModel(
+        profile: const TrainerProfileModel(
+          uid: 'tr-live',
+          verificationStatus: TrainerVerificationStatus.approved,
+          workingDays: ['MON', 'WED', 'FRI'],
+          workingHours: '7:00 PM - 8:00 PM',
+        ),
+        uid: 'tr-live',
+        displayName: 'Coach Live',
+        gender: Gender.male,
+        specialties: const ['Strength'],
+        experienceYears: 3,
+        ratingAvg: 4.9,
+        totalReviews: 10,
+        hourlyRate: 700,
+      );
+
+      expect(eveningTrainer.isAvailableOn(dayOfWeek: 1, exactHour: 19), isTrue);
+      expect(eveningTrainer.isAvailableOn(dayOfWeek: 1, exactHour: 6), isFalse);
+      expect(eveningTrainer.isAvailableOn(dayOfWeek: 2, exactHour: 19), isFalse);
+
+      // Trainer updates time to 6:00 AM - 8:00 AM
+      final updatedTrainer = eveningTrainer.copyWith(
+        profile: eveningTrainer.profile.copyWith(
+          workingDays: ['MON', 'TUE'],
+          workingHours: '6:00 AM - 8:00 AM',
+        ),
+      );
+      expect(updatedTrainer.isAvailableOn(dayOfWeek: 1, exactHour: 19), isFalse);
+      expect(updatedTrainer.isAvailableOn(dayOfWeek: 2, exactHour: 6), isTrue);
+    });
   });
 }

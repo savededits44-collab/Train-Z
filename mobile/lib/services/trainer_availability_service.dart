@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/stream_helpers.dart';
 import '../services/booking_service.dart';
 import '../shared/models/booking_model.dart';
 import '../shared/models/trainer_availability_model.dart';
@@ -71,24 +72,27 @@ class TrainerAvailabilityService {
   /// Streams real-time weekly availability for a trainer.
   Stream<TrainerAvailabilityModel> streamWeeklyAvailability(String trainerId) {
     try {
-      return _firestore
+      final docRef = _firestore
           .collection(FirestoreCollections.trainerAvailability)
-          .doc('${trainerId}_weekly')
-          .snapshots()
-          .asyncMap((doc) async {
-        TrainerAvailabilityModel model;
-        if (doc.exists && doc.data() != null) {
-          model = TrainerAvailabilityModel.fromDocument(doc);
-        } else {
-          model = _mockWeeklySchedules[trainerId] ?? TrainerAvailabilityModel.defaultSchedule(trainerId);
-        }
-        _mockWeeklySchedules[trainerId] = model;
-        return await _enrichWithOverrides(trainerId, model);
-      }).handleError((_) {
-        return getWeeklyAvailability(trainerId);
+          .doc('${trainerId}_weekly');
+      return createReplayBroadcastStream(() {
+        return docRef.snapshots().asyncMap((doc) async {
+          TrainerAvailabilityModel model;
+          if (doc.exists && doc.data() != null) {
+            model = TrainerAvailabilityModel.fromDocument(doc);
+          } else {
+            model = _mockWeeklySchedules[trainerId] ?? TrainerAvailabilityModel.defaultSchedule(trainerId);
+          }
+          _mockWeeklySchedules[trainerId] = model;
+          return await _enrichWithOverrides(trainerId, model);
+        }).handleError((_) {
+          return getWeeklyAvailability(trainerId);
+        });
       });
     } catch (_) {
-      return Stream.fromFuture(getWeeklyAvailability(trainerId));
+      return createReplayBroadcastStream(
+        () => Stream.fromFuture(getWeeklyAvailability(trainerId)),
+      );
     }
   }
 
@@ -228,26 +232,27 @@ class TrainerAvailabilityService {
   /// Streams date overrides for a trainer.
   Stream<List<TrainerDateOverride>> streamDateOverrides(String trainerId) {
     try {
-      return _firestore
+      final query = _firestore
           .collection(FirestoreCollections.trainerAvailability)
-          .where('trainerId', isEqualTo: trainerId)
-          .snapshots()
-          .map((snap) {
-        final overrides = <TrainerDateOverride>[];
-        for (final doc in snap.docs) {
-          if (doc.id.contains('_override_')) {
-            overrides.add(TrainerDateOverride.fromMap(doc.data()));
+          .where('trainerId', isEqualTo: trainerId);
+      return createReplayBroadcastStream(() {
+        return query.snapshots().map((snap) {
+          final overrides = <TrainerDateOverride>[];
+          for (final doc in snap.docs) {
+            if (doc.id.contains('_override_')) {
+              overrides.add(TrainerDateOverride.fromMap(doc.data()));
+            }
           }
-        }
-        for (final ov in overrides) {
-          _mockDateOverrides.putIfAbsent(trainerId, () => {})[ov.date] = ov;
-        }
-        return overrides;
-      }).handleError((_) {
-        return _mockDateOverrides[trainerId]?.values.toList() ?? <TrainerDateOverride>[];
+          for (final ov in overrides) {
+            _mockDateOverrides.putIfAbsent(trainerId, () => {})[ov.date] = ov;
+          }
+          return overrides;
+        }).handleError((_) {
+          return _mockDateOverrides[trainerId]?.values.toList() ?? <TrainerDateOverride>[];
+        });
       });
     } catch (_) {
-      return Stream.value(_mockDateOverrides[trainerId]?.values.toList() ?? <TrainerDateOverride>[]);
+      return replayValueStream(_mockDateOverrides[trainerId]?.values.toList() ?? <TrainerDateOverride>[]);
     }
   }
 
@@ -425,74 +430,77 @@ class TrainerAvailabilityService {
 
     try {
       // Stream slot locks for temporary holds
-      final locksStream = _firestore
+      final locksQuery = _firestore
           .collection(FirestoreCollections.slotLocks)
           .where('trainerId', isEqualTo: trainerId)
-          .where('date', isEqualTo: dateStr)
-          .snapshots();
+          .where('date', isEqualTo: dateStr);
 
-      return locksStream.asyncMap((lockSnap) async {
-        final weeklyModel = await getWeeklyAvailability(trainerId);
-        final override = await getDateOverride(trainerId, dateStr);
+      return createReplayBroadcastStream(() {
+        return locksQuery.snapshots().asyncMap((lockSnap) async {
+          final weeklyModel = await getWeeklyAvailability(trainerId);
+          final override = await getDateOverride(trainerId, dateStr);
 
-        final confirmedStarts = <String>{};
-        final reservedStarts = <String>{};
-        final bookingClientNames = <String, String>{};
-        final bookingIds = <String, String>{};
-        final now = DateTime.now();
+          final confirmedStarts = <String>{};
+          final reservedStarts = <String>{};
+          final bookingClientNames = <String, String>{};
+          final bookingIds = <String, String>{};
+          final now = DateTime.now();
 
-        // 1. Process slot locks
-        for (final doc in lockSnap.docs) {
-          final data = doc.data();
-          final status = (data['status'] as String? ?? '').toUpperCase();
-          final expRaw = data['expiresAt'];
-          DateTime? exp;
-          if (expRaw is Timestamp) exp = expRaw.toDate();
-          final lockClientId = data['clientId'] as String? ?? '';
-          final startTime = (data['startTime'] as String? ?? '').trim().toUpperCase();
+          // 1. Process slot locks
+          for (final doc in lockSnap.docs) {
+            final data = doc.data();
+            final status = (data['status'] as String? ?? '').toUpperCase();
+            final expRaw = data['expiresAt'];
+            DateTime? exp;
+            if (expRaw is Timestamp) exp = expRaw.toDate();
+            final lockClientId = data['clientId'] as String? ?? '';
+            final startTime = (data['startTime'] as String? ?? '').trim().toUpperCase();
 
-          if (status == 'CONFIRMED') {
-            confirmedStarts.add(startTime);
-          } else if (status == 'RESERVED' && exp != null && exp.isAfter(now)) {
-            if (currentClientId == null || lockClientId != currentClientId) {
-              reservedStarts.add(startTime);
+            if (status == 'CONFIRMED') {
+              confirmedStarts.add(startTime);
+            } else if (status == 'RESERVED' && exp != null && exp.isAfter(now)) {
+              if (currentClientId == null || lockClientId != currentClientId) {
+                reservedStarts.add(startTime);
+              }
             }
           }
-        }
 
-        // 2. Process confirmed bookings
-        final confirmedBookings = await getConfirmedBookingsForDate(trainerId, dateStr);
-        for (final b in confirmedBookings) {
-          final normStart = b.startTime.trim().toUpperCase();
-          confirmedStarts.add(normStart);
-          if (b.clientName != null) {
-            bookingClientNames[normStart] = b.clientName!;
+          // 2. Process confirmed bookings
+          final confirmedBookings = await getConfirmedBookingsForDate(trainerId, dateStr);
+          for (final b in confirmedBookings) {
+            final normStart = b.startTime.trim().toUpperCase();
+            confirmedStarts.add(normStart);
+            if (b.clientName != null) {
+              bookingClientNames[normStart] = b.clientName!;
+            }
+            bookingIds[normStart] = b.id;
           }
-          bookingIds[normStart] = b.id;
-        }
 
-        // Construct model with current override
-        final modelWithOverride = TrainerAvailabilityModel(
-          id: weeklyModel.id,
-          trainerId: trainerId,
-          timezone: weeklyModel.timezone,
-          days: weeklyModel.days,
-          overrides: override != null ? [override] : weeklyModel.overrides,
-        );
+          // Construct model with current override
+          final modelWithOverride = TrainerAvailabilityModel(
+            id: weeklyModel.id,
+            trainerId: trainerId,
+            timezone: weeklyModel.timezone,
+            days: weeklyModel.days,
+            overrides: override != null ? [override] : weeklyModel.overrides,
+          );
 
-        return modelWithOverride.getSlotsForDate(
-          date,
-          confirmedStarts: confirmedStarts,
-          reservedStarts: reservedStarts,
-          bookingClientNames: bookingClientNames,
-          bookingIds: bookingIds,
-          currentClientId: currentClientId,
-        );
-      }).handleError((_) async {
-        return _computeOfflineSlots(trainerId, date, currentClientId);
+          return modelWithOverride.getSlotsForDate(
+            date,
+            confirmedStarts: confirmedStarts,
+            reservedStarts: reservedStarts,
+            bookingClientNames: bookingClientNames,
+            bookingIds: bookingIds,
+            currentClientId: currentClientId,
+          );
+        }).handleError((_) async {
+          return _computeOfflineSlots(trainerId, date, currentClientId);
+        });
       });
     } catch (_) {
-      return Stream.fromFuture(_computeOfflineSlots(trainerId, date, currentClientId));
+      return createReplayBroadcastStream(
+        () => Stream.fromFuture(_computeOfflineSlots(trainerId, date, currentClientId)),
+      );
     }
   }
 

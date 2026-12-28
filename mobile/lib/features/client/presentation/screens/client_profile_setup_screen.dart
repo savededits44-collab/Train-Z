@@ -6,7 +6,8 @@ import '../../../../services/auth_service.dart';
 import '../../../../services/location_service.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
-import '../../../../screens/onboarding/role_selection_screen.dart';
+import '../../../../widgets/design_system.dart';
+import '../../../../routing/auth_entry.dart';
 import '../../controllers/client_profile_controller.dart';
 import '../widgets/client_workout_time_selector.dart';
 import 'client_home_screen.dart';
@@ -338,7 +339,7 @@ class _ClientProfileSetupScreenState extends State<ClientProfileSetupScreen> {
                     if (!context.mounted) return;
                     Navigator.of(context).pushAndRemoveUntil(
                       MaterialPageRoute(
-                        builder: (_) => const RoleSelectionScreen(),
+                        builder: (_) => authEntryScreen(),
                       ),
                       (route) => false,
                     );
@@ -458,9 +459,7 @@ class _ClientProfileSetupScreenState extends State<ClientProfileSetupScreen> {
                           backgroundColor: const Color(0xFF111111),
                           backgroundImage: _controller.selectedPhotoFile != null
                               ? FileImage(_controller.selectedPhotoFile!)
-                              : (user?.photoUrl != null && user!.photoUrl!.isNotEmpty
-                                  ? NetworkImage(user.photoUrl!) as ImageProvider
-                                  : null),
+                              : resolveAppImageProvider(user?.photoUrl),
                           child: (_controller.selectedPhotoFile == null &&
                                   (user?.photoUrl == null || user!.photoUrl!.isEmpty))
                               ? Text(

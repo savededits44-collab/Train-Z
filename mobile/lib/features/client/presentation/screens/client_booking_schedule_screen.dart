@@ -1,7 +1,10 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/constants/firestore_collections.dart';
 import '../../../../services/booking_service.dart';
 import '../../../../services/client_address_service.dart';
 import '../../../../services/firestore_service.dart';
@@ -32,6 +35,8 @@ class ClientBookingScheduleScreen extends StatefulWidget {
   final TrainingPlanModel plan;
   final Gender clientGender;
   final String clientId;
+  final DateTime? initialDate;
+  final String? initialStartTime;
 
   const ClientBookingScheduleScreen({
     super.key,
@@ -39,6 +44,8 @@ class ClientBookingScheduleScreen extends StatefulWidget {
     required this.plan,
     required this.clientGender,
     required this.clientId,
+    this.initialDate,
+    this.initialStartTime,
   });
 
   @override
@@ -60,14 +67,18 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
 
   bool _isSubmitting = false;
   String? _errorMessage;
+  late TrainerProfileModel _liveTrainerProfile;
+  StreamSubscription<DocumentSnapshot>? _trainerSub;
 
   @override
   void initState() {
     super.initState();
-    // Default to tomorrow or first working day
+    _liveTrainerProfile = widget.trainer.profile;
+    _watchLiveTrainerProfile();
+    // Use pre-selected date/time from Plan -> Day & Time flow if provided
     final now = DateTime.now();
-    DateTime initial = now.add(const Duration(days: 1));
-    if (!_isTrainerWorkingOnDate(initial)) {
+    DateTime initial = widget.initialDate ?? now.add(const Duration(days: 1));
+    if (widget.initialDate == null && !_isTrainerWorkingOnDate(initial)) {
       for (int i = 1; i <= 7; i++) {
         final candidate = now.add(Duration(days: i));
         if (_isTrainerWorkingOnDate(candidate)) {
@@ -77,15 +88,44 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
       }
     }
     _selectedDate = initial;
-    _selectedStartTime = '07:00 AM';
-    _selectedEndTime = '08:00 AM';
+    _selectedStartTime = widget.initialStartTime;
+    if (_selectedStartTime != null) {
+      final startHourMatch = RegExp(r'^(\d{1,2}):00\s*(AM|PM)$', caseSensitive: false)
+          .firstMatch(_selectedStartTime!);
+      if (startHourMatch != null) {
+        var h24 = int.tryParse(startHourMatch.group(1)!) ?? 7;
+        final period = startHourMatch.group(2)!.toUpperCase();
+        if (period == 'PM' && h24 != 12) h24 += 12;
+        if (period == 'AM' && h24 == 12) h24 = 0;
+        final end24 = (h24 + 1) % 24;
+        final endPeriod = end24 >= 12 ? 'PM' : 'AM';
+        final end12 = end24 % 12 == 0 ? 12 : end24 % 12;
+        _selectedEndTime = '${end12.toString().padLeft(2, '0')}:00 $endPeriod';
+      }
+    }
     _notesController = TextEditingController();
 
     _loadDefaultWorkoutAddress();
   }
 
+  void _watchLiveTrainerProfile() {
+    try {
+      _trainerSub = FirebaseFirestore.instance
+          .collection(FirestoreCollections.trainerProfiles)
+          .doc(widget.trainer.uid)
+          .snapshots()
+          .listen((doc) {
+        if (!mounted || !doc.exists) return;
+        setState(() {
+          _liveTrainerProfile = TrainerProfileModel.fromDocument(doc);
+        });
+      });
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
+    _trainerSub?.cancel();
     _notesController.dispose();
     super.dispose();
   }
@@ -179,11 +219,11 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
     return _minDate.add(Duration(days: days));
   }
 
-  /// Checks if trainer is working on the given date based on workingDays profile configuration
+  /// Checks if trainer is working on the given date based on real-time workingDays profile configuration
   bool _isTrainerWorkingOnDate(DateTime date) {
-    if (widget.trainer.profile.workingDays.isEmpty) return true;
+    if (_liveTrainerProfile.workingDays.isEmpty) return true;
     final shortDay = _getShortDay(date.weekday).toUpperCase();
-    return widget.trainer.profile.workingDays.any((d) {
+    return _liveTrainerProfile.workingDays.any((d) {
       final clean = d.trim().toUpperCase();
       return clean.startsWith(shortDay) || shortDay.startsWith(clean);
     });
@@ -319,11 +359,14 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
         workoutLocation: workoutAddress.toPublicBookingMap(),
         trainerTravelDistanceKm: dist,
         packageId: widget.plan.id,
+        packageName: widget.plan.title,
         packagePrice: widget.plan.price,
         sessionsCount: widget.plan.sessionsCount,
         validityDays: widget.plan.validityDays,
         notes: _notesController.text.trim(),
         trainerId: widget.trainer.uid,
+        trainerName: widget.trainer.displayName,
+        trainerPhotoUrl: widget.trainer.photoUrl,
         clientId: widget.clientId,
         clientGender: widget.clientGender,
         trainerGender: widget.trainer.gender,
@@ -653,6 +696,76 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Divider(height: 1, color: Color(0xFFF0F0F0)),
           ),
+          // Real-Time Trainer Working Days, Working Hours & Specialties
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Iconsax.calendar_1, size: 14, color: kDark),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Working Days: ${_liveTrainerProfile.workingDays.isNotEmpty ? _liveTrainerProfile.workingDays.join(', ') : 'Not set'}',
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (11.5 * sf).clamp(10.5, 13.0),
+                        fontWeight: FontWeight.w600,
+                        color: kDark,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  const Icon(Iconsax.clock, size: 14, color: kDark),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Working Hours: ${(_liveTrainerProfile.workingHours ?? '').trim().isNotEmpty ? _liveTrainerProfile.workingHours! : 'Not set'}',
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (11.5 * sf).clamp(10.5, 13.0),
+                        fontWeight: FontWeight.w600,
+                        color: kDark,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_liveTrainerProfile.specialties.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: _liveTrainerProfile.specialties.map((s) {
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF3F4F6),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        s,
+                        style: const TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: kDark,
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, color: Color(0xFFF0F0F0)),
+          ),
           // Package Snapshot
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -907,16 +1020,12 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
               );
             }
 
-            final slots = snapshot.data ?? const [
-              TimeSlot(start: '06:00 AM', end: '07:00 AM', isBooked: false),
-              TimeSlot(start: '07:00 AM', end: '08:00 AM', isBooked: false),
-              TimeSlot(start: '08:30 AM', end: '09:30 AM', isBooked: false),
-              TimeSlot(start: '10:00 AM', end: '11:00 AM', isBooked: false),
-              TimeSlot(start: '11:30 AM', end: '12:30 PM', isBooked: false),
-              TimeSlot(start: '05:00 PM', end: '06:00 PM', isBooked: false),
-              TimeSlot(start: '06:30 PM', end: '07:30 PM', isBooked: false),
-              TimeSlot(start: '08:00 PM', end: '09:00 PM', isBooked: false),
-            ];
+            final rawSlots = snapshot.data ?? const <TimeSlot>[];
+            final slots = !_isTrainerWorkingOnDate(_selectedDate)
+                ? const <TimeSlot>[]
+                : rawSlots
+                    .where((s) => _liveTrainerProfile.isSlotWithinWorkingHours(s.start, s.end))
+                    .toList();
 
             if (slots.isEmpty) {
               return Container(
@@ -926,10 +1035,13 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: const Color(0xFFEEEEEE)),
                 ),
-                child: const Center(
+                child: Center(
                   child: Text(
-                    'No available time slots on this date. Please choose another date.',
-                    style: TextStyle(fontFamily: 'Outfit', fontSize: 12, color: kGrey),
+                    !_isTrainerWorkingOnDate(_selectedDate)
+                        ? 'Trainer does not work on this day (${_liveTrainerProfile.workingDays.join(', ')}). Please pick a working day above.'
+                        : 'No available time slots within ${_liveTrainerProfile.workingHours ?? "trainer schedule"} on this date.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontFamily: 'Outfit', fontSize: 12, color: kGrey),
                   ),
                 ),
               );

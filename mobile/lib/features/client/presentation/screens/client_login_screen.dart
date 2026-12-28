@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/config/auth_config.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/luxury_google_auth_widgets.dart';
 import '../../controllers/client_auth_controller.dart';
 import 'client_email_verification_screen.dart';
 import 'client_forgot_password_screen.dart';
 import 'client_home_screen.dart';
 import 'client_register_screen.dart';
 import 'client_required_profile_screen.dart';
+import 'workout_location_screen.dart';
 
 /// Premium Login Screen specifically tailored for TRAIN Z Clients.
 class ClientLoginScreen extends StatefulWidget {
@@ -79,6 +82,14 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
             (route) => false,
           );
           break;
+        case ClientAuthNavigationTarget.workoutLocation:
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(
+              builder: (_) => const WorkoutLocationScreen(isOnboardingStep: true),
+            ),
+            (route) => false,
+          );
+          break;
         case ClientAuthNavigationTarget.clientHome:
           Navigator.of(context).pushAndRemoveUntil(
             MaterialPageRoute(
@@ -117,6 +128,14 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
           Navigator.of(context).pushAndRemoveUntil(
             MaterialPageRoute(
               builder: (_) => const ClientRequiredProfileScreen(),
+            ),
+            (route) => false,
+          );
+          break;
+        case ClientAuthNavigationTarget.workoutLocation:
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(
+              builder: (_) => const WorkoutLocationScreen(isOnboardingStep: true),
             ),
             (route) => false,
           );
@@ -239,107 +258,129 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
                 ),
               ),
 
-              SizedBox(height: (h * 0.04 * sf).clamp(24.0, 40.0)),
+              SizedBox(height: (h * 0.032 * sf).clamp(18.0, 32.0)),
 
-              // Email Address
-              AppTextField(
-                controller: _emailController,
-                label: 'Email Address',
-                icon: Iconsax.sms,
-                keyboardType: TextInputType.emailAddress,
-                validator: Validators.validateEmail,
-              ),
-
-              const SizedBox(height: 16),
-
-              // Password
-              AppTextField(
-                controller: _passwordController,
-                label: 'Password',
-                icon: Iconsax.lock,
-                obscure: _obscurePassword,
-                validator: Validators.validateLoginPassword,
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _obscurePassword ? Iconsax.eye_slash : Iconsax.eye,
-                    size: (18.0 * sf).clamp(16.0, 22.0),
-                    color: const Color(0xFFAAAAAA),
-                  ),
-                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+              if (AuthConfig.googleOnlyMode) ...[
+                LuxuryAuthShowcaseCard(
+                  eyebrow: 'ONE-TAP GOOGLE ACCESS',
+                  title: 'Train at home,\nin one smooth tap.',
+                  subtitle:
+                      'Sign in securely with your Google account to unlock curated coaches, fixed plans & live schedule sync.',
+                  highlights: const [
+                    (icon: Iconsax.verify, label: 'Verified Coaches'),
+                    (icon: Iconsax.calendar_1, label: 'Live Slot Sync'),
+                    (icon: Iconsax.shield_tick, label: 'Zero Passwords'),
+                  ],
+                  sf: sf,
                 ),
-              ),
+                SizedBox(height: (h * 0.032 * sf).clamp(20.0, 32.0)),
+                LuxuryGoogleContinueButton(
+                  label: 'Continue with Google',
+                  loading: _authController.isLoading,
+                  onTap: _handleGoogleLogin,
+                ),
+              ] else ...[
+                // Email Address
+                AppTextField(
+                  controller: _emailController,
+                  label: 'Email Address',
+                  icon: Iconsax.sms,
+                  keyboardType: TextInputType.emailAddress,
+                  validator: Validators.validateEmail,
+                ),
 
-              const SizedBox(height: 12),
+                const SizedBox(height: 16),
 
-              // Forgot Password Link
-              Align(
-                alignment: Alignment.centerRight,
-                child: GestureDetector(
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => ClientForgotPasswordScreen(
-                          initialEmail: _emailController.text.trim(),
-                        ),
-                      ),
-                    );
-                  },
-                  child: Text(
-                    'Forgot password?',
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: (12.0 * sf).clamp(11.0, 13.5),
-                      fontWeight: FontWeight.w600,
-                      color: kDark,
+                // Password
+                AppTextField(
+                  controller: _passwordController,
+                  label: 'Password',
+                  icon: Iconsax.lock,
+                  obscure: _obscurePassword,
+                  validator: Validators.validateLoginPassword,
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscurePassword ? Iconsax.eye_slash : Iconsax.eye,
+                      size: (18.0 * sf).clamp(16.0, 22.0),
+                      color: const Color(0xFFAAAAAA),
                     ),
+                    onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                   ),
                 ),
-              ),
 
-              SizedBox(height: (h * 0.035 * sf).clamp(20.0, 36.0)),
+                const SizedBox(height: 12),
 
-              // Primary Login Button
-              AppPrimaryButton(
-                label: 'Log In as Client',
-                loading: _authController.isLoading,
-                onTap: _handleLogin,
-              ),
-
-              SizedBox(height: (h * 0.03 * sf).clamp(18.0, 30.0)),
-
-              // Or divider
-              Row(
-                children: [
-                  const Expanded(child: Divider(color: Color(0xFFE5E5E5))),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                // Forgot Password Link
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: GestureDetector(
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ClientForgotPasswordScreen(
+                            initialEmail: _emailController.text.trim(),
+                          ),
+                        ),
+                      );
+                    },
                     child: Text(
-                      'OR',
+                      'Forgot password?',
                       style: TextStyle(
                         fontFamily: 'Outfit',
-                        fontSize: (11.0 * sf).clamp(10.0, 12.5),
+                        fontSize: (12.0 * sf).clamp(11.0, 13.5),
                         fontWeight: FontWeight.w600,
-                        color: const Color(0xFFBBBBBB),
+                        color: kDark,
                       ),
                     ),
                   ),
-                  const Expanded(child: Divider(color: Color(0xFFE5E5E5))),
-                ],
-              ),
+                ),
 
-              SizedBox(height: (h * 0.03 * sf).clamp(18.0, 30.0)),
+                SizedBox(height: (h * 0.035 * sf).clamp(20.0, 36.0)),
 
-              // Google Sign In Button
-              _GoogleSignInButton(
-                onTap: _authController.isLoading ? () {} : _handleGoogleLogin,
-              ),
+                // Primary Login Button
+                AppPrimaryButton(
+                  label: 'Log In as Client',
+                  loading: _authController.isLoading,
+                  onTap: _handleLogin,
+                ),
+
+                SizedBox(height: (h * 0.03 * sf).clamp(18.0, 30.0)),
+
+                // Or divider
+                Row(
+                  children: [
+                    const Expanded(child: Divider(color: Color(0xFFE5E5E5))),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: Text(
+                        'OR',
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: (11.0 * sf).clamp(10.0, 12.5),
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFFBBBBBB),
+                        ),
+                      ),
+                    ),
+                    const Expanded(child: Divider(color: Color(0xFFE5E5E5))),
+                  ],
+                ),
+
+                SizedBox(height: (h * 0.03 * sf).clamp(18.0, 30.0)),
+
+                // Google Sign In Button
+                _GoogleSignInButton(
+                  onTap: _authController.isLoading ? () {} : _handleGoogleLogin,
+                ),
+              ],
 
               const SizedBox(height: 24),
 
               // Sign Up Link
               Center(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       "Don't have an account? ",

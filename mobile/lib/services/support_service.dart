@@ -6,6 +6,7 @@ import 'package:firebase_core/firebase_core.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
 import '../core/utils/firestore_id_generator.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/support_ticket_model.dart';
 import 'notification_service.dart';
 
@@ -174,10 +175,10 @@ class SupportService {
 
   // ── 2. Stream Client's Tickets (Enforces Ownership) ──
   Stream<List<SupportTicketModel>> streamClientTickets(String clientId) {
-    if (clientId.trim().isEmpty) return Stream.value([]);
+    if (clientId.trim().isEmpty) return replayValueStream(const []);
     final currentUid = _currentAuthUid;
     if (currentUid != null && currentUid.isNotEmpty && currentUid != clientId) {
-      return Stream.value([]);
+      return replayValueStream(const []);
     }
     final fs = _firestore;
     if (fs == null) {
@@ -186,42 +187,45 @@ class SupportService {
           .toSet()
           .toList()
         ..sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
-      return Stream.value(list);
+      return replayValueStream(list);
     }
 
     try {
-      return fs
+      final query = fs
           .collection(FirestoreCollections.supportTickets)
-          .where('clientId', isEqualTo: clientId)
-          .snapshots()
-          .map((snap) {
-            final tickets = snap.docs.map((d) => SupportTicketModel.fromDocument(d)).toList();
-            if (tickets.isEmpty) {
-              final mockList = _mockTickets.values
+          .where('clientId', isEqualTo: clientId);
+      return createReplayBroadcastStream(() {
+        return query
+            .snapshots()
+            .map((snap) {
+              final tickets = snap.docs.map((d) => SupportTicketModel.fromDocument(d)).toList();
+              if (tickets.isEmpty) {
+                final mockList = _mockTickets.values
+                    .where((t) => t.clientId == clientId)
+                    .toSet()
+                    .toList()
+                  ..sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
+                return mockList;
+              }
+              tickets.sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
+              return tickets;
+            })
+            .handleError((_) {
+              final list = _mockTickets.values
                   .where((t) => t.clientId == clientId)
                   .toSet()
                   .toList()
                 ..sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
-              return mockList;
-            }
-            tickets.sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
-            return tickets;
-          })
-          .handleError((_) {
-            final list = _mockTickets.values
-                .where((t) => t.clientId == clientId)
-                .toSet()
-                .toList()
-              ..sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
-            return list;
-          });
+              return list;
+            });
+      });
     } catch (_) {
       final list = _mockTickets.values
           .where((t) => t.clientId == clientId)
           .toSet()
           .toList()
         ..sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
-      return Stream.value(list);
+      return replayValueStream(list);
     }
   }
 
@@ -265,52 +269,55 @@ class SupportService {
   // ── 4. Stream Messages for a Ticket ──
   Stream<List<SupportMessageModel>> streamTicketMessages(String ticketId, String clientId) {
     if (ticketId.trim().isEmpty || clientId.trim().isEmpty) {
-      return Stream.value([]);
+      return replayValueStream(const []);
     }
 
     final currentUid = _currentAuthUid;
     if (currentUid != null && currentUid.isNotEmpty && currentUid != clientId) {
-      return Stream.error(const SupportException('Unauthorized access to ticket conversation.'));
+      return replayErrorStream(const SupportException('Unauthorized access to ticket conversation.'));
     }
 
     // Verify ticket ownership before streaming
     final mock = _mockTickets[ticketId];
     if (mock != null && mock.clientId != clientId) {
-      return Stream.error(const SupportException('Unauthorized access to ticket conversation.'));
+      return replayErrorStream(const SupportException('Unauthorized access to ticket conversation.'));
     }
 
     final fs = _firestore;
     if (fs == null) {
       final messages = List<SupportMessageModel>.from(_mockMessages[ticketId] ?? [])
         ..sort((a, b) => (a.createdAt ?? DateTime.now()).compareTo(b.createdAt ?? DateTime.now()));
-      return Stream.value(messages);
+      return replayValueStream(messages);
     }
 
     try {
-      return fs
+      final collection = fs
           .collection(FirestoreCollections.supportTickets)
           .doc(ticketId)
-          .collection(FirestoreCollections.supportMessages)
-          .snapshots()
-          .map((snap) {
-            final list = snap.docs.map((d) => SupportMessageModel.fromDocument(d)).toList();
-            if (list.isEmpty) {
+          .collection(FirestoreCollections.supportMessages);
+      return createReplayBroadcastStream(() {
+        return collection
+            .snapshots()
+            .map((snap) {
+              final list = snap.docs.map((d) => SupportMessageModel.fromDocument(d)).toList();
+              if (list.isEmpty) {
+                final messages = List<SupportMessageModel>.from(_mockMessages[ticketId] ?? [])
+                  ..sort((a, b) => (a.createdAt ?? DateTime.now()).compareTo(b.createdAt ?? DateTime.now()));
+                return messages;
+              }
+              list.sort((a, b) => (a.createdAt ?? DateTime.now()).compareTo(b.createdAt ?? DateTime.now()));
+              return list;
+            })
+            .handleError((_) {
               final messages = List<SupportMessageModel>.from(_mockMessages[ticketId] ?? [])
                 ..sort((a, b) => (a.createdAt ?? DateTime.now()).compareTo(b.createdAt ?? DateTime.now()));
               return messages;
-            }
-            list.sort((a, b) => (a.createdAt ?? DateTime.now()).compareTo(b.createdAt ?? DateTime.now()));
-            return list;
-          })
-          .handleError((_) {
-            final messages = List<SupportMessageModel>.from(_mockMessages[ticketId] ?? [])
-              ..sort((a, b) => (a.createdAt ?? DateTime.now()).compareTo(b.createdAt ?? DateTime.now()));
-            return messages;
-          });
+            });
+      });
     } catch (_) {
       final messages = List<SupportMessageModel>.from(_mockMessages[ticketId] ?? [])
         ..sort((a, b) => (a.createdAt ?? DateTime.now()).compareTo(b.createdAt ?? DateTime.now()));
-      return Stream.value(messages);
+      return replayValueStream(messages);
     }
   }
 

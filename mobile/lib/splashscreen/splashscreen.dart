@@ -7,12 +7,14 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../features/client/presentation/screens/client_email_verification_screen.dart';
 import '../features/client/presentation/screens/client_home_screen.dart';
 import '../features/client/presentation/screens/client_required_profile_screen.dart';
+import '../features/client/presentation/screens/workout_location_screen.dart';
 import '../features/trainer/presentation/screens/trainer_email_verification_screen.dart';
 import '../features/trainer/presentation/screens/trainer_pending_approval_screen.dart';
 import '../features/trainer/presentation/screens/trainer_rejected_screen.dart';
-import '../screens/onboarding/role_selection_screen.dart';
+import '../routing/auth_entry.dart';
 import '../screens/trainer/trainer_dashboard.dart';
 import '../services/auth_service.dart';
+import '../services/client_address_service.dart';
 import '../services/firestore_service.dart';
 import '../services/trainer_profile_service.dart';
 import '../shared/models/client_profile_model.dart';
@@ -196,12 +198,18 @@ class _SplashScreenState extends State<SplashScreen>
           user: userModel,
           profile: clientProfile,
         );
-        return (_) => hasAllDetails
-            ? const ClientHomeScreen()
-            : ClientRequiredProfileScreen(
+        if (!hasAllDetails) {
+          return (_) => ClientRequiredProfileScreen(
                 initialUser: userModel,
                 initialProfile: clientProfile,
               );
+        }
+        final defaultAddress = await ClientAddressService.instance
+            .getDefaultAddress(refreshedUser.uid)
+            .catchError((_) => null);
+        return (_) => defaultAddress != null
+            ? const ClientHomeScreen()
+            : const WorkoutLocationScreen(isOnboardingStep: true);
       } else if (isOnboarded && role != null) {
         return (_) => const ClientHomeScreen();
       }
@@ -246,8 +254,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        pageBuilder: (context, anim, secondaryAnim) =>
-            const RoleSelectionScreen(),
+        pageBuilder: (context, anim, secondaryAnim) => authEntryScreen(),
         transitionsBuilder: (context, anim, secondaryAnim, child) =>
             FadeTransition(opacity: anim, child: child),
         transitionDuration: const Duration(milliseconds: 350),

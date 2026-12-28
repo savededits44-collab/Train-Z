@@ -4,10 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../../../services/firestore_service.dart';
 import '../../../../services/notification_service.dart';
+import '../../../../shared/models/booking_model.dart';
 import '../../../../shared/models/conversation_model.dart';
 import '../../../../shared/models/notification_model.dart';
 import '../../../../widgets/app_widgets.dart';
 import 'client_account_security_screen.dart';
+import 'client_booking_confirmation_screen.dart';
 import 'client_booking_detail_screen.dart';
 import 'client_chat_screen.dart';
 import 'client_payment_history_screen.dart';
@@ -528,12 +530,17 @@ class _ClientNotificationsScreenState extends State<ClientNotificationsScreen> {
     final bookingId = notif.bookingId;
     if (bookingId != null && bookingId.isNotEmpty) {
       try {
-        final booking = await FirestoreService().getBooking(bookingId);
+        final booking = await FirestoreService().streamBooking(bookingId).first;
         if (booking != null && mounted) {
+          final isPendingOrHold =
+              booking.status == BookingStatus.pending ||
+              booking.status == BookingStatus.reserved;
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => ClientBookingDetailScreen(booking: booking),
+              builder: (_) => isPendingOrHold
+                  ? ClientBookingConfirmationScreen(booking: booking)
+                  : ClientBookingDetailScreen(booking: booking),
             ),
           );
           return;

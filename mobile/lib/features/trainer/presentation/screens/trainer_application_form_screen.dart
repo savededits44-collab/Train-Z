@@ -97,17 +97,28 @@ class _TrainerApplicationFormScreenState
 
   Future<void> _save({required bool submit}) async {
     if (_busy || _uploadingDoc) return;
-    if (submit && _trainsGenderPreference == null) {
-      _toast('Please choose whom you train (Men, Women, or Anyone).');
-      return;
+    final specialties = _specCtrl.text
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+
+    if (submit) {
+      if (_trainsGenderPreference == null) {
+        _toast('Please choose whom you train (Men, Women, or Anyone).');
+        return;
+      }
+      if (_workingDays.isEmpty || _hoursCtrl.text.trim().isEmpty) {
+        _toast('Working days and working hours are mandatory.');
+        return;
+      }
+      if (specialties.isEmpty) {
+        _toast('Please add at least one specialty.');
+        return;
+      }
     }
     setState(() => _busy = true);
     try {
-      final specialties = _specCtrl.text
-          .split(',')
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty)
-          .toList();
 
       await _service.saveDraft(
         displayName: _nameCtrl.text.trim(),

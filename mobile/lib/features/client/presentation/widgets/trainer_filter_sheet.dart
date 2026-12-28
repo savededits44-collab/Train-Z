@@ -14,6 +14,7 @@ class TrainerFilterState {
   final String gender; // 'All', 'Male', 'Female'
   final int? dayOfWeek; // null = Any, 1=Mon .. 7=Sun
   final String timeSlot; // 'All', 'Morning', 'Afternoon', 'Evening'
+  final int? exactHour; // null = Any, or 6..21 (e.g. 19 = 7:00 PM - 8:00 PM)
 
   const TrainerFilterState({
     this.specializations = const {},
@@ -25,6 +26,7 @@ class TrainerFilterState {
     this.gender = 'All',
     this.dayOfWeek,
     this.timeSlot = 'All',
+    this.exactHour,
   });
 
   bool get hasActiveFilters =>
@@ -36,7 +38,8 @@ class TrainerFilterState {
       trainingGoals.isNotEmpty ||
       gender != 'All' ||
       dayOfWeek != null ||
-      timeSlot != 'All';
+      timeSlot != 'All' ||
+      exactHour != null;
 
   int get activeFilterCount {
     int count = 0;
@@ -49,6 +52,7 @@ class TrainerFilterState {
     if (gender != 'All') count += 1;
     if (dayOfWeek != null) count += 1;
     if (timeSlot != 'All') count += 1;
+    if (exactHour != null) count += 1;
     return count;
   }
 
@@ -64,6 +68,7 @@ class TrainerFilterState {
     String? gender,
     Object? dayOfWeek = _unset,
     String? timeSlot,
+    Object? exactHour = _unset,
   }) {
     return TrainerFilterState(
       specializations: specializations ?? this.specializations,
@@ -75,6 +80,7 @@ class TrainerFilterState {
       gender: gender ?? this.gender,
       dayOfWeek: identical(dayOfWeek, _unset) ? this.dayOfWeek : dayOfWeek as int?,
       timeSlot: timeSlot ?? this.timeSlot,
+      exactHour: identical(exactHour, _unset) ? this.exactHour : exactHour as int?,
     );
   }
 }
@@ -123,6 +129,7 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
   late String _gender;
   late int? _dayOfWeek;
   late String _timeSlot;
+  late int? _exactHour;
 
   final List<String> _genderOptions = const ['All', 'Male', 'Female'];
   final List<(int?, String)> _dayOptions = const [
@@ -141,6 +148,19 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
     ('Afternoon', 'Afternoon (12–4 PM)'),
     ('Evening', 'Evening (4–9 PM)'),
   ];
+
+  static const List<int> _exactHourOptions = [
+    6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+  ];
+
+  String _formatHourRange(int h24) {
+    String fmt(int h) {
+      final p = h >= 12 ? 'PM' : 'AM';
+      final h12 = h % 12 == 0 ? 12 : h % 12;
+      return '$h12 $p';
+    }
+    return '${fmt(h24)} – ${fmt(h24 + 1)}';
+  }
 
   final List<String> _specialtyOptions = [
     'Weight Loss',
@@ -162,6 +182,7 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
     _gender = widget.initialFilter.gender;
     _dayOfWeek = widget.initialFilter.dayOfWeek;
     _timeSlot = widget.initialFilter.timeSlot;
+    _exactHour = widget.initialFilter.exactHour;
   }
 
   void _reset() {
@@ -176,6 +197,7 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
       _gender = 'All';
       _dayOfWeek = null;
       _timeSlot = 'All';
+      _exactHour = null;
     });
   }
 
@@ -191,6 +213,7 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
       gender: _gender,
       dayOfWeek: _dayOfWeek,
       timeSlot: _timeSlot,
+      exactHour: _exactHour,
     );
     widget.onApply(filter);
     Navigator.of(context).pop();
@@ -403,7 +426,7 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
                       children: _timeSlotOptions.map((entry) {
                         final value = entry.$1;
                         final label = entry.$2;
-                        final isSelected = _timeSlot == value;
+                        final isSelected = _timeSlot == value && _exactHour == null;
                         return ChoiceChip(
                           label: Text(label),
                           selected: isSelected,
@@ -421,7 +444,50 @@ class _TrainerFilterSheetState extends State<TrainerFilterSheet> {
                           ),
                           onSelected: (_) {
                             HapticFeedback.selectionClick();
-                            setState(() => _timeSlot = value);
+                            setState(() {
+                              _timeSlot = value;
+                              _exactHour = null;
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+
+                    const SizedBox(height: 18),
+
+                    // 5. Exact 1-Hour Slot (live match with trainer's working hours)
+                    _FilterSectionTitle(title: 'OR PICK EXACT HOUR (E.G. 7 PM – 8 PM)', sf: sf),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _exactHourOptions.map((h24) {
+                        final isSelected = _exactHour == h24;
+                        return ChoiceChip(
+                          label: Text(_formatHourRange(h24)),
+                          selected: isSelected,
+                          selectedColor: kDark,
+                          backgroundColor: const Color(0xFFF7F7F7),
+                          labelStyle: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: (11.5 * sf).clamp(10.5, 13.0),
+                            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                            color: isSelected ? kLime : kDark,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            side: BorderSide(color: isSelected ? kLime : const Color(0xFFEEEEEE)),
+                          ),
+                          onSelected: (_) {
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              if (isSelected) {
+                                _exactHour = null;
+                              } else {
+                                _exactHour = h24;
+                                _timeSlot = 'All';
+                              }
+                            });
                           },
                         );
                       }).toList(),

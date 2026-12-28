@@ -4,6 +4,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../services/auth_service.dart';
 import '../../services/trainer_profile_service.dart';
 import '../../shared/models/trainer_profile_model.dart';
+import '../../widgets/design_system.dart';
 import '../../widgets/logout_dialog.dart';
 import 'trainer_account_deletion_screen.dart';
 import 'trainer_account_security_screen.dart';
@@ -102,9 +103,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
                 CircleAvatar(
                   radius: 30,
                   backgroundColor: _kCardSubBg,
-                  backgroundImage: photoUrl != null && photoUrl.isNotEmpty
-                      ? NetworkImage(photoUrl)
-                      : null,
+                  backgroundImage: resolveAppImageProvider(photoUrl),
                   child: photoUrl == null || photoUrl.isEmpty
                       ? Text(
                           displayName.isNotEmpty ? displayName[0].toUpperCase() : 'T',

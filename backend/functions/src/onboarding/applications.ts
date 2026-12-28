@@ -622,10 +622,12 @@ export function createAdminReviewTrainerHandler(db: admin.firestore.Firestore) {
     const result = await db.runTransaction(async (tx) => {
       const profileRef = db.collection('trainer_profiles').doc(trainerId);
       const privateRef = db.collection('trainer_private').doc(trainerId);
+      const userRef = db.collection('users').doc(trainerId);
 
-      const [profileSnap, privateSnap] = await Promise.all([
+      const [profileSnap, privateSnap, userSnap] = await Promise.all([
         tx.get(profileRef),
         tx.get(privateRef),
+        tx.get(userRef),
       ]);
 
       if (!profileSnap.exists) {
@@ -634,6 +636,7 @@ export function createAdminReviewTrainerHandler(db: admin.firestore.Firestore) {
 
       const p = profileSnap.data() || {};
       const priv = privateSnap.exists ? privateSnap.data() || {} : {};
+      const u = userSnap.exists ? userSnap.data() || {} : {};
       const currentStatus = normalizeStatus(p.verificationStatus);
 
       // Optimistic concurrency guard: reject second admin if status already changed
@@ -739,7 +742,7 @@ export function createAdminReviewTrainerHandler(db: admin.firestore.Firestore) {
             ? 'REJECTED'
             : 'CHANGES_REQUESTED';
 
-      tx.update(profileRef, {
+      const profileUpdate: Record<string, unknown> = {
         verificationStatus: newStatus,
         isActive: newStatus === 'APPROVED',
         hasPendingChanges: false,
@@ -747,7 +750,55 @@ export function createAdminReviewTrainerHandler(db: admin.firestore.Firestore) {
           newStatus === 'APPROVED' ? admin.firestore.FieldValue.serverTimestamp() : null,
         approvedBy: newStatus === 'APPROVED' ? adminUid : null,
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
+      };
+      if (newStatus === 'APPROVED') {
+        profileUpdate.isApproved = true;
+        profileUpdate.isProfileCompleted = true;
+        const resolvedName =
+          (typeof p.fullName === 'string' && p.fullName.trim()) ||
+          (typeof p.displayName === 'string' && p.displayName.trim()) ||
+          (typeof u.fullName === 'string' && u.fullName.trim()) ||
+          (typeof u.displayName === 'string' && u.displayName.trim()) ||
+          '';
+        if (!p.fullName && resolvedName) profileUpdate.fullName = resolvedName;
+        if (!p.displayName && resolvedName) profileUpdate.displayName = resolvedName;
+        if (!p.gender && typeof u.gender === 'string' && u.gender.trim()) {
+          profileUpdate.gender = u.gender;
+        }
+        if (!p.trainsGenderPreference && !p.gender && !u.gender) {
+          profileUpdate.trainsGenderPreference = 'ANYONE';
+        }
+        if (!Array.isArray(p.specialties) || p.specialties.length === 0) {
+          profileUpdate.specialties = ['Strength & Conditioning'];
+        }
+        if (!Array.isArray(p.workingDays) || p.workingDays.length === 0) {
+          profileUpdate.workingDays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+        }
+        if (typeof p.workingHours !== 'string' || !p.workingHours.trim()) {
+          profileUpdate.workingHours = '06:00 AM - 09:00 PM';
+        }
+      }
+      tx.update(profileRef, profileUpdate);
+
+      tx.set(
+        userRef,
+        {
+          role: 'TRAINER',
+          verificationStatus: newStatus,
+          isApproved: newStatus === 'APPROVED',
+          status: newStatus === 'APPROVED' ? 'ACTIVE' : newStatus,
+          adminReviewNotes: cleanReason || null,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          ...(newStatus === 'APPROVED'
+            ? {
+                onboarded: true,
+                isOnboarded: true,
+                approvedAt: admin.firestore.FieldValue.serverTimestamp(),
+              }
+            : {}),
+        },
+        { merge: true }
+      );
 
       const privateUpdate: Record<string, unknown> = {
         uid: trainerId,

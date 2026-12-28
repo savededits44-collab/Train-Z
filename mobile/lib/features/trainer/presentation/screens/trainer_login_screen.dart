@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/config/auth_config.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../screens/trainer/trainer_dashboard.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/luxury_google_auth_widgets.dart';
 import '../../controllers/trainer_auth_controller.dart';
 import 'trainer_category_selection_screen.dart';
 import 'trainer_email_verification_screen.dart';
@@ -274,129 +276,150 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
                 ),
               ],
 
-              // Email Field
-              AppTextField(
-                controller: _emailController,
-                label: 'Trainer Email Address',
-                icon: Iconsax.sms,
-                keyboardType: TextInputType.emailAddress,
-                validator: Validators.validateEmail,
-              ),
-
-              SizedBox(height: (14.0 * sf).clamp(10.0, 18.0)),
-
-              // Password Field
-              AppTextField(
-                controller: _passwordController,
-                label: 'Password',
-                icon: Iconsax.lock,
-                obscure: _obscurePassword,
-                validator: Validators.validateLoginPassword,
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _obscurePassword ? Iconsax.eye_slash : Iconsax.eye,
-                    size: 18,
-                    color: kGrey,
-                  ),
-                  onPressed: () =>
-                      setState(() => _obscurePassword = !_obscurePassword),
+              if (AuthConfig.googleOnlyMode) ...[
+                LuxuryAuthShowcaseCard(
+                  eyebrow: 'GOOGLE COACH ACCESS',
+                  title: 'Manage bookings &\nschedules effortlessly.',
+                  subtitle:
+                      'Sign in with your Google Coach account to view live client sessions, update working hours & track payouts.',
+                  highlights: const [
+                    (icon: Iconsax.calendar_tick, label: 'Schedule Control'),
+                    (icon: Iconsax.wallet_2, label: 'Live Earnings'),
+                    (icon: Iconsax.shield_tick, label: 'Zero Passwords'),
+                  ],
+                  sf: sf,
                 ),
-              ),
+                SizedBox(height: (h * 0.032 * sf).clamp(20.0, 34.0)),
+                LuxuryGoogleContinueButton(
+                  label: 'Continue with Google',
+                  loading: _googleLoading,
+                  onTap: _handleGoogleLogin,
+                ),
+              ] else ...[
+                // Email Field
+                AppTextField(
+                  controller: _emailController,
+                  label: 'Trainer Email Address',
+                  icon: Iconsax.sms,
+                  keyboardType: TextInputType.emailAddress,
+                  validator: Validators.validateEmail,
+                ),
 
-              const SizedBox(height: 8),
+                SizedBox(height: (14.0 * sf).clamp(10.0, 18.0)),
 
-              // Forgot Password link
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => TrainerForgotPasswordScreen(
-                          initialEmail: _emailController.text.trim(),
-                        ),
-                      ),
-                    );
-                  },
-                  child: const Text(
-                    'Forgot Password?',
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: kDark,
+                // Password Field
+                AppTextField(
+                  controller: _passwordController,
+                  label: 'Password',
+                  icon: Iconsax.lock,
+                  obscure: _obscurePassword,
+                  validator: Validators.validateLoginPassword,
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscurePassword ? Iconsax.eye_slash : Iconsax.eye,
+                      size: 18,
+                      color: kGrey,
                     ),
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
                   ),
                 ),
-              ),
 
-              SizedBox(height: (h * 0.03 * sf).clamp(16.0, 30.0)),
+                const SizedBox(height: 8),
 
-              // Login Button
-              AppPrimaryButton(
-                label: 'Log In to Trainer Portal',
-                loading: _isLoading,
-                onTap: _handleLogin,
-              ),
-
-              SizedBox(height: (16.0 * sf).clamp(12.0, 20.0)),
-
-              Row(
-                children: [
-                  const Expanded(child: Divider(color: kBorder)),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Text(
-                      'OR',
+                // Forgot Password link
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => TrainerForgotPasswordScreen(
+                            initialEmail: _emailController.text.trim(),
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text(
+                      'Forgot Password?',
                       style: TextStyle(
                         fontFamily: 'Outfit',
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: kGrey,
-                        letterSpacing: 0.8,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: kDark,
                       ),
                     ),
                   ),
-                  const Expanded(child: Divider(color: kBorder)),
-                ],
-              ),
+                ),
 
-              SizedBox(height: (16.0 * sf).clamp(12.0, 20.0)),
+                SizedBox(height: (h * 0.03 * sf).clamp(16.0, 30.0)),
 
-              // Google Login Button
-              SizedBox(
-                width: double.infinity,
-                height: btnHeight,
-                child: OutlinedButton.icon(
-                  onPressed: _googleLoading ? null : _handleGoogleLogin,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: kDark,
-                    side: const BorderSide(color: kDark, width: 1.5),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(btnRadius),
+                // Login Button
+                AppPrimaryButton(
+                  label: 'Log In to Trainer Portal',
+                  loading: _isLoading,
+                  onTap: _handleLogin,
+                ),
+
+                SizedBox(height: (16.0 * sf).clamp(12.0, 20.0)),
+
+                Row(
+                  children: [
+                    const Expanded(child: Divider(color: kBorder)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(
+                        'OR',
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: kGrey,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
                     ),
-                  ),
-                  icon: _googleLoading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: kDark,
-                          ),
-                        )
-                      : const Icon(Iconsax.global, size: 18, color: kDark),
-                  label: Text(
-                    _googleLoading ? 'Signing in...' : 'Log In with Google',
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: (14.0 * sf).clamp(12.5, 15.5),
-                      fontWeight: FontWeight.w700,
-                      color: kDark,
+                    const Expanded(child: Divider(color: kBorder)),
+                  ],
+                ),
+
+                SizedBox(height: (16.0 * sf).clamp(12.0, 20.0)),
+
+                // Google Login Button
+                SizedBox(
+                  width: double.infinity,
+                  height: btnHeight,
+                  child: OutlinedButton.icon(
+                    onPressed: _googleLoading ? null : _handleGoogleLogin,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: kDark,
+                      side: const BorderSide(color: kDark, width: 1.5),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(btnRadius),
+                      ),
+                    ),
+                    icon: _googleLoading
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: kDark,
+                            ),
+                          )
+                        : const Icon(Iconsax.global, size: 18, color: kDark),
+                    label: Text(
+                      _googleLoading ? 'Signing in...' : 'Log In with Google',
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (14.0 * sf).clamp(12.5, 15.5),
+                        fontWeight: FontWeight.w700,
+                        color: kDark,
+                      ),
                     ),
                   ),
                 ),
-              ),
+              ],
 
               SizedBox(height: (h * 0.04 * sf).clamp(24.0, 38.0)),
 

@@ -9,6 +9,7 @@ import '../../services/trainer_account_service.dart';
 import '../../services/trainer_profile_service.dart';
 import '../../shared/models/trainer_profile_model.dart';
 import '../../shared/models/user_model.dart';
+import '../../widgets/design_system.dart';
 
 const Color _kDark = Color(0xFF111111);
 const Color _kBg = Color(0xFFF9FAFB);
@@ -337,9 +338,7 @@ class _TrainerPersonalInfoScreenState extends State<TrainerPersonalInfoScreen> {
                   CircleAvatar(
                     radius: 46,
                     backgroundColor: _kCardSubBg,
-                    backgroundImage: _photoUrl != null && _photoUrl!.isNotEmpty
-                        ? NetworkImage(_photoUrl!)
-                        : null,
+                    backgroundImage: resolveAppImageProvider(_photoUrl),
                     child: _photoUrl == null || _photoUrl!.isEmpty
                         ? Text(
                             _nameCtrl.text.isNotEmpty

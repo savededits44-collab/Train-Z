@@ -11,12 +11,14 @@ class ClientUpcomingSessionCard extends StatelessWidget {
   final BookingModel booking;
   final String clientId;
   final VoidCallback? onCancelled;
+  final VoidCallback? onTap;
 
   const ClientUpcomingSessionCard({
     super.key,
     required this.booking,
     required this.clientId,
     this.onCancelled,
+    this.onTap,
   });
 
   void _showCancelDialog(BuildContext context) {
@@ -163,78 +165,122 @@ class ClientUpcomingSessionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sf = scaleFactor(context);
+    final isConfirmed = booking.status == BookingStatus.confirmed;
+    final isRescheduled = booking.status == BookingStatus.rescheduled;
+    final isPendingOrHold =
+        booking.status == BookingStatus.pending ||
+        booking.status == BookingStatus.reserved;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFEEEEEE)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // ── Header: Workout type & Status badge ──
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  booking.displayWorkoutType,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: (14.5 * sf).clamp(13.0, 16.5),
-                    fontWeight: FontWeight.w600,
-                    color: kDark,
+    final Color badgeBg;
+    final Color badgeBorder;
+    final Color badgeFg;
+    final String badgeText;
+
+    if (booking.status == BookingStatus.reserved) {
+      badgeBg = const Color(0xFFFEF3C7);
+      badgeBorder = const Color(0xFFFDE68A);
+      badgeFg = const Color(0xFFB45309);
+      badgeText = 'ACCEPTED · PAY NOW';
+    } else if (booking.status == BookingStatus.pending) {
+      badgeBg = const Color(0xFFFEF3C7);
+      badgeBorder = const Color(0xFFFDE68A);
+      badgeFg = const Color(0xFFD97706);
+      badgeText = booking.isAwaitingTrainerAssignment
+          ? 'FINDING COACH'
+          : 'PENDING APPROVAL';
+    } else if (isRescheduled) {
+      badgeBg = const Color(0xFFE0E7FF);
+      badgeBorder = const Color(0xFFC7D2FE);
+      badgeFg = const Color(0xFF4338CA);
+      badgeText = 'RESCHEDULED';
+    } else {
+      badgeBg = const Color(0xFFF0FDF4);
+      badgeBorder = const Color(0xFFBBF7D0);
+      badgeFg = const Color(0xFF15803D);
+      badgeText = isConfirmed ? 'CONFIRMED' : booking.status.name.toUpperCase();
+    }
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFEEEEEE)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.03),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // ── Header: Workout type & Status badge ──
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    booking.displayWorkoutType,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: (14.5 * sf).clamp(13.0, 16.5),
+                      fontWeight: FontWeight.w600,
+                      color: kDark,
+                    ),
                   ),
                 ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0FDF4),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFFBBF7D0)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.circle, size: 6, color: Color(0xFF16A34A)),
-                    const SizedBox(width: 4),
-                    Text(
-                      booking.status == BookingStatus.confirmed ? 'CONFIRMED' : booking.status.name.toUpperCase(),
-                      style: const TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF15803D),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: badgeBorder),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.circle, size: 6, color: badgeFg),
+                      const SizedBox(width: 4),
+                      Text(
+                        badgeText,
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: badgeFg,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
 
           const SizedBox(height: 10),
 
           // ── Trainer Info Row ──
           Row(
             children: [
-              const Icon(Iconsax.user, size: 15, color: Color(0xFF888888)),
+              Icon(
+                booking.isAwaitingTrainerAssignment ? Iconsax.flash_1 : Iconsax.user,
+                size: 15,
+                color: const Color(0xFF888888),
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Coach: ${booking.displayTrainerName}',
+                  booking.isAwaitingTrainerAssignment
+                      ? 'Broadcast · First coach to accept wins'
+                      : 'Coach: ${booking.displayTrainerName}',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: 'Outfit',
@@ -254,13 +300,17 @@ class ClientUpcomingSessionCard extends StatelessWidget {
             children: [
               const Icon(Iconsax.calendar_1, size: 15, color: Color(0xFF888888)),
               const SizedBox(width: 8),
-              Text(
-                '${_formatDate(booking.sessionDate)} • ${booking.startTime} - ${booking.endTime}',
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (11.5 * sf).clamp(10.5, 13.0),
-                  color: const Color(0xFF555555),
-                  fontWeight: FontWeight.w500,
+              Expanded(
+                child: Text(
+                  '${_formatDate(booking.sessionDate)} • ${booking.startTime} - ${booking.endTime}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: (11.5 * sf).clamp(10.5, 13.0),
+                    color: const Color(0xFF555555),
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],
@@ -291,7 +341,7 @@ class ClientUpcomingSessionCard extends StatelessWidget {
           const Divider(height: 1),
           const SizedBox(height: 8),
 
-          // ── Action Row: Cancel with policy notice ──
+          // ── Action Row: View Status or Cancel with policy notice ──
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -303,31 +353,50 @@ class ClientUpcomingSessionCard extends StatelessWidget {
                   color: kGrey,
                 ),
               ),
-              InkWell(
-                onTap: () => _showCancelDialog(context),
-                borderRadius: BorderRadius.circular(6),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                  child: Row(
-                    children: const [
-                      Icon(Iconsax.close_circle, size: 13, color: Color(0xFFDC2626)),
-                      SizedBox(width: 4),
-                      Text(
-                        'Cancel',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFFDC2626),
-                        ),
+              if (isPendingOrHold && onTap != null)
+                InkWell(
+                  onTap: onTap,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    child: Text(
+                      booking.status == BookingStatus.reserved ? 'Complete Payment →' : 'View Status →',
+                      style: const TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: kDark,
                       ),
-                    ],
+                    ),
+                  ),
+                )
+              else
+                InkWell(
+                  onTap: () => _showCancelDialog(context),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    child: Row(
+                      children: const [
+                        Icon(Iconsax.close_circle, size: 13, color: Color(0xFFDC2626)),
+                        SizedBox(width: 4),
+                        Text(
+                          'Cancel',
+                          style: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFDC2626),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ],
+      ),
       ),
     );
   }

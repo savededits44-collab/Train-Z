@@ -486,12 +486,87 @@ export function createFlexibleBookingRequestHandler(db: admin.firestore.Firestor
         requestIds: createdRequestIds,
         notifiedCount: availableCandidates.length,
         requestExpiresAt: requestExpiresAt.toISOString(),
+        datePreview:
+          sessionsCount === 1
+            ? `${firstSlot.date} at ${firstSlot.startTime}`
+            : `${sessionsCount} dates (${firstSlot.date} – ${slots[sessionsCount - 1].date})`,
+        notifiedTargets: availableCandidates.map((c, idx) => ({
+          trainerId: c.trainerId,
+          requestId: createdRequestIds[idx],
+          trainerPayoutAmount: computeFeeSplit(
+            c.pricePerSession * sessionsCount,
+            config.platformFeePercent
+          ).trainerPayoutAmount,
+        })),
       };
     });
 
+    // Best-effort FCM push notification to the chosen / quick-match trainer(s)
+    try {
+      const targetRefs = txResult.notifiedTargets.map((t) =>
+        db.collection('users').doc(t.trainerId)
+      );
+      if (targetRefs.length > 0) {
+        const userSnaps = await db.getAll(...targetRefs);
+        const datePreview = txResult.datePreview;
+
+        await Promise.all(
+          txResult.notifiedTargets.map(async (target, idx) => {
+            const uData = userSnaps[idx]?.exists ? userSnaps[idx].data() || {} : {};
+            const tokenSet = new Set<string>();
+            if (Array.isArray(uData.fcmTokens)) {
+              for (const tok of uData.fcmTokens) {
+                if (typeof tok === 'string' && tok.trim()) tokenSet.add(tok.trim());
+              }
+            }
+            if (typeof uData.fcmToken === 'string' && uData.fcmToken.trim()) {
+              tokenSet.add(uData.fcmToken.trim());
+            }
+            const tokens = Array.from(tokenSet);
+            if (tokens.length === 0) return;
+
+            await admin.messaging().sendEachForMulticast({
+              tokens,
+              notification: {
+                title:
+                  bookingMode === 'QUICK_MATCH'
+                    ? 'Quick-Match Request — Act Fast'
+                    : 'New Booking Request',
+                body: `${clientName} wants ${cleanGoal} (${datePreview}). Earn ₹${target.trainerPayoutAmount}.`,
+              },
+              data: {
+                type: 'NEW_BOOKING_REQUEST',
+                bookingId: txResult.bookingId,
+                requestId: target.requestId,
+                bookingMode,
+                gymName: cleanGymName,
+                goal: cleanGoal,
+                expiresAt: txResult.requestExpiresAt,
+              },
+              android: {
+                priority: 'high',
+              },
+              apns: {
+                payload: {
+                  aps: {
+                    sound: 'default',
+                  },
+                },
+              },
+            });
+          })
+        );
+      }
+    } catch (pushErr) {
+      console.error('Direct booking request FCM push notice:', pushErr);
+    }
+
     return {
       success: true,
-      ...txResult,
+      bookingId: txResult.bookingId,
+      requestIds: txResult.requestIds,
+      notifiedCount: txResult.notifiedCount,
+      requestExpiresAt: txResult.requestExpiresAt,
       status: 'PENDING',
       bookingMode,
     };

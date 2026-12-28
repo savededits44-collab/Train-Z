@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/booking_model.dart';
 import '../shared/models/trainer_client_model.dart';
 import 'booking_service.dart';
@@ -205,11 +206,13 @@ class TrainerClientService {
   /// Streams connected clients for the trainer.
   Stream<List<TrainerClientModel>> streamClientsForTrainer(String trainerId) {
     if (_isTestMode && _testClients.isNotEmpty) {
-      return Stream.value(List.unmodifiable(_testClients));
+      return replayValueStream(List.unmodifiable(_testClients));
     }
 
-    return BookingService.instance.streamBookingsForTrainer(trainerId).map((bookings) {
-      return aggregateClientsFromBookings(trainerId, bookings);
+    return createReplayBroadcastStream(() {
+      return BookingService.instance.streamBookingsForTrainer(trainerId).map((bookings) {
+        return aggregateClientsFromBookings(trainerId, bookings);
+      });
     });
   }
 
@@ -249,25 +252,26 @@ class TrainerClientService {
           .where((n) => n.trainerId == trainerId && n.clientId == clientId)
           .toList()
         ..sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
-      return Stream.value(List.unmodifiable(filtered));
+      return replayValueStream(List.unmodifiable(filtered));
     }
 
     if (_firestore == null) {
-      return Stream.value([]);
+      return replayValueStream(const []);
     }
 
-    return _firestore!
+    final query = _firestore!
         .collection(FirestoreCollections.trainerClientNotes)
         .where('trainerId', isEqualTo: trainerId)
-        .where('clientId', isEqualTo: clientId)
-        .snapshots()
-        .map((snapshot) {
-          final notes = snapshot.docs
-              .map((doc) => TrainerClientNoteModel.fromMap(doc.data(), id: doc.id))
-              .toList();
-          notes.sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
-          return notes;
-        });
+        .where('clientId', isEqualTo: clientId);
+    return createReplayBroadcastStream(() {
+      return query.snapshots().map((snapshot) {
+        final notes = snapshot.docs
+            .map((doc) => TrainerClientNoteModel.fromMap(doc.data(), id: doc.id))
+            .toList();
+        notes.sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
+        return notes;
+      });
+    });
   }
 
   /// Adds a private coaching note.
@@ -418,25 +422,26 @@ class TrainerClientService {
           .where((p) => p.trainerId == trainerId && p.clientId == clientId)
           .toList()
         ..sort((a, b) => b.achievedDate.compareTo(a.achievedDate));
-      return Stream.value(List.unmodifiable(filtered));
+      return replayValueStream(List.unmodifiable(filtered));
     }
 
     if (_firestore == null) {
-      return Stream.value([]);
+      return replayValueStream(const []);
     }
 
-    return _firestore!
+    final query = _firestore!
         .collection(FirestoreCollections.trainerClientProgress)
         .where('trainerId', isEqualTo: trainerId)
-        .where('clientId', isEqualTo: clientId)
-        .snapshots()
-        .map((snapshot) {
-          final records = snapshot.docs
-              .map((doc) => TrainerClientProgressModel.fromMap(doc.data(), id: doc.id))
-              .toList();
-          records.sort((a, b) => b.achievedDate.compareTo(a.achievedDate));
-          return records;
-        });
+        .where('clientId', isEqualTo: clientId);
+    return createReplayBroadcastStream(() {
+      return query.snapshots().map((snapshot) {
+        final records = snapshot.docs
+            .map((doc) => TrainerClientProgressModel.fromMap(doc.data(), id: doc.id))
+            .toList();
+        records.sort((a, b) => b.achievedDate.compareTo(a.achievedDate));
+        return records;
+      });
+    });
   }
 
   /// Adds a legitimate training milestone or workout observation.

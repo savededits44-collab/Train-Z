@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/booking_model.dart';
 import '../shared/models/platform_settings_model.dart';
 import '../shared/models/trainer_earnings_model.dart';
@@ -129,59 +130,61 @@ class TrainerEarningsService extends ChangeNotifier {
   /// Streams earnings transactions for a trainer
   Stream<List<TrainerEarningsTransactionModel>> streamTransactionsForTrainer(String trainerId) {
     if (trainerId.isEmpty) {
-      return Stream.value([]);
+      return replayValueStream(const []);
     }
 
     if (_firestore == null) {
-      return Stream.value(_transactions.where((t) => t.trainerId == trainerId).toList());
+      return replayValueStream(_transactions.where((t) => t.trainerId == trainerId).toList());
     }
 
     // Try listening to Firestore
     try {
-      return _firestore!
+      final query = _firestore!
           .collection(FirestoreCollections.trainerEarnings)
           .where('trainerId', isEqualTo: trainerId)
-          .orderBy('sessionDate', descending: true)
-          .snapshots()
-          .map((snap) {
-        return snap.docs
-            .map((doc) => TrainerEarningsTransactionModel.fromMap(doc.data(), id: doc.id))
-            .toList();
-      }).handleError((e) {
-        debugPrint('Notice: Firestore trainer_earnings stream error (using in-memory): $e');
-        return _transactions.where((t) => t.trainerId == trainerId).toList();
+          .orderBy('sessionDate', descending: true);
+      return createReplayBroadcastStream(() {
+        return query.snapshots().map((snap) {
+          return snap.docs
+              .map((doc) => TrainerEarningsTransactionModel.fromMap(doc.data(), id: doc.id))
+              .toList();
+        }).handleError((e) {
+          debugPrint('Notice: Firestore trainer_earnings stream error (using in-memory): $e');
+          return _transactions.where((t) => t.trainerId == trainerId).toList();
+        });
       });
     } catch (_) {
-      return Stream.value(_transactions.where((t) => t.trainerId == trainerId).toList());
+      return replayValueStream(_transactions.where((t) => t.trainerId == trainerId).toList());
     }
   }
 
   /// Streams payouts for a trainer
   Stream<List<TrainerPayoutModel>> streamPayoutsForTrainer(String trainerId) {
     if (trainerId.isEmpty) {
-      return Stream.value([]);
+      return replayValueStream(const []);
     }
 
     if (_firestore == null) {
-      return Stream.value(_payouts.where((p) => p.trainerId == trainerId).toList());
+      return replayValueStream(_payouts.where((p) => p.trainerId == trainerId).toList());
     }
 
     try {
-      return _firestore!
+      final query = _firestore!
           .collection(FirestoreCollections.trainerPayouts)
           .where('trainerId', isEqualTo: trainerId)
-          .orderBy('payoutDate', descending: true)
-          .snapshots()
-          .map((snap) {
-        return snap.docs
-            .map((doc) => TrainerPayoutModel.fromMap(doc.data(), id: doc.id))
-            .toList();
-      }).handleError((e) {
-        debugPrint('Notice: Firestore trainer_payouts stream error: $e');
-        return _payouts.where((p) => p.trainerId == trainerId).toList();
+          .orderBy('payoutDate', descending: true);
+      return createReplayBroadcastStream(() {
+        return query.snapshots().map((snap) {
+          return snap.docs
+              .map((doc) => TrainerPayoutModel.fromMap(doc.data(), id: doc.id))
+              .toList();
+        }).handleError((e) {
+          debugPrint('Notice: Firestore trainer_payouts stream error: $e');
+          return _payouts.where((p) => p.trainerId == trainerId).toList();
+        });
       });
     } catch (_) {
-      return Stream.value(_payouts.where((p) => p.trainerId == trainerId).toList());
+      return replayValueStream(_payouts.where((p) => p.trainerId == trainerId).toList());
     }
   }
 

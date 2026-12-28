@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/flexible_booking_models.dart';
 
 /// Server-backed service for the flexible multi-date booking flow.
@@ -183,61 +184,73 @@ class FlexibleBookingService extends ChangeNotifier {
   // ── Real-time Read Streams ─────────────────────────────────────────────────
 
   Stream<FlexibleBookingModel?> streamBooking(String bookingId) {
-    return _firestore
+    if (bookingId.trim().isEmpty) return replayValueStream(null);
+    final docRef = _firestore
         .collection(FirestoreCollections.bookings)
-        .doc(bookingId)
-        .snapshots()
-        .map((doc) => doc.exists ? FlexibleBookingModel.fromDocument(doc) : null);
+        .doc(bookingId);
+    return createReplayBroadcastStream(() {
+      return docRef
+          .snapshots()
+          .map((doc) => doc.exists ? FlexibleBookingModel.fromDocument(doc) : null);
+    });
   }
 
   Stream<List<FlexibleBookingModel>> streamClientFlexibleBookings(String clientId) {
-    return _firestore
+    if (clientId.trim().isEmpty) return replayValueStream(const []);
+    final query = _firestore
         .collection(FirestoreCollections.bookings)
-        .where('clientId', isEqualTo: clientId)
-        .snapshots()
-        .map((snap) {
-      final list = snap.docs
-          .where((d) => (d.data()['flowType'] == 'FLEXIBLE_MULTI_DATE'))
-          .map((d) => FlexibleBookingModel.fromDocument(d))
-          .toList();
-      list.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
-      return list;
+        .where('clientId', isEqualTo: clientId);
+    return createReplayBroadcastStream(() {
+      return query.snapshots().map((snap) {
+        final list = snap.docs
+            .where((d) => (d.data()['flowType'] == 'FLEXIBLE_MULTI_DATE'))
+            .map((d) => FlexibleBookingModel.fromDocument(d))
+            .toList();
+        list.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
+        return list;
+      });
     });
   }
 
   Stream<List<BookingSessionModel>> streamBookingSessions(String bookingId) {
-    return _firestore
+    if (bookingId.trim().isEmpty) return replayValueStream(const []);
+    final query = _firestore
         .collection(FirestoreCollections.bookings)
         .doc(bookingId)
         .collection(FirestoreCollections.bookingSessions)
-        .orderBy('date')
-        .snapshots()
-        .map((snap) =>
-            snap.docs.map((d) => BookingSessionModel.fromDocument(d)).toList());
+        .orderBy('date');
+    return createReplayBroadcastStream(() {
+      return query.snapshots().map((snap) =>
+          snap.docs.map((d) => BookingSessionModel.fromDocument(d)).toList());
+    });
   }
 
   Stream<List<BookingRequestModel>> streamTrainerRequests(String trainerId) {
-    return _firestore
+    if (trainerId.trim().isEmpty) return replayValueStream(const []);
+    final query = _firestore
         .collection(FirestoreCollections.bookingRequests)
-        .where('trainerId', isEqualTo: trainerId)
-        .snapshots()
-        .map((snap) {
-      final list = snap.docs
-          .map((d) => BookingRequestModel.fromDocument(d))
-          .toList();
-      list.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
-      return list;
+        .where('trainerId', isEqualTo: trainerId);
+    return createReplayBroadcastStream(() {
+      return query.snapshots().map((snap) {
+        final list = snap.docs
+            .map((d) => BookingRequestModel.fromDocument(d))
+            .toList();
+        list.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
+        return list;
+      });
     });
   }
 
   Stream<List<FlexibleEarningItem>> streamTrainerFlexibleEarnings(String trainerId) {
-    return _firestore
+    if (trainerId.trim().isEmpty) return replayValueStream(const []);
+    final query = _firestore
         .collection(FirestoreCollections.trainerEarnings)
-        .where('trainerId', isEqualTo: trainerId)
-        .snapshots()
-        .map((snap) => snap.docs
-            .where((d) => d.data()['flowType'] == 'FLEXIBLE_MULTI_DATE')
-            .map((d) => FlexibleEarningItem.fromDocument(d))
-            .toList());
+        .where('trainerId', isEqualTo: trainerId);
+    return createReplayBroadcastStream(() {
+      return query.snapshots().map((snap) => snap.docs
+          .where((d) => d.data()['flowType'] == 'FLEXIBLE_MULTI_DATE')
+          .map((d) => FlexibleEarningItem.fromDocument(d))
+          .toList());
+    });
   }
 }

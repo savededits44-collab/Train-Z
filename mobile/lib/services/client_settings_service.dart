@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
+import '../core/utils/stream_helpers.dart';
 import '../core/utils/validators.dart';
 import '../shared/models/client_profile_model.dart';
 import '../shared/models/notification_preferences_model.dart';
@@ -372,36 +373,39 @@ class ClientSettingsService {
   /// Streams real-time notification preferences for a client
   Stream<NotificationPreferencesModel> streamNotificationPreferences(String uid) {
     if (uid.trim().isEmpty) {
-      return Stream.value(const NotificationPreferencesModel());
+      return replayValueStream(const NotificationPreferencesModel());
     }
 
     final fs = _firestore;
     if (fs == null) {
       final mock = _mockPreferences[uid] ?? const NotificationPreferencesModel();
-      return Stream.value(mock);
+      return replayValueStream(mock);
     }
 
     try {
-      return fs
+      final docRef = fs
           .collection(FirestoreCollections.users)
           .doc(uid)
           .collection(FirestoreCollections.userSettings)
-          .doc('notifications')
-          .snapshots()
-          .map((snap) {
-            if (!snap.exists) {
+          .doc('notifications');
+      return createReplayBroadcastStream(() {
+        return docRef
+            .snapshots()
+            .map((snap) {
+              if (!snap.exists) {
+                return _mockPreferences[uid] ?? const NotificationPreferencesModel();
+              }
+              final prefs = NotificationPreferencesModel.fromDocument(snap);
+              NotificationService.instance.setUserPreferences(uid, prefs);
+              return prefs;
+            })
+            .handleError((_) {
               return _mockPreferences[uid] ?? const NotificationPreferencesModel();
-            }
-            final prefs = NotificationPreferencesModel.fromDocument(snap);
-            NotificationService.instance.setUserPreferences(uid, prefs);
-            return prefs;
-          })
-          .handleError((_) {
-            return _mockPreferences[uid] ?? const NotificationPreferencesModel();
-          });
+            });
+      });
     } catch (_) {
       final mock = _mockPreferences[uid] ?? const NotificationPreferencesModel();
-      return Stream.value(mock);
+      return replayValueStream(mock);
     }
   }
 

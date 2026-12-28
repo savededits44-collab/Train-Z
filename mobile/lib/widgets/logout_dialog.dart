@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
-import '../screens/onboarding/role_selection_screen.dart';
+import '../routing/auth_entry.dart';
 import '../services/auth_service.dart';
 import 'app_widgets.dart';
 
@@ -128,7 +128,7 @@ Future<void> showLogoutDialog(BuildContext context, {bool isTrainer = false}) as
     if (!context.mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
-        builder: (_) => const RoleSelectionScreen(),
+        builder: (_) => authEntryScreen(),
       ),
       (route) => false,
     );

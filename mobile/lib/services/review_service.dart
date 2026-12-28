@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
 import '../core/utils/firestore_id_generator.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/booking_model.dart';
 import '../shared/models/review_model.dart';
 import 'booking_service.dart';
@@ -51,7 +52,7 @@ class ReviewService {
 
   /// Streams approved public reviews for a trainer sorted chronologically
   Stream<List<ReviewModel>> streamTrainerReviews(String trainerId) {
-    if (trainerId.trim().isEmpty) return Stream.value([]);
+    if (trainerId.trim().isEmpty) return replayValueStream(const []);
     final fs = _firestore;
     if (fs == null) {
       final list = _mockReviews.values
@@ -59,44 +60,47 @@ class ReviewService {
           .toSet()
           .toList()
         ..sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
-      return Stream.value(list);
+      return replayValueStream(list);
     }
 
     try {
-      return fs
+      final query = fs
           .collection(FirestoreCollections.reviews)
           .where('trainerId', isEqualTo: trainerId)
-          .where('isPublic', isEqualTo: true)
-          .snapshots()
-          .map((snap) {
-            final reviews = snap.docs
-                .map((d) => ReviewModel.fromDocument(d))
-                .where((r) => !r.isReported)
-                .toList()
-              ..sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
-            return reviews;
-          })
-          .handleError((_) {
-            final list = _mockReviews.values
-                .where((r) => r.trainerId == trainerId && r.isPublic && !r.isReported)
-                .toSet()
-                .toList()
-              ..sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
-            return list;
-          });
+          .where('isPublic', isEqualTo: true);
+      return createReplayBroadcastStream(() {
+        return query
+            .snapshots()
+            .map((snap) {
+              final reviews = snap.docs
+                  .map((d) => ReviewModel.fromDocument(d))
+                  .where((r) => !r.isReported)
+                  .toList()
+                ..sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
+              return reviews;
+            })
+            .handleError((_) {
+              final list = _mockReviews.values
+                  .where((r) => r.trainerId == trainerId && r.isPublic && !r.isReported)
+                  .toSet()
+                  .toList()
+                ..sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
+              return list;
+            });
+      });
     } catch (_) {
       final list = _mockReviews.values
           .where((r) => r.trainerId == trainerId && r.isPublic && !r.isReported)
           .toSet()
           .toList()
         ..sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
-      return Stream.value(list);
+      return replayValueStream(list);
     }
   }
 
   /// Streams reviews written by a client
   Stream<List<ReviewModel>> streamClientReviews(String clientId) {
-    if (clientId.trim().isEmpty) return Stream.value([]);
+    if (clientId.trim().isEmpty) return replayValueStream(const []);
     final fs = _firestore;
     if (fs == null) {
       final list = _mockReviews.values
@@ -104,51 +108,57 @@ class ReviewService {
           .toSet()
           .toList()
         ..sort((a, b) => (b.createdAt ?? DateTime.now()).compareTo(a.createdAt ?? DateTime.now()));
-      return Stream.value(list);
+      return replayValueStream(list);
     }
 
     try {
-      return fs
+      final query = fs
           .collection(FirestoreCollections.reviews)
-          .where('clientId', isEqualTo: clientId)
-          .snapshots()
-          .map((snap) => snap.docs.map((d) => ReviewModel.fromDocument(d)).toList())
-          .handleError((_) {
-            final list = _mockReviews.values
-                .where((r) => r.clientId == clientId)
-                .toSet()
-                .toList();
-            return list;
-          });
+          .where('clientId', isEqualTo: clientId);
+      return createReplayBroadcastStream(() {
+        return query
+            .snapshots()
+            .map((snap) => snap.docs.map((d) => ReviewModel.fromDocument(d)).toList())
+            .handleError((_) {
+              final list = _mockReviews.values
+                  .where((r) => r.clientId == clientId)
+                  .toSet()
+                  .toList();
+              return list;
+            });
+      });
     } catch (_) {
       final list = _mockReviews.values
           .where((r) => r.clientId == clientId)
           .toSet()
           .toList();
-      return Stream.value(list);
+      return replayValueStream(list);
     }
   }
 
   /// Streams a single review linked to a bookingId
   Stream<ReviewModel?> streamReviewForBooking(String bookingId) {
-    if (bookingId.trim().isEmpty) return Stream.value(null);
+    if (bookingId.trim().isEmpty) return replayValueStream(null);
     final fs = _firestore;
     if (fs == null) {
-      return Stream.value(_mockReviews[bookingId]);
+      return replayValueStream(_mockReviews[bookingId]);
     }
 
     try {
-      return fs
+      final docRef = fs
           .collection(FirestoreCollections.reviews)
-          .doc(bookingId)
-          .snapshots()
-          .map((snap) {
-            if (!snap.exists) return _mockReviews[bookingId];
-            return ReviewModel.fromDocument(snap);
-          })
-          .handleError((_) => _mockReviews[bookingId]);
+          .doc(bookingId);
+      return createReplayBroadcastStream(() {
+        return docRef
+            .snapshots()
+            .map((snap) {
+              if (!snap.exists) return _mockReviews[bookingId];
+              return ReviewModel.fromDocument(snap);
+            })
+            .handleError((_) => _mockReviews[bookingId]);
+      });
     } catch (_) {
-      return Stream.value(_mockReviews[bookingId]);
+      return replayValueStream(_mockReviews[bookingId]);
     }
   }
 

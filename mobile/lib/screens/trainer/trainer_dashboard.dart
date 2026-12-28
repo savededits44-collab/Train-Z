@@ -599,6 +599,91 @@ class _TrainerHomeTab extends StatelessWidget {
                   ),
                 ),
 
+                // ── Open Fixed-Plan Broadcast Requests (First Coach to Accept Wins) ──
+                if (effectiveUid.isNotEmpty)
+                  StreamBuilder<List<BroadcastBookingRequestModel>>(
+                    stream: bService.streamTrainerFixedBroadcastRequests(effectiveUid),
+                    builder: (context, broadcastSnap) {
+                      final broadcasts = broadcastSnap.data ?? const <BroadcastBookingRequestModel>[];
+                      if (broadcasts.isEmpty) return const SizedBox.shrink();
+                      return Column(
+                        children: [
+                          SizedBox(height: (h * 0.02).clamp(12, 18)),
+                          TrainerFadeSlide(
+                            delayMs: 70,
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: const Color(0xFFF59E0B), width: 1.2),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Row(
+                                          children: [
+                                            const Icon(Iconsax.flash_1, size: 16, color: Color(0xFFB45309)),
+                                            const SizedBox(width: 6),
+                                            Flexible(
+                                              child: Text(
+                                                'Open Client Requests (${broadcasts.length}) · First Wins',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontFamily: 'Outfit',
+                                                  fontSize: (13.0 * sf).clamp(12.0, 15.0),
+                                                  fontWeight: FontWeight.w700,
+                                                  color: kDark,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      InkWell(
+                                        onTap: () => Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => TrainerBookingsScreen(
+                                              trainerId: effectiveUid,
+                                              initialTab: BookingFilterTab.pending,
+                                            ),
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'View All',
+                                          style: TextStyle(
+                                            fontFamily: 'Outfit',
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: Color(0xFFB45309),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  ...broadcasts.take(2).map(
+                                        (req) => _buildDashboardBroadcastTile(
+                                          context,
+                                          req,
+                                          bService,
+                                          effectiveUid,
+                                        ),
+                                      ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+
                 // ── Pending Session Requests Banner ──
                 if (pendingBookings.isNotEmpty) ...[
                   SizedBox(height: (h * 0.02).clamp(12, 18)),
@@ -2789,7 +2874,7 @@ Widget _buildPendingRequestTile(BuildContext context, BookingModel b, BookingSer
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              b.displayClientName,
+              b.trainerVisibleClientName,
               style: const TextStyle(fontFamily: 'Outfit', fontSize: 13.5, fontWeight: FontWeight.w700, color: kDark),
             ),
             Container(
@@ -2850,9 +2935,12 @@ Widget _buildPendingRequestTile(BuildContext context, BookingModel b, BookingSer
                   await bService.acceptBooking(b.id);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
+                      const SnackBar(
                         backgroundColor: kDark,
-                        content: Text('Accepted! 15m payment hold started for ${b.displayClientName}.', style: const TextStyle(fontFamily: 'Outfit', color: Colors.white)),
+                        content: Text(
+                          'Accepted! Client notified to complete payment.',
+                          style: TextStyle(fontFamily: 'Outfit', color: Colors.white),
+                        ),
                       ),
                     );
                   }
@@ -2865,6 +2953,147 @@ Widget _buildPendingRequestTile(BuildContext context, BookingModel b, BookingSer
                   elevation: 0,
                 ),
                 child: const Text('Accept Request', style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, fontWeight: FontWeight.w600, color: kLime)),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+Widget _buildDashboardBroadcastTile(
+  BuildContext context,
+  BroadcastBookingRequestModel req,
+  BookingService bService,
+  String trainerUid,
+) {
+  final dateStr = '${req.sessionDate.day}/${req.sessionDate.month}';
+  return Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFFFBEB),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: const Color(0xFFFDE68A)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${req.packageName} · ${req.sessionsCount} sessions',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'Outfit',
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5,
+                  color: kDark,
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: kDark,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                '₹${req.packagePrice}',
+                style: const TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: kLime,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '$dateStr · ${req.startTime} - ${req.endTime} · ${req.publicAreaLabel}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontFamily: 'Outfit', fontSize: 11.5, color: kGrey),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () async {
+                  HapticFeedback.lightImpact();
+                  await bService.respondFixedPlanBroadcastBooking(
+                    bookingId: req.bookingId,
+                    action: 'DECLINE',
+                    trainerId: trainerUid,
+                  );
+                },
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: Color(0xFFE5E7EB)),
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: const Text('Pass', style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, color: kGrey)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 2,
+              child: ElevatedButton(
+                onPressed: () async {
+                  HapticFeedback.heavyImpact();
+                  try {
+                    await bService.respondFixedPlanBroadcastBooking(
+                      bookingId: req.bookingId,
+                      action: 'ACCEPT',
+                      trainerId: trainerUid,
+                    );
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          backgroundColor: kDark,
+                          content: Text(
+                            'Accepted! Client notified to complete payment.',
+                            style: TextStyle(fontFamily: 'Outfit', color: Colors.white),
+                          ),
+                        ),
+                      );
+                    }
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          backgroundColor: const Color(0xFFDC2626),
+                          content: Text(
+                            e.toString().replaceFirst('AuthException: ', ''),
+                            style: const TextStyle(fontFamily: 'Outfit', color: Colors.white),
+                          ),
+                        ),
+                      );
+                    }
+                  }
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: kDark,
+                  foregroundColor: kLime,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  elevation: 0,
+                ),
+                child: const Text(
+                  'Accept First',
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: kLime,
+                  ),
+                ),
               ),
             ),
           ],

@@ -4,7 +4,7 @@ import 'package:trainuspro/shared/models/user_model.dart';
 
 void main() {
   group('ClientProfileModel required onboarding details', () {
-    test('new Google client is missing age, gender, gym name, gym address, and workout time', () {
+    test('new Google client is missing age, gender, and workout time', () {
       const user = UserModel(
         uid: 'u1',
         email: 'athlete@gmail.com',
@@ -17,7 +17,7 @@ void main() {
 
       expect(
         ClientProfileModel.missingRequiredDetails(user: user, profile: profile),
-        ['age', 'gender', 'gym name', 'gym address', 'workout time'],
+        ['age', 'gender', 'workout time'],
       );
       expect(
         ClientProfileModel.hasRequiredDetails(user: user, profile: profile),
@@ -25,7 +25,7 @@ void main() {
       );
     });
 
-    test('old onboarded client missing gym fields, age, or workout time is still flagged', () {
+    test('old onboarded client missing age or workout time is still flagged', () {
       const user = UserModel(
         uid: 'u2',
         email: 'old@gmail.com',
@@ -42,7 +42,7 @@ void main() {
 
       expect(
         ClientProfileModel.missingRequiredDetails(user: user, profile: profile),
-        ['age', 'gym name', 'gym address', 'workout time'],
+        ['age', 'workout time'],
       );
       expect(
         ClientProfileModel.hasRequiredDetails(user: user, profile: profile),
@@ -50,7 +50,7 @@ void main() {
       );
     });
 
-    test('returning client with all 6 required details passes check', () {
+    test('returning client with all 4 required details passes check', () {
       const user = UserModel(
         uid: 'u3',
         email: 'complete@gmail.com',
@@ -103,7 +103,7 @@ void main() {
       );
     });
 
-    test('blank whitespace gym/workout time fields and out-of-range age fail check', () {
+    test('blank whitespace workout time and out-of-range age fail check', () {
       const user = UserModel(
         uid: 'u5',
         email: 'u5@gmail.com',
@@ -121,7 +121,7 @@ void main() {
 
       expect(
         ClientProfileModel.missingRequiredDetails(user: user, profile: profile),
-        ['name', 'age', 'gym name', 'gym address', 'workout time'],
+        ['name', 'age', 'workout time'],
       );
     });
 

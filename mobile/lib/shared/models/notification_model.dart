@@ -69,7 +69,10 @@ class NotificationModel {
   String? get reviewId => data['reviewId'] as String?;
 
   bool get isBookingRelated =>
-      type.startsWith('BOOKING_') || type == 'UPCOMING_REMINDER';
+      type.startsWith('BOOKING_') ||
+      type == 'UPCOMING_REMINDER' ||
+      type == 'TRAINER_ACCEPTED' ||
+      type == 'NEW_BOOKING_REQUEST';
   bool get isChatRelated => type == 'CHAT_MESSAGE';
   bool get isSupportRelated => type.startsWith('SUPPORT_');
   bool get isPaymentRelated =>
@@ -81,7 +84,10 @@ class NotificationModel {
     if (cleanType.contains('REMINDER') || cleanType == 'SESSION_REMINDER') {
       return 'Sessions and reminders';
     }
-    if (cleanType.startsWith('BOOKING_') || cleanType == 'BOOKING_UPDATE') {
+    if (cleanType.startsWith('BOOKING_') ||
+        cleanType == 'BOOKING_UPDATE' ||
+        cleanType == 'TRAINER_ACCEPTED' ||
+        cleanType == 'NEW_BOOKING_REQUEST') {
       return 'Bookings';
     }
     if (cleanType.contains('CHAT') || cleanType.contains('MESSAGE')) {
@@ -151,7 +157,9 @@ class NotificationModel {
   /// Maps the string [type] into a [NotificationCategory].
   NotificationCategory get categoryEnum {
     final t = type.toUpperCase();
-    if (t.startsWith('BOOKING_')) {
+    if (t.startsWith('BOOKING_') ||
+        t == 'TRAINER_ACCEPTED' ||
+        t == 'NEW_BOOKING_REQUEST') {
       return NotificationCategory.bookings;
     }
     if (t == 'CHAT_MESSAGE' || t == 'MESSAGE') {

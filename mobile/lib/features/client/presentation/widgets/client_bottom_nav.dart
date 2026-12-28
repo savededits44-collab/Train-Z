@@ -21,10 +21,18 @@ class ClientBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final screenW = MediaQuery.sizeOf(context).width;
     final sf = scaleFactor(context);
     final isCompact = screenW < 360;
     final hPad = (screenW * 0.025).clamp(6.0, 16.0);
+    final navBg = isDark ? const Color(0xFF141419) : Colors.white;
+    final borderColor =
+        isDark ? const Color(0xFF26262E) : const Color(0xFFEEEEEE);
+    final activePillBg = isDark ? const Color(0xFF25252F) : kDark;
+    final inactiveIconColor =
+        isDark ? const Color(0xFF71717A) : const Color(0xFF888888);
 
     final items = const [
       (Iconsax.home, Iconsax.home_1, 'Home'),
@@ -37,11 +45,11 @@ class ClientBottomNav extends StatelessWidget {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: const Border(top: BorderSide(color: Color(0xFFEEEEEE), width: 0.9)),
+        color: navBg,
+        border: Border(top: BorderSide(color: borderColor, width: 0.9)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
+            color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.04),
             blurRadius: 16,
             offset: const Offset(0, -4),
           ),
@@ -80,7 +88,9 @@ class ClientBottomNav extends StatelessWidget {
                           },
                           borderRadius: BorderRadius.circular(16),
                           child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 240),
+                            duration: reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 240),
                             curve: kAppleCurve,
                             padding: EdgeInsets.symmetric(
                               horizontal: isSelected
@@ -89,7 +99,9 @@ class ClientBottomNav extends StatelessWidget {
                               vertical: 7,
                             ),
                             decoration: BoxDecoration(
-                              color: isSelected ? kDark : Colors.transparent,
+                              color: isSelected
+                                  ? activePillBg
+                                  : Colors.transparent,
                               borderRadius: BorderRadius.circular(14),
                             ),
                             child: Row(
@@ -100,14 +112,16 @@ class ClientBottomNav extends StatelessWidget {
                                   children: [
                                     AnimatedScale(
                                       scale: isSelected ? 1.06 : 1.0,
-                                      duration: const Duration(milliseconds: 220),
+                                      duration: reduceMotion
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 220),
                                       curve: Curves.easeOutBack,
                                       child: Icon(
                                         isSelected ? item.$2 : item.$1,
                                         size: (20.0 * sf).clamp(18.0, 22.0),
                                         color: isSelected
                                             ? kLime
-                                            : const Color(0xFF888888),
+                                            : inactiveIconColor,
                                       ),
                                     ),
                                     if (index == 3 && unreadMessageCount > 0)

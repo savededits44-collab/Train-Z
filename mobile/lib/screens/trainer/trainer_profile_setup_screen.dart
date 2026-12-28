@@ -13,6 +13,7 @@ import '../../shared/models/trainer_certificate_model.dart';
 import '../../shared/models/trainer_profile_model.dart';
 import '../../shared/models/user_model.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/design_system.dart';
 
 const List<String> _monthNames = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -1755,9 +1756,10 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
                   child: ClipOval(
                     child: _localPhotoPath != null && _localPhotoPath!.isNotEmpty
                         ? Image.file(File(_localPhotoPath!), fit: BoxFit.cover)
-                        : (_photoUrl != null && _photoUrl!.isNotEmpty
-                            ? Image.network(
-                                _photoUrl!,
+                        : (_photoUrl != null &&
+                                resolveAppImageProvider(_photoUrl) != null
+                            ? Image(
+                                image: resolveAppImageProvider(_photoUrl)!,
                                 fit: BoxFit.cover,
                                 errorBuilder: (context, error, stackTrace) =>
                                     const Icon(Iconsax.user, size: 40, color: kDark),

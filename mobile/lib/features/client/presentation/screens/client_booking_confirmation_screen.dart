@@ -39,6 +39,7 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
   final _firestoreService = FirestoreService();
   late BookingModel _currentBooking;
   StreamSubscription<List<BookingModel>>? _streamSubscription;
+  StreamSubscription<BookingModel?>? _remoteBookingSub;
   Timer? _countdownTimer;
   int _secondsLeft = 900; // 15 mins default
   bool _isCancelling = false;
@@ -92,24 +93,39 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
       _startCountdown();
     }
 
-    // Live reactive listener for volunteer trainer acceptance / rejection
-    _streamSubscription = BookingService.instance.streamBookings.listen((bookings) {
+    // Live reactive listener for trainer acceptance / assignment / rejection
+    void handleUpdated(BookingModel match) {
       if (!mounted) return;
-      final match = bookings.firstWhere(
-        (b) => b.id == _currentBooking.id,
-        orElse: () => _currentBooking,
-      );
-      if (match.status != _currentBooking.status || match.paymentStatus != _currentBooking.paymentStatus) {
-        final wasPending = _currentBooking.status == BookingStatus.pending;
-        setState(() {
-          _currentBooking = match;
-          if (wasPending && match.status == BookingStatus.reserved) {
-            _secondsLeft = match.secondsRemaining > 0 ? match.secondsRemaining : 900;
-            _startCountdown();
-          }
-        });
+      final changed = match.status != _currentBooking.status ||
+          match.paymentStatus != _currentBooking.paymentStatus ||
+          match.trainerId != _currentBooking.trainerId ||
+          match.trainerName != _currentBooking.trainerName;
+      if (!changed) return;
+      final wasPending = _currentBooking.status == BookingStatus.pending;
+      setState(() {
+        _currentBooking = match;
+        if (wasPending && match.status == BookingStatus.reserved) {
+          _secondsLeft =
+              match.secondsRemaining > 0 ? match.secondsRemaining : 900;
+          _startCountdown();
+        }
+      });
+    }
+
+    _streamSubscription = BookingService.instance.streamBookings.listen((bookings) {
+      for (final b in bookings) {
+        if (b.id == _currentBooking.id) {
+          handleUpdated(b);
+          break;
+        }
       }
     });
+
+    _remoteBookingSub = _firestoreService.streamBooking(_currentBooking.id).listen(
+      (match) {
+        if (match != null) handleUpdated(match);
+      },
+    );
   }
 
   void _startCountdown() {
@@ -134,6 +150,7 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
   @override
   void dispose() {
     _streamSubscription?.cancel();
+    _remoteBookingSub?.cancel();
     _countdownTimer?.cancel();
     super.dispose();
   }
@@ -292,9 +309,11 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
             isConfirmed
                 ? 'Booking Confirmed'
                 : isPending
-                    ? 'Booking Requested'
+                    ? (_currentBooking.isAwaitingTrainerAssignment
+                        ? 'Finding a Coach'
+                        : 'Booking Requested')
                     : isReserved
-                        ? 'Coach Accepted • Checkout'
+                        ? 'Coach Assigned · Pay Now'
                         : isRejected
                             ? 'Request Declined'
                             : 'Checkout & Hold',
@@ -607,7 +626,9 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
           ),
           const SizedBox(height: 12),
           Text(
-            'Booking Request Sent',
+            _currentBooking.isAwaitingTrainerAssignment
+                ? 'Request Sent to All Coaches'
+                : 'Booking Request Sent',
             style: TextStyle(
               fontFamily: 'Outfit',
               fontSize: (18.0 * sf).clamp(16.0, 21.0),
@@ -617,7 +638,9 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
           ),
           const SizedBox(height: 6),
           Text(
-            'Waiting for Coach ${effectiveTrainer.displayName} to accept your session request at ${_currentBooking.displayGymName}.\n\nOnce accepted, your 15-minute checkout hold begins. No payment has been charged yet.',
+            _currentBooking.isAwaitingTrainerAssignment
+                ? 'Notified ${_currentBooking.notifiedCount != null && _currentBooking.notifiedCount! > 0 ? "${_currentBooking.notifiedCount} approved coaches" : "all approved coaches"} in your city. The first coach who accepts gets assigned automatically — you pay only after they accept.'
+                : 'Waiting for Coach ${effectiveTrainer.displayName} to accept your session request at ${_currentBooking.displayGymName}.\n\nOnce accepted, your 15-minute checkout hold begins. No payment has been charged yet.',
             style: TextStyle(
               fontFamily: 'Outfit',
               fontSize: (11.5 * sf).clamp(10.5, 13.0),
@@ -943,14 +966,20 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
           const SizedBox(height: 10),
           _buildInfoRow(Iconsax.clock, 'Session Time', '${_currentBooking.startTime} - ${_currentBooking.endTime} (60 min)'),
           const SizedBox(height: 10),
-          _buildInfoRow(Iconsax.building, 'Commercial Gym', _currentBooking.displayGymName),
-          const SizedBox(height: 10),
-          _buildInfoRow(Iconsax.location, 'Complete Gym Address', _currentBooking.displayGymAddress),
+          _buildInfoRow(
+            Iconsax.location,
+            _currentBooking.hasWorkoutLocation ? 'Workout Location' : 'Training Venue',
+            _currentBooking.displayLocation,
+          ),
+          if (!_currentBooking.hasWorkoutLocation && _currentBooking.displayGymAddress.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _buildInfoRow(Iconsax.building, 'Venue Address', _currentBooking.displayGymAddress),
+          ],
           if (_currentBooking.trainerTravelDistanceKm != null) ...[
             const SizedBox(height: 10),
             _buildInfoRow(Iconsax.routing_2, 'Coach Travel Distance', '${_currentBooking.trainerTravelDistanceKm!.toStringAsFixed(1)} km (Travel expenses included)'),
           ],
-          if (_currentBooking.googleMapsUrl.isNotEmpty) ...[
+          if (!_currentBooking.hasWorkoutLocation && _currentBooking.googleMapsUrl.isNotEmpty) ...[
             const SizedBox(height: 10),
             _buildInfoRow(Iconsax.map, 'Google Maps Pin', _currentBooking.googleMapsUrl),
           ],

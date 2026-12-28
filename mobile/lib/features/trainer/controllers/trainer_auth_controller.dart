@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -165,6 +166,13 @@ class TrainerAuthController extends ChangeNotifier {
     double experienceYears = 0.0,
     int? age,
     bool hasConfirmedCertificate = false,
+    Gender? gender,
+    TrainsGenderPreference? trainsGenderPreference,
+    List<String>? specialties,
+    List<String>? workingDays,
+    String? workingHours,
+    File? selfieFile,
+    String? photoUrl,
   }) async {
     _clearError();
 
@@ -205,9 +213,16 @@ class TrainerAuthController extends ChangeNotifier {
         password: password,
         phoneNumber: phoneNumber,
         requestedRole: UserRole.trainer, // Strict TRAINER role assignment
+        gender: gender,
+        trainsGenderPreference: trainsGenderPreference,
         trainerCategory: category,
         experienceYears: experienceYears,
         age: age,
+        specialties: specialties,
+        workingDays: workingDays,
+        workingHours: workingHours,
+        selfieFile: selfieFile,
+        photoUrl: photoUrl,
       );
 
       final uid = credential.user?.uid;
@@ -262,6 +277,13 @@ class TrainerAuthController extends ChangeNotifier {
     required int age,
     required double experienceYears,
     TrainerCategory category = TrainerCategory.trainer,
+    Gender? gender,
+    TrainsGenderPreference? trainsGenderPreference,
+    List<String>? specialties,
+    List<String>? workingDays,
+    String? workingHours,
+    File? selfieFile,
+    String? photoUrl,
   }) async {
     _clearError();
     if (!AuthRateLimiter.instance.tryBegin('google_auth', 'trainer_signup')) {
@@ -304,6 +326,13 @@ class TrainerAuthController extends ChangeNotifier {
         age: age,
         experienceYears: experienceYears,
         category: category,
+        gender: gender,
+        trainsGenderPreference: trainsGenderPreference,
+        specialties: specialties,
+        workingDays: workingDays,
+        workingHours: workingHours,
+        selfieFile: selfieFile,
+        photoUrl: photoUrl,
       );
 
       _currentTrainerUser = await _authService.getUserModel(user.uid);
@@ -359,6 +388,71 @@ class TrainerAuthController extends ChangeNotifier {
     }
   }
 
+  /// Submits Trainer hiring details for a user already authenticated via Google
+  /// on the unified Get In flow (without opening a second Google picker).
+  Future<bool> submitUnifiedGoogleTrainerProfile({
+    required String name,
+    required int age,
+    required double experienceYears,
+    TrainerCategory category = TrainerCategory.trainer,
+    Gender? gender,
+    TrainsGenderPreference? trainsGenderPreference,
+    List<String>? specialties,
+    List<String>? workingDays,
+    String? workingHours,
+    File? selfieFile,
+    String? photoUrl,
+  }) async {
+    _clearError();
+    final user = _authService.currentUser;
+    if (user == null) {
+      _setError('Google session expired. Please tap Get In again.');
+      return false;
+    }
+
+    _setLoading(true);
+    try {
+      final effectiveName =
+          name.trim().isNotEmpty ? name.trim() : (user.displayName ?? 'Trainer');
+
+      await _authService.initializeTrainerHiringRequest(
+        uid: user.uid,
+        name: effectiveName,
+        age: age,
+        experienceYears: experienceYears,
+        category: category,
+        gender: gender,
+        trainsGenderPreference: trainsGenderPreference,
+        specialties: specialties,
+        workingDays: workingDays,
+        workingHours: workingHours,
+        selfieFile: selfieFile,
+        photoUrl: photoUrl,
+      );
+
+      _currentTrainerUser = await _authService.getUserModel(user.uid);
+      _currentTrainerProfile = await _authService.getTrainerProfile(user.uid);
+      if (_currentTrainerProfile != null) {
+        TrainerProfileService.instance.populateFromModel(_currentTrainerProfile!);
+      }
+
+      _setLoading(false);
+      return true;
+    } on FirebaseException catch (e) {
+      _setLoading(false);
+      _setError(
+        e.code == 'permission-denied'
+            ? 'Database permission denied. Please publish firestore.rules in Firebase Console.'
+            : (e.message ?? 'Could not submit your trainer profile. Please try again.'),
+      );
+      return false;
+    } catch (_) {
+      _setLoading(false);
+      _setError('Could not submit your trainer application. Please check your internet connection.');
+      return false;
+    }
+  }
+
   /// Real-time stream of the current trainer's profile/approval status.
   Stream<TrainerProfileModel?> streamTrainerStatus() {
     final uid = _authService.currentUser?.uid;
@@ -372,6 +466,11 @@ class TrainerAuthController extends ChangeNotifier {
     double experienceYears = 0.0,
     int? age,
     bool hasConfirmedCertificate = false,
+    Gender? gender,
+    TrainsGenderPreference? trainsGenderPreference,
+    List<String>? specialties,
+    List<String>? workingDays,
+    String? workingHours,
   }) async {
     _clearError();
     final categoryError = validateCategorySelection(
@@ -396,6 +495,11 @@ class TrainerAuthController extends ChangeNotifier {
         uid: uid,
         category: category,
         experienceYears: experienceYears,
+        gender: gender,
+        trainsGenderPreference: trainsGenderPreference,
+        specialties: specialties,
+        workingDays: workingDays,
+        workingHours: workingHours,
       );
       _currentTrainerUser = await _authService.getUserModel(uid);
       _currentTrainerProfile = await _authService.getTrainerProfile(uid);

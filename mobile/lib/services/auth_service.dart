@@ -6,16 +6,22 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
+import '../core/utils/stream_helpers.dart';
 import '../core/utils/validators.dart';
 import '../shared/models/trainer_profile_model.dart';
 import '../shared/models/user_model.dart';
 import 'booking_service.dart';
+import 'client_address_service.dart';
 import 'client_settings_service.dart';
 import 'credit_service.dart';
 import 'email_otp_service.dart';
+import 'firestore_service.dart';
 import 'notification_service.dart';
 import 'review_service.dart';
+import 'storage_service.dart';
 import 'support_service.dart';
+import 'trainer_profile_service.dart';
+import 'unified_auth_resolver.dart';
 
 /// Single, unified authentication service for TRAIN Z (both Clients and Trainers).
 /// Roles and permissions are strictly decoupled from public authentication tokens.
@@ -53,9 +59,10 @@ class AuthService {
 
   Stream<User?> get authStateChanges {
     try {
-      return _auth.authStateChanges();
+      final auth = _auth;
+      return createReplayBroadcastStream(() => auth.authStateChanges());
     } catch (_) {
-      return Stream.value(null);
+      return replayValueStream(null);
     }
   }
 
@@ -76,17 +83,18 @@ class AuthService {
   Stream<UserModel?> get currentUserProfileStream {
     try {
       final uid = currentUser?.uid;
-      if (uid == null || uid.trim().isEmpty) return Stream.value(null);
-      return _firestore
+      if (uid == null || uid.trim().isEmpty) return replayValueStream(null);
+      final docRef = _firestore
           .collection(FirestoreCollections.users)
-          .doc(uid)
-          .snapshots()
-          .map((snapshot) {
-        if (!snapshot.exists || snapshot.data() == null) return null;
-        return UserModel.fromDocument(snapshot);
+          .doc(uid);
+      return createReplayBroadcastStream(() {
+        return docRef.snapshots().map((snapshot) {
+          if (!snapshot.exists || snapshot.data() == null) return null;
+          return UserModel.fromDocument(snapshot);
+        });
       });
     } catch (_) {
-      return Stream.value(null);
+      return replayValueStream(null);
     }
   }
 
@@ -136,10 +144,16 @@ class AuthService {
     String? phoneNumber,
     UserRole? requestedRole,
     Gender? gender,
+    TrainsGenderPreference? trainsGenderPreference,
     TrainerCategory? trainerCategory,
     double? experienceYears,
     int? age,
     String? preferredWorkoutTime,
+    List<String>? specialties,
+    List<String>? workingDays,
+    String? workingHours,
+    File? selfieFile,
+    String? photoUrl,
   }) async {
     // Security Guard: Prevent public users from registering without a valid role or with ADMIN role
     if (requestedRole == UserRole.admin) {
@@ -228,6 +242,23 @@ class AuthService {
       }
 
       try {
+        String? resolvedPhotoUrl =
+            (photoUrl != null && photoUrl.trim().isNotEmpty)
+                ? photoUrl.trim()
+                : user.photoURL;
+        if (selfieFile != null) {
+          resolvedPhotoUrl = await StorageService().uploadProfilePicture(
+            userId: user.uid,
+            file: selfieFile,
+            syncToFirestore: false,
+          );
+          if (resolvedPhotoUrl.startsWith('http')) {
+            try {
+              await user.updatePhotoURL(resolvedPhotoUrl);
+            } catch (_) {}
+          }
+        }
+
         final batch = _firestore.batch();
 
         // 1. Create primary user document with explicit role
@@ -236,6 +267,7 @@ class AuthService {
           email: cleanEmail,
           displayName: cleanName,
           phoneNumber: cleanPhone,
+          photoUrl: resolvedPhotoUrl,
           role: requestedRole,
           gender: gender,
           status: UserStatus.active,
@@ -282,16 +314,38 @@ class AuthService {
         // 3. If registered as TRAINER, initialize public trainer_profiles fields only.
         // Category, approval, active flag, ratings, and private docs are backend-managed.
         if (requestedRole == UserRole.trainer) {
+          final effectiveSpecialties =
+              (specialties != null && specialties.isNotEmpty)
+                  ? specialties
+                  : <String>['Strength & Conditioning'];
+          final effectiveWorkingDays =
+              (workingDays != null && workingDays.isNotEmpty)
+                  ? workingDays
+                  : <String>['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+          final effectiveWorkingHours =
+              (workingHours != null && workingHours.trim().isNotEmpty)
+                  ? workingHours.trim()
+                  : '06:00 AM - 09:00 PM';
+          final effectiveTrainsPref =
+              trainsGenderPreference ?? TrainsGenderPreference.anyone;
+
           batch.set(
             _firestore.collection(FirestoreCollections.trainerProfiles).doc(user.uid),
             {
               'uid': user.uid,
+              'fullName': cleanName,
               'displayName': cleanName,
               'displayTitle': 'Trainer - $cleanName',
+              if (resolvedPhotoUrl != null && resolvedPhotoUrl.isNotEmpty)
+                'photoUrl': resolvedPhotoUrl,
               'age': ?age,
+              if (gender != null) 'gender': gender.toFirestore(),
+              'trainsGenderPreference': effectiveTrainsPref.toFirestore(),
               'verificationStatus': 'PENDING',
               'experienceYears': experienceYears ?? 0.0,
-              'specialties': <String>[],
+              'specialties': effectiveSpecialties,
+              'workingDays': effectiveWorkingDays,
+              'workingHours': effectiveWorkingHours,
               'hourlyRate': 500,
               'isActive': false,
               'ratingAvg': 0.0,
@@ -424,8 +478,6 @@ class AuthService {
       );
     }
 
-    final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
-    final isVerified = user.emailVerified || isGoogle;
     final cleanEmail = Validators.sanitizeEmail(user.email ?? '');
     final cleanName = (user.displayName != null && user.displayName!.trim().isNotEmpty)
         ? Validators.sanitizeName(user.displayName!)
@@ -440,7 +492,7 @@ class AuthService {
         photoUrl: user.photoURL,
         role: resolvedRole,
         status: UserStatus.active,
-        isEmailVerified: isVerified,
+        isEmailVerified: false, // Rules forbid non-admin client writes setting isEmailVerified=true
         isOnboarded: false,
         createdAt: DateTime.now(),
         lastLoginAt: DateTime.now(),
@@ -450,7 +502,6 @@ class AuthService {
       batch.update(userRef, {
         'role': resolvedRole.toFirestore(),
         'email': cleanEmail,
-        'isEmailVerified': isVerified,
         'lastLoginAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -476,8 +527,15 @@ class AuthService {
   }
 
   /// Continue / Sign in with Google (OAuth) with strict role enforcement
+  /// Continue / Sign in with Google (OAuth).
+  /// When [allowDeferredRole] is true, brand-new users keep their Firebase session
+  /// so the caller can collect their role before creating `users/{uid}`.
+  /// When [autoResolveExistingRole] is true, existing users keep their saved role
+  /// instead of triggering a portal-mismatch error.
   Future<UserCredential?> signInWithGoogle({
     UserRole? requestedRole,
+    bool autoResolveExistingRole = false,
+    bool allowDeferredRole = false,
   }) async {
     if (requestedRole == UserRole.admin) {
       throw const RolePermissionException(
@@ -505,6 +563,9 @@ class AuthService {
 
       if (!doc.exists) {
         if (requestedRole == null) {
+          if (allowDeferredRole) {
+            return userCredential;
+          }
           await signOut();
           throw const RolePermissionException(
             'Please choose the Athlete or Trainer portal to register with Google.',
@@ -523,7 +584,7 @@ class AuthService {
           photoUrl: user.photoURL,
           role: requestedRole,
           status: UserStatus.active,
-          isEmailVerified: true, // Google accounts are pre-verified
+          isEmailVerified: false, // Google verification is checked via providerData; rules reject true on create
           isOnboarded: false,
           createdAt: DateTime.now(),
           lastLoginAt: DateTime.now(),
@@ -564,7 +625,8 @@ class AuthService {
 
         if (existingUser.role != null &&
             requestedRole != null &&
-            existingUser.role != requestedRole) {
+            existingUser.role != requestedRole &&
+            !autoResolveExistingRole) {
           await signOut();
           final portalName = existingUser.role == UserRole.trainer
               ? 'Trainer portal'
@@ -584,7 +646,6 @@ class AuthService {
         } else {
           await docRef.update({
             'lastLoginAt': FieldValue.serverTimestamp(),
-            'isEmailVerified': true,
           });
           await getUserModel(user.uid);
         }
@@ -592,6 +653,93 @@ class AuthService {
     }
 
     return userCredential;
+  }
+
+  Future<T> _readServerFirst<T>(
+    Future<T> Function(GetOptions? options) fetch,
+  ) async {
+    try {
+      return await fetch(const GetOptions(source: Source.server))
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {
+      return await fetch(null);
+    }
+  }
+
+  /// Unified "Get In" Google flow: authenticates via Google and inspects Firestore
+  /// (server-first) to classify whether this user is OLD (complete) or NEW (incomplete).
+  Future<UnifiedAuthResolution?> signInWithGoogleAndResolveFlow() async {
+    final credential = await signInWithGoogle(
+      allowDeferredRole: true,
+      autoResolveExistingRole: true,
+    );
+    final user = credential?.user;
+    if (user == null) return null;
+
+    var userModel = await _readServerFirst(
+      (opts) => getUserModel(user.uid, options: opts),
+    );
+    final trainerProfile = await _readServerFirst(
+      (opts) => getTrainerProfile(user.uid, options: opts),
+    );
+    var clientProfile = await _readServerFirst(
+      (opts) => FirestoreService().getClientProfile(user.uid, options: opts),
+    );
+
+    // Repair orphaned/missing users/{uid} if a role profile already existed
+    if ((userModel == null || userModel.role == null) && trainerProfile != null) {
+      userModel = await ensurePortalProfileForIncompleteAuth(
+        user: user,
+        targetRole: UserRole.trainer,
+      );
+    } else if ((userModel == null || userModel.role == null) &&
+        clientProfile != null &&
+        ((clientProfile.age ?? 0) >= 12 ||
+            (clientProfile.preferredWorkoutTime ?? '').trim().isNotEmpty)) {
+      userModel = await ensurePortalProfileForIncompleteAuth(
+        user: user,
+        targetRole: UserRole.client,
+      );
+      clientProfile = await FirestoreService().getClientProfile(user.uid);
+    }
+
+    var hasSavedClientAddress = false;
+    if (userModel?.role == UserRole.client) {
+      final defaultAddress = await ClientAddressService.instance
+          .getDefaultAddress(user.uid)
+          .catchError((_) => null);
+      hasSavedClientAddress = defaultAddress != null;
+    }
+
+    final resolution = resolveUnifiedAuthResolution(
+      userModel: userModel,
+      clientProfile: clientProfile,
+      trainerProfile: trainerProfile,
+      hasSavedClientAddress: hasSavedClientAddress,
+    );
+
+    if (resolution.step == UnifiedAuthNextStep.suspended ||
+        resolution.step == UnifiedAuthNextStep.adminBlocked) {
+      await signOut();
+      return resolution;
+    }
+
+    if (resolution.step == UnifiedAuthNextStep.trainerApprovedDashboard &&
+        trainerProfile != null) {
+      TrainerProfileService.instance.populateFromModel(trainerProfile);
+    }
+
+    return resolution;
+  }
+
+  /// Provisions the Client role & profile for an already Google-authenticated new user.
+  Future<UserModel?> provisionClientForCurrentGoogleUser() async {
+    final user = _auth.currentUser;
+    if (user == null) return null;
+    return ensurePortalProfileForIncompleteAuth(
+      user: user,
+      targetRole: UserRole.client,
+    );
   }
 
   DateTime? _lastVerificationEmailSentAt;
@@ -820,10 +968,16 @@ class AuthService {
   }
 
   /// Fetch strongly-typed UserModel
-  Future<UserModel?> getUserModel(String uid) async {
+  Future<UserModel?> getUserModel(
+    String uid, {
+    GetOptions? options,
+  }) async {
     if (uid.trim().isEmpty) return null;
     try {
-      final doc = await _firestore.collection(FirestoreCollections.users).doc(uid).get();
+      final doc = await _firestore
+          .collection(FirestoreCollections.users)
+          .doc(uid)
+          .get(options);
       if (doc.exists && doc.data() != null) {
         final model = UserModel.fromDocument(doc);
         _cachedRole = model.role;
@@ -858,15 +1012,20 @@ class AuthService {
 
   /// Stream of current typed TrainerProfileModel from Firestore
   Stream<TrainerProfileModel?> trainerProfileStream(String uid) {
-    if (uid.trim().isEmpty) return Stream.value(null);
-    return _firestore
-        .collection(FirestoreCollections.trainerProfiles)
-        .doc(uid)
-        .snapshots()
-        .map((snapshot) {
-      if (!snapshot.exists || snapshot.data() == null) return null;
-      return TrainerProfileModel.fromDocument(snapshot);
-    });
+    if (uid.trim().isEmpty) return replayValueStream(null);
+    try {
+      final docRef = _firestore
+          .collection(FirestoreCollections.trainerProfiles)
+          .doc(uid);
+      return createReplayBroadcastStream(() {
+        return docRef.snapshots().map((snapshot) {
+          if (!snapshot.exists || snapshot.data() == null) return null;
+          return TrainerProfileModel.fromDocument(snapshot);
+        });
+      });
+    } catch (_) {
+      return replayValueStream(null);
+    }
   }
 
   /// Update client onboarding preferences (backward compatible)
@@ -959,11 +1118,17 @@ class AuthService {
     required String uid,
     required TrainerCategory category,
     double experienceYears = 0.0,
+    Gender? gender,
+    TrainsGenderPreference? trainsGenderPreference,
+    List<String>? specialties,
+    List<String>? workingDays,
+    String? workingHours,
   }) async {
     final batch = _firestore.batch();
     final userRef = _firestore.collection(FirestoreCollections.users).doc(uid);
     batch.set(userRef, {
       'role': 'TRAINER',
+      if (gender != null) 'gender': gender.toFirestore(),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
 
@@ -971,6 +1136,15 @@ class AuthService {
     batch.set(trainerProfileRef, {
       'uid': uid,
       'experienceYears': experienceYears,
+      if (gender != null) 'gender': gender.toFirestore(),
+      if (trainsGenderPreference != null)
+        'trainsGenderPreference': trainsGenderPreference.toFirestore(),
+      if (specialties != null && specialties.isNotEmpty)
+        'specialties': specialties,
+      if (workingDays != null && workingDays.isNotEmpty)
+        'workingDays': workingDays,
+      if (workingHours != null && workingHours.trim().isNotEmpty)
+        'workingHours': workingHours.trim(),
       'verificationStatus': 'PENDING',
       'isActive': false,
       'updatedAt': FieldValue.serverTimestamp(),
@@ -987,43 +1161,107 @@ class AuthService {
     required int age,
     required double experienceYears,
     TrainerCategory category = TrainerCategory.trainer,
+    Gender? gender,
+    TrainsGenderPreference? trainsGenderPreference,
+    List<String>? specialties,
+    List<String>? workingDays,
+    String? workingHours,
+    File? selfieFile,
+    String? photoUrl,
   }) async {
+    String? resolvedPhotoUrl =
+        (photoUrl != null && photoUrl.trim().isNotEmpty)
+            ? photoUrl.trim()
+            : null;
+    if (selfieFile != null) {
+      resolvedPhotoUrl = await StorageService().uploadProfilePicture(
+        userId: uid,
+        file: selfieFile,
+        syncToFirestore: false,
+      );
+      if (resolvedPhotoUrl.startsWith('http')) {
+        try {
+          await _auth.currentUser?.updatePhotoURL(resolvedPhotoUrl);
+        } catch (_) {}
+      }
+    }
+
     final userRef = _firestore.collection(FirestoreCollections.users).doc(uid);
     final trainerProfileRef =
         _firestore.collection(FirestoreCollections.trainerProfiles).doc(uid);
 
     final userSnap = await userRef.get();
     final trainerSnap = await trainerProfileRef.get();
+    final cleanName = name.trim();
 
     final batch = _firestore.batch();
 
     if (!userSnap.exists || userSnap.data()?['role'] == null) {
+      final authEmail = (_auth.currentUser?.email ?? '').trim();
+      final effectiveUserPhoto =
+          resolvedPhotoUrl ?? (_auth.currentUser?.photoURL ?? '').trim();
       batch.set(userRef, {
+        'uid': uid,
+        if (authEmail.isNotEmpty) 'email': authEmail,
+        if (effectiveUserPhoto.isNotEmpty) 'photoUrl': effectiveUserPhoto,
         'role': 'TRAINER',
-        'displayName': name.trim(),
+        'displayName': cleanName,
+        'displayTitle': 'Trainer - $cleanName',
         'age': age,
+        if (gender != null) 'gender': gender.toFirestore(),
+        'status': 'ACTIVE',
+        'isEmailVerified': false,
         'onboarded': true,
         'isOnboarded': true,
+        if (!userSnap.exists) 'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
     } else {
       batch.set(userRef, {
-        'displayName': name.trim(),
+        'displayName': cleanName,
         'age': age,
+        if (gender != null) 'gender': gender.toFirestore(),
+        if (resolvedPhotoUrl != null && resolvedPhotoUrl.isNotEmpty)
+          'photoUrl': resolvedPhotoUrl,
         'onboarded': true,
         'isOnboarded': true,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
     }
 
+    final effectiveSpecialties =
+        (specialties != null && specialties.isNotEmpty)
+            ? specialties
+            : <String>['Strength & Conditioning'];
+    final effectiveWorkingDays =
+        (workingDays != null && workingDays.isNotEmpty)
+            ? workingDays
+            : <String>['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+    final effectiveWorkingHours =
+        (workingHours != null && workingHours.trim().isNotEmpty)
+            ? workingHours.trim()
+            : '06:00 AM - 09:00 PM';
+    final effectiveTrainsPref =
+        trainsGenderPreference ?? TrainsGenderPreference.anyone;
+
+    final fallbackProfilePhoto =
+        resolvedPhotoUrl ?? (_auth.currentUser?.photoURL ?? '').trim();
+
     if (!trainerSnap.exists) {
       batch.set(trainerProfileRef, {
         'uid': uid,
-        'displayName': name.trim(),
+        'fullName': cleanName,
+        'displayName': cleanName,
+        'displayTitle': 'Trainer - $cleanName',
+        if (fallbackProfilePhoto.isNotEmpty) 'photoUrl': fallbackProfilePhoto,
         'age': age,
+        if (gender != null) 'gender': gender.toFirestore(),
+        'trainsGenderPreference': effectiveTrainsPref.toFirestore(),
         'experienceYears': experienceYears,
         'verificationStatus': 'PENDING',
-        'specialties': <String>[],
+        'specialties': effectiveSpecialties,
+        'workingDays': effectiveWorkingDays,
+        'workingHours': effectiveWorkingHours,
         'hourlyRate': 500,
         'isActive': false,
         'ratingAvg': 0.0,
@@ -1032,10 +1270,32 @@ class AuthService {
         'updatedAt': FieldValue.serverTimestamp(),
       });
     } else {
+      final existing = trainerSnap.data() ?? const <String, dynamic>{};
+      final existingDays = existing['workingDays'];
+      final existingSpecs = existing['specialties'];
+      final existingHours = (existing['workingHours'] as String?)?.trim() ?? '';
       batch.set(trainerProfileRef, {
-        'displayName': name.trim(),
+        'fullName': cleanName,
+        'displayName': cleanName,
+        'displayTitle': 'Trainer - $cleanName',
+        if (resolvedPhotoUrl != null && resolvedPhotoUrl.isNotEmpty)
+          'photoUrl': resolvedPhotoUrl,
         'age': age,
         'experienceYears': experienceYears,
+        if (gender != null) 'gender': gender.toFirestore(),
+        if (trainsGenderPreference != null || existing['trainsGenderPreference'] == null)
+          'trainsGenderPreference': effectiveTrainsPref.toFirestore(),
+        if ((specialties != null && specialties.isNotEmpty) ||
+            existingSpecs is! List ||
+            existingSpecs.isEmpty)
+          'specialties': effectiveSpecialties,
+        if ((workingDays != null && workingDays.isNotEmpty) ||
+            existingDays is! List ||
+            existingDays.isEmpty)
+          'workingDays': effectiveWorkingDays,
+        if ((workingHours != null && workingHours.trim().isNotEmpty) ||
+            existingHours.isEmpty)
+          'workingHours': effectiveWorkingHours,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
     }
@@ -1045,10 +1305,18 @@ class AuthService {
 
   /// Real-time stream of a trainer's profile/verification status from Firestore.
   Stream<TrainerProfileModel?> streamTrainerProfile(String uid) {
-    return _firestore
-        .collection(FirestoreCollections.trainerProfiles)
-        .doc(uid)
-        .snapshots()
-        .map((doc) => doc.exists ? TrainerProfileModel.fromDocument(doc) : null);
+    if (uid.trim().isEmpty) return replayValueStream(null);
+    try {
+      final docRef = _firestore
+          .collection(FirestoreCollections.trainerProfiles)
+          .doc(uid);
+      return createReplayBroadcastStream(() {
+        return docRef
+            .snapshots()
+            .map((doc) => doc.exists ? TrainerProfileModel.fromDocument(doc) : null);
+      });
+    } catch (_) {
+      return replayValueStream(null);
+    }
   }
 }

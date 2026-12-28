@@ -11,6 +11,7 @@ import '../../../../shared/models/trainer_availability_model.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/design_system.dart';
 import 'client_package_selection_screen.dart';
 
 /// Detailed Trainer Profile screen for TRAIN Z clients.
@@ -38,10 +39,12 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
   int _selectedDateOffset = 0; // 0 = Today, 1 = Tomorrow, etc.
   StreamSubscription<DocumentSnapshot>? _liveStatusSub;
   bool _isTrainerLive = true;
+  late TrainerDisplayModel _liveTrainer;
 
   @override
   void initState() {
     super.initState();
+    _liveTrainer = widget.trainer;
     _watchTrainerLiveStatus();
   }
 
@@ -62,9 +65,35 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
           final st = (d['verificationStatus'] ?? '').toString().toUpperCase();
           final active = d['isActive'] == true;
           final live = st == 'APPROVED' && active;
-          if (_isTrainerLive != live) {
-            setState(() => _isTrainerLive = live);
-          }
+          final updatedProfile = TrainerProfileModel.fromDocument(doc);
+          final updatedModel = TrainerDisplayModel(
+            profile: updatedProfile,
+            uid: updatedProfile.uid,
+            displayName: updatedProfile.fullName ?? _liveTrainer.displayName,
+            photoUrl: updatedProfile.photoUrl ?? _liveTrainer.photoUrl,
+            gender: updatedProfile.gender ?? _liveTrainer.gender,
+            email: _liveTrainer.email,
+            phoneNumber: updatedProfile.phoneNumber ?? _liveTrainer.phoneNumber,
+            gymName: (d['gymName'] as String?) ?? updatedProfile.primaryGymName ?? _liveTrainer.gymName,
+            serviceArea: (d['serviceArea'] as String?) ??
+                (updatedProfile.serviceAreas.isNotEmpty
+                    ? updatedProfile.serviceAreas.join(', ')
+                    : _liveTrainer.serviceArea),
+            specialties: updatedProfile.specialties,
+            experienceYears: updatedProfile.experienceYears,
+            cityId: updatedProfile.cityId ?? _liveTrainer.cityId,
+            ratingAvg: updatedProfile.ratingAvg,
+            totalReviews: updatedProfile.totalReviews,
+            hourlyRate: updatedProfile.hourlyRate,
+            hasAvailableSlots: _liveTrainer.hasAvailableSlots,
+            trainingGoals: updatedProfile.trainingGoals,
+            certifications: _liveTrainer.certifications,
+            weeklySchedule: _liveTrainer.weeklySchedule,
+          );
+          setState(() {
+            _isTrainerLive = live;
+            _liveTrainer = updatedModel;
+          });
         },
         onError: (_) {
           // Firestore rules deny reads when a trainer is suspended or deactivated.
@@ -84,6 +113,19 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
     super.dispose();
   }
 
+  bool get _hasMandatorySchedule =>
+      _liveTrainer.profile.workingDays.isNotEmpty &&
+      (_liveTrainer.profile.workingHours?.trim().isNotEmpty ?? false);
+
+  List<TimeSlot> _filterSlotsByWorkingHours(
+    List<TimeSlot> slots,
+    String? workingHours,
+  ) {
+    return slots
+        .where((s) => _liveTrainer.profile.isSlotWithinWorkingHours(s.start, s.end))
+        .toList();
+  }
+
   void _navigateToPackageSelection(BuildContext context) {
     if (!_isTrainerLive) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -94,7 +136,16 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
       );
       return;
     }
-    if (widget.trainer.category == TrainerCategory.professionalTrainer) {
+    if (!_hasMandatorySchedule) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This trainer has not set their working days & hours yet.'),
+          backgroundColor: Color(0xFFDC2626),
+        ),
+      );
+      return;
+    }
+    if (_liveTrainer.category == TrainerCategory.professionalTrainer) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Professional Trainer packages are coming soon!'),
@@ -108,7 +159,7 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
       context,
       MaterialPageRoute(
         builder: (_) => ClientPackageSelectionScreen(
-          trainer: widget.trainer,
+          trainer: _liveTrainer,
           clientGender: widget.clientGender,
           clientId: widget.clientId,
         ),
@@ -258,7 +309,7 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
     final sf = scaleFactor(context);
     final w = MediaQuery.of(context).size.width;
     final hPad = (w * 0.065).clamp(18.0, 28.0);
-    final trainer = widget.trainer;
+    final trainer = _liveTrainer;
 
     // ── LIVE AVAILABILITY GUARD: trainer suspended/deactivated mid-view ──
     if (!_isTrainerLive) {
@@ -327,8 +378,8 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
       );
     }
 
-    // ── STRICT SECURITY GUARD: 1-ON-1 GENDER MATCHING ──
-    if (trainer.gender != widget.clientGender) {
+    // ── SECURITY GUARD: TRAINER GENDER PREFERENCE MATCHING ──
+    if (!trainer.acceptsClientGender(widget.clientGender)) {
       return Scaffold(
         backgroundColor: Colors.white,
         appBar: AppBar(
@@ -481,23 +532,11 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
               child: Stack(
                 alignment: Alignment.bottomRight,
                 children: [
-                  CircleAvatar(
+                  AppCachedAvatar(
+                    imageUrl: trainer.photoUrl,
+                    fallbackText: trainer.displayName,
                     radius: (52.0 * sf).clamp(44.0, 60.0),
-                    backgroundColor: Color(0xFF111111),
-                    backgroundImage: (trainer.photoUrl != null && trainer.photoUrl!.isNotEmpty)
-                        ? NetworkImage(trainer.photoUrl!)
-                        : null,
-                    child: (trainer.photoUrl == null || trainer.photoUrl!.isEmpty)
-                        ? Text(
-                            trainer.displayName.isNotEmpty ? trainer.displayName[0].toUpperCase() : 'C',
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: (36.0 * sf).clamp(30.0, 42.0),
-                              fontWeight: FontWeight.w600,
-                              color: kLime,
-                            ),
-                          )
-                        : null,
+                    heroTag: 'trainer-avatar-${trainer.uid}',
                   ),
                   Container(
                     padding: const EdgeInsets.all(4),
@@ -675,13 +714,196 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
 
             const SizedBox(height: 22),
 
+            // ── 2b. Real-Time Working Days, Hours & Specialties ──
+            _SectionHeading(title: 'WORKING SCHEDULE & SPECIALTIES', sf: sf),
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF9FAFB),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFEEEEEE)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Iconsax.calendar_1, size: 16, color: kDark),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Working Days',
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: (11.0 * sf).clamp(10.0, 12.0),
+                                color: kGrey,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            trainer.profile.workingDays.isNotEmpty
+                                ? Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: trainer.profile.workingDays.map((day) {
+                                      return Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: kDark,
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          day,
+                                          style: const TextStyle(
+                                            fontFamily: 'Outfit',
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: kLime,
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  )
+                                : const Text(
+                                    'Working days not set yet',
+                                    style: TextStyle(
+                                      fontFamily: 'Outfit',
+                                      fontSize: 12,
+                                      color: Color(0xFFDC2626),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Icon(Iconsax.clock, size: 16, color: kDark),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Working Hours',
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: (11.0 * sf).clamp(10.0, 12.0),
+                                color: kGrey,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              (trainer.profile.workingHours ?? '').trim().isNotEmpty
+                                  ? trainer.profile.workingHours!
+                                  : 'Working hours not set yet',
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: (13.0 * sf).clamp(12.0, 14.5),
+                                fontWeight: FontWeight.w700,
+                                color: (trainer.profile.workingHours ?? '').trim().isNotEmpty
+                                    ? kDark
+                                    : const Color(0xFFDC2626),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (trainer.specialties.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Iconsax.award, size: 16, color: kDark),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Specialties',
+                                style: TextStyle(
+                                  fontFamily: 'Outfit',
+                                  fontSize: (11.0 * sf).clamp(10.0, 12.0),
+                                  color: kGrey,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: trainer.specialties.map((spec) {
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: const Color(0xFFE5E7EB)),
+                                    ),
+                                    child: Text(
+                                      spec,
+                                      style: const TextStyle(
+                                        fontFamily: 'Outfit',
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: kDark,
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (trainer.profile.languages.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Icon(Iconsax.message_text, size: 16, color: kDark),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Languages: ${trainer.profile.languages.join(', ')}',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: (12.0 * sf).clamp(11.0, 13.0),
+                              fontWeight: FontWeight.w500,
+                              color: kDark,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 22),
+
             // ── 3. About Trainer & Biography ──
             _SectionHeading(title: 'ABOUT TRAINER & BACKGROUND', sf: sf),
             const SizedBox(height: 8),
             Text(
-              trainer.profile.bio != null && trainer.profile.bio!.isNotEmpty
+              trainer.profile.bio != null && trainer.profile.bio!.trim().isNotEmpty
                   ? trainer.profile.bio!
-                  : 'Dedicated personal fitness trainer specializing in structured progressive overload, nutritional balance, movement longevity, and athletic conditioning.',
+                  : 'No biography provided by this trainer yet.',
               style: TextStyle(
                 fontFamily: 'Outfit',
                 fontSize: (12.5 * sf).clamp(11.5, 14.0),
@@ -1022,30 +1244,76 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
 
             const SizedBox(height: 12),
 
-            StreamBuilder<List<TrainerAvailabilityModel>>(
-              stream: FirestoreService().streamTrainerAvailability(trainer.uid),
+            StreamBuilder<List<TimeSlot>>(
+              stream: FirestoreService().streamSlotsForTrainerDate(
+                trainerId: trainer.uid,
+                date: DateTime.now().add(Duration(days: _selectedDateOffset)),
+                currentClientId: widget.clientId,
+              ),
               builder: (context, availSnap) {
-                final schedules = availSnap.data ?? [];
-                final allSlots = <TimeSlot>[];
-                for (final s in schedules) {
-                  allSlots.addAll(s.timeSlots);
+                final selectedDate = DateTime.now().add(Duration(days: _selectedDateOffset));
+                const shortDays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+                final selectedCode = shortDays[selectedDate.weekday - 1];
+                final worksThisDay = trainer.profile.workingDays.isEmpty ||
+                    trainer.profile.workingDays.any((d) {
+                      final c = d.trim().toUpperCase();
+                      return c.startsWith(selectedCode) || selectedCode.startsWith(c);
+                    });
+
+                if (!worksThisDay) {
+                  return Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF9FAFB),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE5E7EB)),
+                    ),
+                    child: Text(
+                      'Not available on $selectedCode. Working days: ${trainer.profile.workingDays.join(', ')}',
+                      style: const TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: 12,
+                        color: kGrey,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  );
                 }
 
+                final allSlots = _filterSlotsByWorkingHours(
+                  availSnap.data ?? const [],
+                  trainer.profile.workingHours,
+                );
+
                 if (allSlots.isEmpty) {
-                  allSlots.addAll([
-                    const TimeSlot(start: '06:00 AM', end: '07:00 AM', isBooked: false),
-                    const TimeSlot(start: '07:00 AM', end: '08:00 AM', isBooked: false),
-                    const TimeSlot(start: '08:30 AM', end: '09:30 AM', isBooked: true),
-                    const TimeSlot(start: '05:00 PM', end: '06:00 PM', isBooked: false),
-                    const TimeSlot(start: '06:30 PM', end: '07:30 PM', isBooked: false),
-                  ]);
+                  return Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF9FAFB),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE5E7EB)),
+                    ),
+                    child: Text(
+                      (trainer.profile.workingHours ?? '').trim().isNotEmpty
+                          ? 'Working Hours: ${trainer.profile.workingHours} · No slots open on this day.'
+                          : 'This trainer has not configured working hours yet.',
+                      style: const TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: 12,
+                        color: kGrey,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  );
                 }
 
                 return Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: allSlots.map((slot) {
-                    final isAvailable = !slot.isBooked;
+                    final isAvailable = slot.isAvailable;
 
                     return Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -1254,9 +1522,8 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
                                   CircleAvatar(
                                     radius: 16,
                                     backgroundColor: kDark,
-                                    backgroundImage: r.clientPhotoUrl != null && r.clientPhotoUrl!.isNotEmpty
-                                        ? NetworkImage(r.clientPhotoUrl!)
-                                        : null,
+                                    backgroundImage:
+                                        resolveAppImageProvider(r.clientPhotoUrl),
                                     child: r.clientPhotoUrl == null || r.clientPhotoUrl!.isEmpty
                                         ? Text(
                                             r.clientName.isNotEmpty ? r.clientName[0].toUpperCase() : 'A',
@@ -1421,11 +1688,11 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
                 ],
               ),
               const SizedBox(width: 20),
-              // Prominent "Book Trainer" button (or "Coming Soon" for Professional Trainer)
               Expanded(
                 child: Builder(
                   builder: (context) {
                     final isProfessional = trainer.category == TrainerCategory.professionalTrainer;
+                    final disabled = isProfessional || !_hasMandatorySchedule;
                     return ElevatedButton.icon(
                       onPressed: () => _navigateToPackageSelection(context),
                       icon: Icon(
@@ -1434,16 +1701,20 @@ class _TrainerDetailScreenState extends State<TrainerDetailScreen> {
                         color: isProfessional ? const Color(0xFF92400E) : kDark,
                       ),
                       label: Text(
-                        isProfessional ? 'Coming Soon' : 'Book Trainer',
+                        isProfessional
+                            ? 'Coming Soon'
+                            : (!_hasMandatorySchedule ? 'Schedule Unavailable' : 'Book'),
                         style: TextStyle(
                           fontFamily: 'Outfit',
                           fontSize: 14,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w700,
                           color: isProfessional ? const Color(0xFF92400E) : kDark,
                         ),
                       ),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: isProfessional ? const Color(0xFFFEF3C7) : kLime,
+                        backgroundColor: isProfessional
+                            ? const Color(0xFFFEF3C7)
+                            : (disabled ? const Color(0xFFE5E7EB) : kLime),
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

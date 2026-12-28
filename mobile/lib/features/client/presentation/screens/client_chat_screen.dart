@@ -5,6 +5,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../../../services/chat_service.dart';
 import '../../../../shared/models/conversation_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/design_system.dart';
 
 /// Professional 1-on-1 messaging screen between a Client and their booked Personal Trainer.
 class ClientChatScreen extends StatefulWidget {
@@ -135,10 +136,8 @@ class _ClientChatScreenState extends State<ClientChatScreen> {
                 CircleAvatar(
                   radius: 19,
                   backgroundColor: kDark,
-                  backgroundImage: (widget.conversation.trainerPhotoUrl != null &&
-                          widget.conversation.trainerPhotoUrl!.isNotEmpty)
-                      ? NetworkImage(widget.conversation.trainerPhotoUrl!)
-                      : null,
+                  backgroundImage:
+                      resolveAppImageProvider(widget.conversation.trainerPhotoUrl),
                   child: (widget.conversation.trainerPhotoUrl == null ||
                           widget.conversation.trainerPhotoUrl!.isEmpty)
                       ? Text(
@@ -314,10 +313,8 @@ class _ClientChatScreenState extends State<ClientChatScreen> {
           CircleAvatar(
             radius: 36,
             backgroundColor: kDark,
-            backgroundImage: (widget.conversation.trainerPhotoUrl != null &&
-                    widget.conversation.trainerPhotoUrl!.isNotEmpty)
-                ? NetworkImage(widget.conversation.trainerPhotoUrl!)
-                : null,
+            backgroundImage:
+                resolveAppImageProvider(widget.conversation.trainerPhotoUrl),
             child: (widget.conversation.trainerPhotoUrl == null ||
                     widget.conversation.trainerPhotoUrl!.isEmpty)
                 ? Text(

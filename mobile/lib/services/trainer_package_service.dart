@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/utils/firestore_id_generator.dart';
+import '../core/utils/stream_helpers.dart';
 import '../shared/models/training_plan_model.dart';
 
 /// Dedicated service for Trainer Package & Plan Management.
@@ -50,40 +51,41 @@ class TrainerPackageService {
   /// Streams custom training plans created by an Advanced Trainer.
   /// Filters out deleted packages so the trainer views only active, pending, draft, or rejected plans.
   Stream<List<TrainingPlanModel>> streamCustomPlans(String trainerId) {
-    if (trainerId.trim().isEmpty) return Stream.value([]);
+    if (trainerId.trim().isEmpty) return replayValueStream(const []);
 
     final firestore = _firestore;
     if (firestore == null) {
       final list = (_mockPlans[trainerId] ?? []).where((p) => !p.isDeleted).toList();
-      return Stream.value(list);
+      return replayValueStream(list);
     }
 
     try {
-      return firestore
+      final query = firestore
           .collection(FirestoreCollections.trainingPlans)
-          .where('trainerId', isEqualTo: trainerId)
-          .snapshots()
-          .map((snapshot) {
-        final plans = snapshot.docs
-            .map((doc) => TrainingPlanModel.fromDocument(doc))
-            .where((p) => !p.isDeleted)
-            .toList();
+          .where('trainerId', isEqualTo: trainerId);
+      return createReplayBroadcastStream(() {
+        return query.snapshots().map((snapshot) {
+          final plans = snapshot.docs
+              .map((doc) => TrainingPlanModel.fromDocument(doc))
+              .where((p) => !p.isDeleted)
+              .toList();
 
-        // Sort: newest first
-        plans.sort((a, b) {
-          final aDate = a.updatedAt ?? a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-          final bDate = b.updatedAt ?? b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-          return bDate.compareTo(aDate);
+          // Sort: newest first
+          plans.sort((a, b) {
+            final aDate = a.updatedAt ?? a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final bDate = b.updatedAt ?? b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            return bDate.compareTo(aDate);
+          });
+
+          return plans;
+        }).handleError((err) {
+          debugPrint('Notice: Error streaming custom plans: $err');
+          return <TrainingPlanModel>[];
         });
-
-        return plans;
-      }).handleError((err) {
-        debugPrint('Notice: Error streaming custom plans: $err');
-        return <TrainingPlanModel>[];
       });
     } catch (e) {
       debugPrint('Notice: Exception setting up custom plans stream: $e');
-      return Stream.value([]);
+      return replayValueStream(const []);
     }
   }
 

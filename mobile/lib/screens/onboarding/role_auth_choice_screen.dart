@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../core/config/auth_config.dart';
 import '../../features/client/client_feature.dart';
 import '../../features/trainer/trainer_feature.dart';
 import '../../shared/models/user_model.dart';
@@ -167,6 +168,36 @@ class RoleAuthChoiceScreen extends StatelessWidget {
                         ),
                       ],
                     ),
+                    if (AuthConfig.googleOnlyMode) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: kBorder),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const GoogleLogo(size: 14),
+                            const SizedBox(width: 7),
+                            Text(
+                              'One-Tap Google Sign-In Enabled',
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: (11.0 * sf).clamp(10.0, 12.5),
+                                fontWeight: FontWeight.w600,
+                                color: kDark,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

@@ -158,14 +158,6 @@ class _WorkoutLocationScreenState extends State<WorkoutLocationScreen> {
     }
   }
 
-  void _handleSkip() {
-    HapticFeedback.selectionClick();
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const ClientHomeScreen()),
-      (route) => false,
-    );
-  }
-
   void _showToast(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -188,7 +180,9 @@ class _WorkoutLocationScreenState extends State<WorkoutLocationScreen> {
     final accentFill = isDark ? AppTheme.accentLime : kDark;
     final accentInk = isDark ? kDark : Colors.white;
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
+    return PopScope(
+      canPop: !widget.isOnboardingStep,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
       value: isDark ? AppTheme.darkOverlayStyle : AppTheme.lightOverlayStyle,
       child: Stack(
       children: [
@@ -211,23 +205,6 @@ class _WorkoutLocationScreenState extends State<WorkoutLocationScreen> {
                   ),
             title: AppLogo(fontSize: 16, textColor: primaryText),
             centerTitle: true,
-            actions: widget.isOnboardingStep
-                ? [
-                    TextButton(
-                      onPressed: _controller.isSaving ? null : _handleSkip,
-                      child: Text(
-                        'Skip for now',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: mutedText,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                  ]
-                : null,
           ),
           body: SafeArea(
             child: SingleChildScrollView(
@@ -526,25 +503,6 @@ class _WorkoutLocationScreenState extends State<WorkoutLocationScreen> {
                         ),
                       ],
                     ),
-
-                    if (widget.isOnboardingStep) ...[
-                      const SizedBox(height: 12),
-                      Center(
-                        child: TextButton(
-                          onPressed: _controller.isSaving ? null : _handleSkip,
-                          child: Text(
-                            'Skip for now',
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: mutedText,
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -613,6 +571,7 @@ class _WorkoutLocationScreenState extends State<WorkoutLocationScreen> {
           ),
       ],
       ),
+    ),
     );
   }
 }

@@ -166,8 +166,12 @@ async function findEligibleInstantTrainers(
     }
 
     // 3. Travel radius check when coordinates exist on both sides
-    const tLat = Number(t.latitude ?? t.lat ?? t.currentLat);
-    const tLng = Number(t.longitude ?? t.lng ?? t.currentLng);
+    const tLat = Number(
+      t.activeLat ?? t.primaryGymLat ?? t.latitude ?? t.lat ?? t.currentLat
+    );
+    const tLng = Number(
+      t.activeLng ?? t.primaryGymLng ?? t.longitude ?? t.lng ?? t.currentLng
+    );
     const radiusKm = Number(t.travelRadiusKm ?? 15);
     let distanceKm: number | null = null;
     if (

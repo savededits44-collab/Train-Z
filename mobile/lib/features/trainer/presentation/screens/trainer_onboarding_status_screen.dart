@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
-import '../../../../screens/onboarding/role_selection_screen.dart';
+import '../../../../routing/auth_entry.dart';
 import '../../../../screens/trainer/trainer_dashboard.dart';
 import '../../../../services/auth_service.dart';
 import '../../../../services/trainer_onboarding_service.dart';
@@ -135,7 +135,7 @@ class TrainerOnboardingStatusScreen extends StatelessWidget {
                       if (!context.mounted) return;
                       Navigator.of(context).pushAndRemoveUntil(
                         MaterialPageRoute(
-                            builder: (_) => const RoleSelectionScreen()),
+                            builder: (_) => authEntryScreen()),
                         (route) => false,
                       );
                     },

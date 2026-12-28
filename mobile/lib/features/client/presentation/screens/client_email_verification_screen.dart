@@ -2,8 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
-import '../../../../screens/onboarding/role_selection_screen.dart';
+import '../../../../routing/auth_entry.dart';
 import '../../../../services/auth_service.dart';
+import '../../../../services/client_address_service.dart';
 import '../../../../services/firestore_service.dart';
 import '../../../../shared/models/client_profile_model.dart';
 import '../../../../shared/models/user_model.dart';
@@ -11,6 +12,7 @@ import '../../../../widgets/app_widgets.dart';
 import '../../controllers/client_auth_controller.dart';
 import 'client_home_screen.dart';
 import 'client_required_profile_screen.dart';
+import 'workout_location_screen.dart';
 
 /// Screen requiring the client to verify their email address via Firebase Auth's
 /// built-in verification link before accessing protected trainer features.
@@ -91,6 +93,7 @@ class _ClientEmailVerificationScreenState
 
       final user = AuthService.instance.currentUser;
       bool hasAllDetails = false;
+      bool hasWorkoutAddress = false;
       UserModel? userModel;
       ClientProfileModel? clientProfile;
       if (user != null) {
@@ -102,18 +105,26 @@ class _ClientEmailVerificationScreenState
             user: userModel,
             profile: clientProfile,
           );
+          if (hasAllDetails) {
+            final addr = await ClientAddressService.instance
+                .getDefaultAddress(user.uid)
+                .catchError((_) => null);
+            hasWorkoutAddress = addr != null;
+          }
         }
       }
 
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(
-          builder: (_) => hasAllDetails
-              ? const ClientHomeScreen()
-              : ClientRequiredProfileScreen(
+          builder: (_) => !hasAllDetails
+              ? ClientRequiredProfileScreen(
                   initialUser: userModel,
                   initialProfile: clientProfile,
-                ),
+                )
+              : (hasWorkoutAddress
+                  ? const ClientHomeScreen()
+                  : const WorkoutLocationScreen(isOnboardingStep: true)),
         ),
         (route) => false,
       );
@@ -149,7 +160,7 @@ class _ClientEmailVerificationScreenState
     await _authController.signOut();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const RoleSelectionScreen()),
+      MaterialPageRoute(builder: (_) => authEntryScreen()),
       (route) => false,
     );
   }

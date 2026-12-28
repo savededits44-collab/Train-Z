@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
+import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../controllers/trainer_auth_controller.dart';
 import '../widgets/trainer_category_card.dart';
@@ -14,6 +16,12 @@ class TrainerCategorySelectionScreen extends StatefulWidget {
   final String confirmPassword;
   final int? age;
   final double? initialExperienceYears;
+  final Gender? gender;
+  final TrainsGenderPreference? trainsGenderPreference;
+  final List<String>? specialties;
+  final List<String>? workingDays;
+  final String? workingHours;
+  final File? selfieFile;
 
   const TrainerCategorySelectionScreen({
     super.key,
@@ -24,6 +32,12 @@ class TrainerCategorySelectionScreen extends StatefulWidget {
     required this.confirmPassword,
     this.age,
     this.initialExperienceYears,
+    this.gender,
+    this.trainsGenderPreference,
+    this.specialties,
+    this.workingDays,
+    this.workingHours,
+    this.selfieFile,
   });
 
   @override
@@ -94,6 +108,11 @@ class _TrainerCategorySelectionScreenState
             category: _selectedCategory,
             experienceYears: experienceYears,
             hasConfirmedCertificate: _hasConfirmedCertificate,
+            gender: widget.gender,
+            trainsGenderPreference: widget.trainsGenderPreference,
+            specialties: widget.specialties,
+            workingDays: widget.workingDays,
+            workingHours: widget.workingHours,
           )
         : await _trainerAuthController.registerTrainer(
             name: widget.fullName,
@@ -105,6 +124,12 @@ class _TrainerCategorySelectionScreenState
             experienceYears: experienceYears,
             age: widget.age,
             hasConfirmedCertificate: _hasConfirmedCertificate,
+            gender: widget.gender,
+            trainsGenderPreference: widget.trainsGenderPreference,
+            specialties: widget.specialties,
+            workingDays: widget.workingDays,
+            workingHours: widget.workingHours,
+            selfieFile: widget.selfieFile,
           );
 
     if (!mounted) return;
