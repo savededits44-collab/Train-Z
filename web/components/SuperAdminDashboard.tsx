@@ -103,6 +103,7 @@ export const SuperAdminDashboard: React.FC = () => {
     admin,
     logout,
     loginWithGoogle,
+    refreshAdminSession,
     isFirebaseActive,
     syncStatus,
     syncError,
@@ -472,13 +473,28 @@ export const SuperAdminDashboard: React.FC = () => {
                   <p className="text-[11px] opacity-90 mt-0.5">{syncError}</p>
                 </div>
               </div>
-              {syncStatus === 'auth_required' && (
+              {syncStatus === 'auth_required' ? (
                 <button
                   onClick={() => loginWithGoogle()}
                   className="px-3.5 py-2 rounded-xl bg-[#111111] text-[#B2FF59] text-xs font-bold hover:opacity-90 transition-opacity shrink-0"
                 >
                   Sign in with Google
                 </button>
+              ) : (
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => refreshAdminSession()}
+                    className="px-3.5 py-2 rounded-xl bg-[#111111] text-[#D4F933] text-xs font-bold hover:opacity-90 transition-opacity"
+                  >
+                    Refresh Access
+                  </button>
+                  <button
+                    onClick={() => loginWithGoogle()}
+                    className="px-3 py-2 rounded-xl bg-white border border-red-200 text-red-900 text-xs font-semibold hover:bg-red-100/50 transition-colors"
+                  >
+                    Switch Account
+                  </button>
+                </div>
               )}
             </div>
           )}

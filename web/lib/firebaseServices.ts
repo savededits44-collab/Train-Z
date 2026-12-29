@@ -50,27 +50,18 @@ export const loginWithGooglePopup = async () => {
   return await signInWithPopup(auth, provider);
 };
 
-export const verifyCurrentUserIsAdmin = async (user: FirebaseUser): Promise<boolean> => {
+export const verifyCurrentUserIsAdmin = async (
+  user: FirebaseUser,
+  forceRefresh = false
+): Promise<boolean> => {
   try {
-    const tokenResult = await user.getIdTokenResult();
+    const tokenResult = await user.getIdTokenResult(forceRefresh);
     const claims = tokenResult.claims;
-    if (claims.role === 'ADMIN' || claims.admin === true) {
-      return true;
-    }
+    return claims.role === 'ADMIN' || claims.admin === true;
   } catch (err) {
     console.warn('Could not read ID token claims:', err);
+    return false;
   }
-
-  if (!db) return false;
-  try {
-    const userSnap = await getDoc(doc(db, 'users', user.uid));
-    if (userSnap.exists() && String(userSnap.data()?.role || '').toUpperCase() === 'ADMIN') {
-      return true;
-    }
-  } catch (err) {
-    console.warn('Could not read users/{uid} role doc:', err);
-  }
-  return false;
 };
 
 export const registerSuperAdminWithFirebase = async (email: string, pass: string, name: string) => {

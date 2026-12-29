@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { 
   AdminUser, 
   AdminAuditLog,
@@ -14,7 +14,7 @@ import {
   Booking,
   BookingStatus
 } from '@/types';
-import { isFirebaseConfigured, firebaseConfig } from '@/lib/firebase';
+import { auth, isFirebaseConfigured, firebaseConfig } from '@/lib/firebase';
 import { 
   saveTrainerToFirestore, 
   deleteTrainerFromFirestore, 
@@ -49,6 +49,7 @@ interface AppContextType {
   authError: string | null;
   login: (id: string, pass: string) => Promise<{ success: boolean; message?: string }>;
   loginWithGoogle: () => Promise<{ success: boolean; message?: string }>;
+  refreshAdminSession: () => Promise<{ success: boolean; message?: string }>;
   registerAdmin: (name: string, email: string, pass: string) => Promise<{ success: boolean; message?: string }>;
   logout: () => void;
   
@@ -154,6 +155,24 @@ interface AppContextType {
   resetAllData: () => void;
 }
 
+const buildAdminClaimMissingMessage = (identity: string, uid: string): string =>
+  `Signed in as ${identity} (UID: ${uid}), but Firebase Auth ADMIN custom claims are missing. Firestore rules require { role: "ADMIN", admin: true } custom claims — a users/${uid} role field alone is blocked. Run in backend/functions: GOOGLE_APPLICATION_CREDENTIALS=/path/to/serviceAccount.json npx ts-node scripts/audit-and-grant-admins.ts --apply --uids=${uid} — then click Refresh Access.`;
+
+const buildLiveAdminUser = (fbUser: {
+  uid: string;
+  email?: string | null;
+  displayName?: string | null;
+  photoURL?: string | null;
+}, fallbackEmail = 'admin@trainz.com'): AdminUser => ({
+  id: fbUser.uid,
+  username: fbUser.email?.split('@')[0] || 'admin',
+  name: fbUser.displayName || 'Super Admin',
+  email: fbUser.email || fallbackEmail,
+  role: 'superadmin',
+  avatar: fbUser.photoURL || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80',
+  lastLogin: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+});
+
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -181,6 +200,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isFirebaseActive] = useState<boolean>(() => isFirebaseConfigured());
   const [syncStatus, setSyncStatus] = useState<'live' | 'auth_required' | 'permission_denied' | 'offline'>('offline');
   const [syncError, setSyncError] = useState<string | null>(null);
+  const startDataListenersRef = useRef<(() => void) | null>(null);
 
   // Load saved session on mount (deferred via microtask to avoid synchronous setState in effect)
   useEffect(() => {
@@ -278,8 +298,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const code = (err as { code?: string })?.code || '';
             const msg = (err as { message?: string })?.message || 'Permission denied';
             if (code === 'permission-denied' || msg.toLowerCase().includes('permission')) {
+              const fbUser = auth?.currentUser;
               setSyncStatus('permission_denied');
-              setSyncError('Firestore rejected read access. Ensure your Firebase user has role "ADMIN" in users/{uid} or the ADMIN custom claim.');
+              setSyncError(
+                fbUser
+                  ? buildAdminClaimMissingMessage(fbUser.email || fbUser.uid, fbUser.uid)
+                  : 'Firestore rejected read access. Firebase Auth ADMIN custom claim is required.'
+              );
             }
           }
         );
@@ -308,6 +333,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       };
 
+      startDataListenersRef.current = startDataListeners;
+
       const unsubAuth = subscribeToAuth(async (user) => {
         if (cancelled) return;
         if (!user) {
@@ -320,29 +347,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
 
-        const isAdminUser = await verifyCurrentUserIsAdmin(user);
+        const isAdminUser = await verifyCurrentUserIsAdmin(user, true);
         if (cancelled) return;
 
         if (!isAdminUser) {
           stopDataListeners();
           setIsAuthenticated(true);
           setSyncStatus('permission_denied');
-          const msg = `Signed in as ${user.email || user.uid}, but this account does not have ADMIN access yet. In Firebase Console -> Firestore -> users/${user.uid}, set field role = "ADMIN" (or run set-super-admin.ts), then refresh.`;
+          const msg = buildAdminClaimMissingMessage(user.email || user.uid, user.uid);
           setAuthError(msg);
           setSyncError(msg);
           setAuthChecking(false);
           return;
         }
 
-        const liveAdmin: AdminUser = {
-          id: user.uid,
-          username: user.email?.split('@')[0] || 'admin',
-          name: user.displayName || 'Super Admin',
-          email: user.email || 'admin@trainz.com',
-          role: 'superadmin',
-          avatar: user.photoURL || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80',
-          lastLogin: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        };
+        const liveAdmin = buildLiveAdminUser(user);
         setAdmin(liveAdmin);
         setIsAuthenticated(true);
         setAuthError(null);
@@ -356,6 +375,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       return () => {
         cancelled = true;
+        startDataListenersRef.current = null;
         unsubAuth?.();
         stopDataListeners();
       };
@@ -384,21 +404,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const userCredential = await loginWithFirebase(trimmedId, trimmedPass);
         const fbUser = userCredential.user;
-        const isAdminUser = await verifyCurrentUserIsAdmin(fbUser);
+        const isAdminUser = await verifyCurrentUserIsAdmin(fbUser, true);
         if (!isAdminUser) {
-          const msg = `Signed in as ${fbUser.email || fbUser.uid}, but this account does not have ADMIN access yet. In Firebase Console -> Firestore -> users/${fbUser.uid}, set field role = "ADMIN" (or run set-super-admin.ts), then sign in again.`;
+          const msg = buildAdminClaimMissingMessage(fbUser.email || fbUser.uid, fbUser.uid);
           setAuthError(msg);
+          setSyncStatus('permission_denied');
+          setSyncError(msg);
           return { success: false, message: msg };
         }
-        const liveAdmin: AdminUser = {
-          id: fbUser.uid,
-          username: fbUser.email?.split('@')[0] || 'admin',
-          name: fbUser.displayName || 'Super Admin',
-          email: fbUser.email || trimmedId,
-          role: 'superadmin',
-          avatar: fbUser.photoURL || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80',
-          lastLogin: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        };
+        const liveAdmin = buildLiveAdminUser(fbUser, trimmedId);
         setAdmin(liveAdmin);
         setIsAuthenticated(true);
         setAuthError(null);
@@ -450,20 +464,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const cred = await loginWithGooglePopup();
       const fbUser = cred.user;
-      const isAdminUser = await verifyCurrentUserIsAdmin(fbUser);
+      const isAdminUser = await verifyCurrentUserIsAdmin(fbUser, true);
       if (!isAdminUser) {
-        const msg = `Signed in as ${fbUser.email || fbUser.uid}, but this account does not have ADMIN access yet. In Firebase Console -> Firestore -> users/${fbUser.uid}, set field role = "ADMIN", then refresh.`;
+        const msg = buildAdminClaimMissingMessage(fbUser.email || fbUser.uid, fbUser.uid);
         setSyncStatus('permission_denied');
         setSyncError(msg);
         setAuthError(msg);
         return { success: false, message: msg };
       }
+      const liveAdmin = buildLiveAdminUser(fbUser);
+      setAdmin(liveAdmin);
       setAuthError(null);
       setSyncStatus('live');
       setSyncError(null);
+      persist('trainz_is_auth', 'true');
+      persist('trainz_admin', liveAdmin);
+      startDataListenersRef.current?.();
       return { success: true };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
+      setSyncError(msg);
+      return { success: false, message: msg };
+    }
+  };
+
+  const refreshAdminSession = async (): Promise<{ success: boolean; message?: string }> => {
+    if (!isFirebaseConfigured() || !auth?.currentUser) {
+      return loginWithGoogle();
+    }
+    try {
+      const fbUser = auth.currentUser;
+      const isAdminUser = await verifyCurrentUserIsAdmin(fbUser, true);
+      if (!isAdminUser) {
+        const msg = buildAdminClaimMissingMessage(fbUser.email || fbUser.uid, fbUser.uid);
+        setSyncStatus('permission_denied');
+        setSyncError(msg);
+        setAuthError(msg);
+        return { success: false, message: msg };
+      }
+      const liveAdmin = buildLiveAdminUser(fbUser);
+      setAdmin(liveAdmin);
+      setAuthError(null);
+      setSyncStatus('live');
+      setSyncError(null);
+      persist('trainz_is_auth', 'true');
+      persist('trainz_admin', liveAdmin);
+      startDataListenersRef.current?.();
+      return { success: true };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to refresh admin session.';
       setSyncError(msg);
       return { success: false, message: msg };
     }
@@ -477,20 +526,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const userCredential = await registerSuperAdminWithFirebase(email.trim(), pass.trim(), name.trim());
       const fbUser = userCredential.user;
-      const isAdminUser = await verifyCurrentUserIsAdmin(fbUser);
+      const isAdminUser = await verifyCurrentUserIsAdmin(fbUser, true);
       if (!isAdminUser) {
-        const msg = `Account created for ${fbUser.email || fbUser.uid}. To activate Super Admin access, open Firebase Console -> Firestore -> users/${fbUser.uid} and set role = "ADMIN" (or run set-super-admin.ts), then click Sign In.`;
+        const msg = buildAdminClaimMissingMessage(fbUser.email || fbUser.uid, fbUser.uid);
         setAuthError(msg);
         return { success: false, message: msg };
       }
-      const liveAdmin: AdminUser = {
-        id: fbUser.uid,
-        username: fbUser.email?.split('@')[0] || name.trim(),
+      const liveAdmin = {
+        ...buildLiveAdminUser(fbUser, email.trim()),
         name: name.trim() || 'Super Admin',
-        email: fbUser.email || email.trim(),
-        role: 'superadmin',
-        avatar: fbUser.photoURL || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80',
-        lastLogin: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setAdmin(liveAdmin);
       setIsAuthenticated(true);
@@ -953,6 +997,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         authError,
         login,
         loginWithGoogle,
+        refreshAdminSession,
         registerAdmin,
         logout,
         isFirebaseActive,
