@@ -47,6 +47,7 @@ export const loginWithGooglePopup = async () => {
     throw new Error('Firebase Auth is not configured. Please check your Firebase settings.');
   }
   const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
   return await signInWithPopup(auth, provider);
 };
 
