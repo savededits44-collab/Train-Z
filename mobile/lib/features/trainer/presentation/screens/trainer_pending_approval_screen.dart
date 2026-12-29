@@ -6,6 +6,7 @@ import '../../../../routing/auth_entry.dart';
 import '../../../../services/trainer_profile_service.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 import '../../controllers/trainer_auth_controller.dart';
 import 'trainer_approved_screen.dart';
 import 'trainer_login_screen.dart';
@@ -41,17 +42,13 @@ class _TrainerPendingApprovalScreenState
         if (profile.verificationStatus == TrainerVerificationStatus.approved) {
           _navigated = true;
           Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => TrainerApprovedScreen(profile: profile),
-            ),
+            appleRoute(TrainerApprovedScreen(profile: profile)),
           );
         } else if (profile.verificationStatus ==
             TrainerVerificationStatus.rejected) {
           _navigated = true;
           Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => TrainerRejectedScreen(profile: profile),
-            ),
+            appleRoute(TrainerRejectedScreen(profile: profile)),
           );
         }
       },
@@ -83,20 +80,16 @@ class _TrainerPendingApprovalScreenState
       if (profile.verificationStatus == TrainerVerificationStatus.approved) {
         _navigated = true;
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (_) => TrainerApprovedScreen(profile: profile),
-          ),
+          appleRoute(TrainerApprovedScreen(profile: profile)),
         );
       } else if (profile.verificationStatus == TrainerVerificationStatus.rejected) {
         _navigated = true;
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (_) => TrainerRejectedScreen(profile: profile),
-          ),
+          appleRoute(TrainerRejectedScreen(profile: profile)),
         );
       } else {
         setState(() {
-          _statusMessage = 'Application is currently under Admin review. Status: PENDING.';
+          _statusMessage = 'Your application is currently under review — portal access unlocks automatically once approved.';
         });
       }
     }
@@ -106,8 +99,8 @@ class _TrainerPendingApprovalScreenState
     await _trainerAuthController.signOut();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(
-        builder: (_) => AuthConfig.unifiedGetInFlow
+      appleRoute(
+        AuthConfig.unifiedGetInFlow
             ? authEntryScreen()
             : const TrainerLoginScreen(),
       ),
@@ -164,7 +157,9 @@ class _TrainerPendingApprovalScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Luxury Dark Status Hero Card
-              Container(
+              AppleEntrance(
+                index: 0,
+                child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
@@ -225,7 +220,7 @@ class _TrainerPendingApprovalScreenState
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Our Admin team is verifying your selfie, coaching details, working hours, and requested session rate in real time.',
+                      'Our review team is verifying your selfie, coaching profile, working hours, and requested rate.',
                       style: TextStyle(
                         fontFamily: 'Outfit',
                         fontSize: (12.5 * sf).clamp(11.0, 14.0),
@@ -256,11 +251,14 @@ class _TrainerPendingApprovalScreenState
                   ],
                 ),
               ),
+              ),
 
               const SizedBox(height: 16),
 
               // Hybrid Unlocks Card
-              Container(
+              AppleEntrance(
+                index: 1,
+                child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
@@ -286,23 +284,26 @@ class _TrainerPendingApprovalScreenState
                       icon: Iconsax.flash_1,
                       title: 'Fixed Plan Broadcasts ("First Coach Wins")',
                       subtitle:
-                          'Instant requests from clients in $areaLabel open to nearby coaches.',
+                          'Live requests from clients in $areaLabel open to nearby matched coaches.',
                     ),
                     const SizedBox(height: 12),
                     _buildUnlockRow(
                       icon: Iconsax.user_tick,
                       title: 'Direct Specific Coach Profile',
                       subtitle:
-                          'Clients can view your selfie, schedule, bio & Admin-approved rate directly.',
+                          'Clients browse your selfie, schedule, bio & approved rate to book you directly.',
                     ),
                   ],
                 ),
+              ),
               ),
 
               const SizedBox(height: 14),
 
               // Application Summary Card
-              Container(
+              AppleEntrance(
+                index: 2,
+                child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
@@ -363,9 +364,10 @@ class _TrainerPendingApprovalScreenState
                     const Divider(height: 20, color: Color(0xFFF3F4F6)),
                     _buildDetailRow('Service Area', areaLabel),
                     const Divider(height: 20, color: Color(0xFFF3F4F6)),
-                    _buildDetailRow('Portal Access', 'Unlocks on Admin Approval'),
+                    _buildDetailRow('Portal Access', 'Unlocks on Approval'),
                   ],
                 ),
+              ),
               ),
 
               if (_statusMessage != null) ...[
@@ -386,10 +388,15 @@ class _TrainerPendingApprovalScreenState
 
               SizedBox(height: (h * 0.028 * sf).clamp(20.0, 32.0)),
 
-              AppPrimaryButton(
-                label: 'Check Approval Status',
-                loading: _isRefreshing,
-                onTap: _refreshStatus,
+              AppleEntrance(
+                index: 3,
+                child: ApplePressScale(
+                  child: AppPrimaryButton(
+                    label: 'Check Approval Status',
+                    loading: _isRefreshing,
+                    onTap: _refreshStatus,
+                  ),
+                ),
               ),
 
               const SizedBox(height: 14),

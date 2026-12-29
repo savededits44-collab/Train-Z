@@ -6,6 +6,7 @@ import '../../services/trainer_package_service.dart';
 import '../../services/trainer_profile_service.dart';
 import '../../shared/models/trainer_profile_model.dart';
 import '../../shared/models/training_plan_model.dart';
+import '../../widgets/apple_motion.dart';
 
 const Color _kDark = Color(0xFF111111);
 const Color _kBg = Color(0xFFF9FAFB);
@@ -56,10 +57,8 @@ class _TrainerPackageManagementScreenState extends State<TrainerPackageManagemen
       return;
     }
 
-    showModalBottomSheet(
+    showAppleBottomSheet(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (ctx) => _CustomPlanFormSheet(
         onSubmit: (title, price, sessions, validity, desc, submitForApproval) async {
           await _packageService.createCustomPlan(
@@ -94,10 +93,8 @@ class _TrainerPackageManagementScreenState extends State<TrainerPackageManagemen
       return;
     }
 
-    showModalBottomSheet(
+    showAppleBottomSheet(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (ctx) => _CustomPlanFormSheet(
         existingPlan: plan,
         onSubmit: (title, price, sessions, validity, desc, submitForApproval) async {
@@ -345,7 +342,7 @@ class _TrainerPackageManagementScreenState extends State<TrainerPackageManagemen
           Text(
             isAdvanced
                 ? 'Receive Fixed Plan broadcasts alongside your Admin-approved custom packages for Direct bookings.'
-                : 'You earn on the 6 platform Fixed Plans for both "First Coach Wins" broadcasts and Direct Specific Coach bookings (requested direct rate: ₹$rate/session for Admin review).',
+                : 'Earn transparently across all 6 platform plans for both live broadcasts and Direct Coach bookings (requested direct rate: ₹$rate/session).',
             style: TextStyle(
               fontFamily: 'Outfit',
               fontSize: 12,
@@ -395,7 +392,12 @@ class _TrainerPackageManagementScreenState extends State<TrainerPackageManagemen
         ),
         const SizedBox(height: 12),
 
-        ...packages.map((pkg) => _buildStandardPackageCard(pkg)),
+        ...packages.asMap().entries.map(
+              (entry) => AppleEntrance(
+                index: entry.key,
+                child: _buildStandardPackageCard(entry.value),
+              ),
+            ),
         const SizedBox(height: 32),
       ],
     );
@@ -589,47 +591,52 @@ class _TrainerPackageManagementScreenState extends State<TrainerPackageManagemen
 
   Widget _buildFilterChip(String label, PackageApprovalStatus? status, int count) {
     final isSelected = _statusFilter == status;
-    return GestureDetector(
-      onTap: () => setState(() => _statusFilter = status),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: isSelected ? _kDark : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? _kDark : _kBorder,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontFamily: 'Outfit',
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                color: isSelected ? Colors.white : _kDark,
-              ),
+    return ApplePressScale(
+      scaleDown: 0.96,
+      child: GestureDetector(
+        onTap: () => setState(() => _statusFilter = status),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: kAppleCurve,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: isSelected ? _kDark : Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isSelected ? _kDark : _kBorder,
             ),
-            const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: isSelected ? Colors.white.withAlpha(50) : _kCardSubBg,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '$count',
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
                 style: TextStyle(
                   fontFamily: 'Outfit',
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: isSelected ? Colors.white : _kGrey,
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                  color: isSelected ? Colors.white : _kDark,
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: isSelected ? Colors.white.withAlpha(50) : _kCardSubBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '$count',
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: isSelected ? Colors.white : _kGrey,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

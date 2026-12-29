@@ -5,6 +5,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../services/notification_service.dart';
 import '../../shared/models/conversation_model.dart';
 import '../../shared/models/notification_model.dart';
+import '../../widgets/apple_motion.dart';
 import 'trainer_bookings_screen.dart';
 import 'trainer_certificates_screen.dart';
 import 'trainer_conversation_screen.dart';
@@ -91,8 +92,8 @@ class _TrainerNotificationsScreenState
       final openPending = type == 'BOOKING_BROADCAST_NEW' ||
           type == 'NEW_BOOKING_REQUEST';
       Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => TrainerBookingsScreen(
+        appleRoute(
+          TrainerBookingsScreen(
             trainerId: _trainerId,
             initialTab: openPending
                 ? BookingFilterTab.pending
@@ -120,8 +121,8 @@ class _TrainerNotificationsScreenState
           lastMessage: notification.body,
         );
         Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => TrainerConversationScreen(
+          appleRoute(
+            TrainerConversationScreen(
               conversation: conv,
               trainerId: _trainerId,
             ),
@@ -129,9 +130,7 @@ class _TrainerNotificationsScreenState
         );
       } else {
         Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => TrainerMessagesScreen(trainerId: _trainerId),
-          ),
+          appleRoute(TrainerMessagesScreen(trainerId: _trainerId)),
         );
       }
       return;
@@ -140,9 +139,7 @@ class _TrainerNotificationsScreenState
     if (notification.categoryEnum == NotificationCategory.packages ||
         type.startsWith('PACKAGE_')) {
       Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => TrainerPackageManagementScreen(trainerId: _trainerId),
-        ),
+        appleRoute(TrainerPackageManagementScreen(trainerId: _trainerId)),
       );
       return;
     }
@@ -152,9 +149,7 @@ class _TrainerNotificationsScreenState
         type.startsWith('EARNINGS_') ||
         type == 'PAYMENT_CONFIRMED') {
       Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => TrainerEarningsScreen(trainerId: _trainerId),
-        ),
+        appleRoute(TrainerEarningsScreen(trainerId: _trainerId)),
       );
       return;
     }
@@ -162,9 +157,7 @@ class _TrainerNotificationsScreenState
     if (notification.categoryEnum == NotificationCategory.reviews ||
         type.startsWith('REVIEW_')) {
       Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => TrainerReviewsScreen(trainerId: _trainerId),
-        ),
+        appleRoute(TrainerReviewsScreen(trainerId: _trainerId)),
       );
       return;
     }
@@ -173,9 +166,7 @@ class _TrainerNotificationsScreenState
         type.startsWith('VERIFICATION_') ||
         type.startsWith('SECURITY_')) {
       Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => TrainerCertificatesScreen(trainerId: _trainerId),
-        ),
+        appleRoute(TrainerCertificatesScreen(trainerId: _trainerId)),
       );
       return;
     }
@@ -238,7 +229,7 @@ class _TrainerNotificationsScreenState
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: const Text(
-          'Notification Centre',
+          'Notifications',
           style: TextStyle(
             fontFamily: 'Outfit',
             fontSize: 18,
@@ -257,8 +248,8 @@ class _TrainerNotificationsScreenState
             icon: const Icon(Iconsax.setting_2, color: _kDark, size: 20),
             onPressed: () {
               Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => TrainerNotificationPreferencesScreen(
+                appleRoute(
+                  TrainerNotificationPreferencesScreen(
                     trainerId: _trainerId,
                   ),
                 ),

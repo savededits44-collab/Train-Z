@@ -10,6 +10,7 @@ import '../../features/trainer/presentation/screens/trainer_rejected_screen.dart
 import '../../services/auth_service.dart';
 import '../../services/unified_auth_resolver.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/apple_motion.dart';
 import '../../widgets/luxury_google_auth_widgets.dart';
 import '../trainer/trainer_dashboard.dart';
 import 'role_selection_screen.dart';
@@ -84,16 +85,14 @@ class _GetInScreenState extends State<GetInScreen> {
     switch (resolution.step) {
       case UnifiedAuthNextStep.pickRole:
         Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => const RoleSelectionScreen(isPostAuthRolePick: true),
-          ),
+          appleRoute(const RoleSelectionScreen(isPostAuthRolePick: true)),
         );
         break;
 
       case UnifiedAuthNextStep.clientProfileSetup:
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(
-            builder: (_) => ClientRequiredProfileScreen(
+          appleRoute(
+            ClientRequiredProfileScreen(
               initialUser: resolution.userModel,
               initialProfile: resolution.clientProfile,
             ),
@@ -104,33 +103,27 @@ class _GetInScreenState extends State<GetInScreen> {
 
       case UnifiedAuthNextStep.clientLocationSetup:
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(
-            builder: (_) => const WorkoutLocationScreen(isOnboardingStep: true),
-          ),
+          appleRoute(const WorkoutLocationScreen(isOnboardingStep: true)),
           (route) => false,
         );
         break;
 
       case UnifiedAuthNextStep.clientHome:
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const ClientHomeScreen()),
+          appleRoute(const ClientHomeScreen()),
           (route) => false,
         );
         break;
 
       case UnifiedAuthNextStep.trainerOnboarding:
         Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => const TrainerRegisterScreen(fromUnifiedGetIn: true),
-          ),
+          appleRoute(const TrainerRegisterScreen(fromUnifiedGetIn: true)),
         );
         break;
 
       case UnifiedAuthNextStep.trainerPendingApproval:
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(
-            builder: (_) => const TrainerPendingApprovalScreen(),
-          ),
+          appleRoute(const TrainerPendingApprovalScreen()),
           (route) => false,
         );
         break;
@@ -139,7 +132,7 @@ class _GetInScreenState extends State<GetInScreen> {
         final uid =
             resolution.trainerProfile?.uid ?? resolution.userModel?.uid;
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => TrainerDashboard(trainerId: uid)),
+          appleRoute(TrainerDashboard(trainerId: uid)),
           (route) => false,
         );
         break;
@@ -148,17 +141,12 @@ class _GetInScreenState extends State<GetInScreen> {
         final prof = resolution.trainerProfile;
         if (prof != null) {
           Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(
-              builder: (_) => TrainerRejectedScreen(profile: prof),
-            ),
+            appleRoute(TrainerRejectedScreen(profile: prof)),
             (route) => false,
           );
         } else {
           Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) =>
-                  const TrainerRegisterScreen(fromUnifiedGetIn: true),
-            ),
+            appleRoute(const TrainerRegisterScreen(fromUnifiedGetIn: true)),
           );
         }
         break;

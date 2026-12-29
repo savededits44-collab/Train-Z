@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 import 'trainer_email_verification_screen.dart';
 
 class TrainerRegistrationSuccessScreen extends StatelessWidget {
@@ -35,59 +36,68 @@ class TrainerRegistrationSuccessScreen extends StatelessWidget {
             children: [
               SizedBox(height: (h * 0.04 * sf).clamp(20.0, 50.0)),
 
-              // Success Icon Container
-              Container(
-                width: (80.0 * sf).clamp(70.0, 96.0),
-                height: (80.0 * sf).clamp(70.0, 96.0),
-                decoration: BoxDecoration(
-                  color: kDark,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.12),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
+              AppleEntrance(
+                index: 0,
+                child: Column(
+                  children: [
+                    // Success Icon Container
+                    Container(
+                      width: (80.0 * sf).clamp(70.0, 96.0),
+                      height: (80.0 * sf).clamp(70.0, 96.0),
+                      decoration: BoxDecoration(
+                        color: kDark,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.12),
+                            blurRadius: 20,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Iconsax.tick_circle,
+                        color: kLime,
+                        size: 40,
+                      ),
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    Text(
+                      'Application Received!',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (26.0 * sf).clamp(22.0, 32.0),
+                        fontWeight: FontWeight.w600,
+                        color: kDark,
+                        height: 1.2,
+                      ),
+                    ),
+
+                    const SizedBox(height: 8),
+
+                    Text(
+                      'Welcome, $fullName. Your coaching profile is now with our review team.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (13.5 * sf).clamp(12.0, 14.5),
+                        color: kGrey,
+                        height: 1.4,
+                      ),
                     ),
                   ],
-                ),
-                child: const Icon(
-                  Iconsax.tick_circle,
-                  color: kLime,
-                  size: 40,
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              Text(
-                'Application Received!',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (26.0 * sf).clamp(22.0, 32.0),
-                  fontWeight: FontWeight.w600,
-                  color: kDark,
-                  height: 1.2,
-                ),
-              ),
-
-              const SizedBox(height: 8),
-
-              Text(
-                'Welcome, $fullName. Your trainer application has been submitted to the TRAIN Z administration network.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (13.5 * sf).clamp(12.0, 14.5),
-                  color: kGrey,
-                  height: 1.4,
                 ),
               ),
 
               SizedBox(height: (h * 0.035 * sf).clamp(20.0, 36.0)),
 
               // Application Summary Card
-              Container(
+              AppleEntrance(
+                index: 1,
+                child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
@@ -109,13 +119,13 @@ class TrainerRegistrationSuccessScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    _buildInfoRow('Registered Email', email),
+                    _buildInfoRow('Email', email),
                     const Divider(height: 18),
-                    _buildInfoRow('Applied Category', category.displayName),
+                    _buildInfoRow('Coach Tier', category.displayName),
                     if (category == TrainerCategory.advancedTrainer) ...[
                       const Divider(height: 18),
                       _buildInfoRow(
-                        'Reported Experience',
+                        'Coaching Experience',
                         '${experienceYears.toStringAsFixed(1)} Years',
                       ),
                     ],
@@ -124,7 +134,7 @@ class TrainerRegistrationSuccessScreen extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text(
-                          'Initial Status',
+                          'Status',
                           style: TextStyle(
                             fontFamily: 'Outfit',
                             fontSize: 12.5,
@@ -142,7 +152,7 @@ class TrainerRegistrationSuccessScreen extends StatelessWidget {
                             border: Border.all(color: const Color(0xFFFFB74D)),
                           ),
                           child: const Text(
-                            'PENDING APPROVAL',
+                            'PENDING REVIEW',
                             style: TextStyle(
                               fontFamily: 'Outfit',
                               fontSize: 11,
@@ -156,11 +166,14 @@ class TrainerRegistrationSuccessScreen extends StatelessWidget {
                   ],
                 ),
               ),
+              ),
 
               SizedBox(height: (h * 0.03 * sf).clamp(18.0, 30.0)),
 
               // Next Steps Checklist
-              Container(
+              AppleEntrance(
+                index: 2,
+                child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -172,7 +185,7 @@ class TrainerRegistrationSuccessScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Next Steps for Activation:',
+                      'What Happens Next',
                       style: TextStyle(
                         fontFamily: 'Outfit',
                         fontSize: 14,
@@ -183,39 +196,43 @@ class TrainerRegistrationSuccessScreen extends StatelessWidget {
                     const SizedBox(height: 12),
                     _buildStepItem(
                       step: '1',
-                      title: 'Verify Your Email',
+                      title: 'Confirm Your Email',
                       desc:
-                          'A verification link has been sent to your email. Open it and tap "I\'ve Verified" on the next screen.',
+                          'Open the verification link sent to your inbox, then tap "I\'ve Verified" on the next screen.',
                     ),
                     const SizedBox(height: 10),
                     _buildStepItem(
                       step: '2',
-                      title: 'Admin Verification Review',
+                      title: 'Profile Review',
                       desc:
-                          'Our team reviews qualifications and background credentials. Status remains PENDING during this stage.',
+                          'Our review team checks your selfie, coaching profile, working hours, and preferred rate.',
                     ),
                     const SizedBox(height: 10),
                     _buildStepItem(
                       step: '3',
-                      title: 'Activation & Dashboard Access',
+                      title: 'Go Live on Train Z',
                       desc:
-                          'Once approved, full access to coach management and sessions will be unlocked.',
+                          'Once approved, your coaching dashboard, calendar, and live client requests unlock automatically.',
                     ),
                   ],
                 ),
               ),
+              ),
 
               SizedBox(height: (h * 0.04 * sf).clamp(24.0, 40.0)),
 
-              AppPrimaryButton(
-                label: 'Proceed to Email Verification',
-                onTap: () {
-                  Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(
-                      builder: (_) => TrainerEmailVerificationScreen(email: email),
-                    ),
-                  );
-                },
+              AppleEntrance(
+                index: 3,
+                child: ApplePressScale(
+                  child: AppPrimaryButton(
+                    label: 'Verify Email',
+                    onTap: () {
+                      Navigator.of(context).pushReplacement(
+                        appleRoute(TrainerEmailVerificationScreen(email: email)),
+                      );
+                    },
+                  ),
+                ),
               ),
 
               const SizedBox(height: 16),
@@ -238,13 +255,19 @@ class TrainerRegistrationSuccessScreen extends StatelessWidget {
             color: kGrey,
           ),
         ),
-        Text(
-          value,
-          style: const TextStyle(
-            fontFamily: 'Outfit',
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-            color: kDark,
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: kDark,
+            ),
           ),
         ),
       ],

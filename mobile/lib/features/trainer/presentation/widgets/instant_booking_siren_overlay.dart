@@ -2,11 +2,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/config/auth_config.dart';
 import '../../../../services/instant_booking_service.dart';
 import '../../../../services/siren_alert_service.dart';
 import '../../../../shared/models/instant_booking_models.dart';
 import '../../../../theme/app_theme.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 
 /// Wraps an approved Trainer Dashboard and listens in real time for incoming
 /// Instant Booking siren alerts. Automatically rings (up to 60s), shows the
@@ -112,7 +114,17 @@ class _TrainerInstantAlertListenerState
       barrierDismissible: false,
       barrierLabel: 'Instant Booking Alert',
       barrierColor: Colors.black.withValues(alpha: 0.92),
-      transitionDuration: const Duration(milliseconds: 220),
+      transitionDuration: const Duration(milliseconds: 300),
+      transitionBuilder: (_, animation, _, child) {
+        final curved = CurvedAnimation(parent: animation, curve: kAppleCurve);
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.95, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
       pageBuilder: (dialogCtx, _, _) {
         return InstantBookingSirenOverlay(
           alert: alert,
@@ -215,11 +227,13 @@ class _InstantBookingSirenOverlayState extends State<InstantBookingSirenOverlay>
       if (!mounted) return;
       widget.onDone(true);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Instant Booking accepted! Exact address is now unlocked in your Bookings.',
+            AuthConfig.onlinePaymentsEnabled
+                ? 'Request accepted! Client details unlock after confirmation.'
+                : 'Request accepted! Exact workout address is unlocked in Bookings.',
           ),
-          backgroundColor: Color(0xFF16A34A),
+          backgroundColor: const Color(0xFF16A34A),
         ),
       );
     } catch (e) {
@@ -231,7 +245,7 @@ class _InstantBookingSirenOverlayState extends State<InstantBookingSirenOverlay>
         widget.onDone(true);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Too late — another coach already accepted this booking.'),
+            content: Text('Already claimed — another coach accepted this request.'),
           ),
         );
         return;
@@ -470,7 +484,7 @@ class _InstantBookingSirenOverlayState extends State<InstantBookingSirenOverlay>
                           Icon(Iconsax.clock, size: 16, color: Colors.white60),
                           SizedBox(width: 8),
                           Text(
-                            'Start within ~60 minutes • Exact address after accept',
+                            'Starts within ~60 minutes • Exact address unlocks once confirmed',
                             style: TextStyle(
                               fontFamily: 'Outfit',
                               fontSize: 11.5,
@@ -514,24 +528,26 @@ class _InstantBookingSirenOverlayState extends State<InstantBookingSirenOverlay>
                 Row(
                   children: [
                     Expanded(
-                      child: SizedBox(
-                        height: 56,
-                        child: OutlinedButton(
-                          onPressed: _isBusy ? null : _handleDecline,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: const BorderSide(color: Color(0xFF3F3F46)),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
+                      child: ApplePressScale(
+                        child: SizedBox(
+                          height: 56,
+                          child: OutlinedButton(
+                            onPressed: _isBusy ? null : _handleDecline,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Color(0xFF3F3F46)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
                             ),
-                          ),
-                          child: const Text(
-                            'DECLINE',
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
+                            child: const Text(
+                              'DECLINE',
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.5,
+                              ),
                             ),
                           ),
                         ),
@@ -540,36 +556,38 @@ class _InstantBookingSirenOverlayState extends State<InstantBookingSirenOverlay>
                     const SizedBox(width: 14),
                     Expanded(
                       flex: 2,
-                      child: SizedBox(
-                        height: 56,
-                        child: ElevatedButton(
-                          onPressed: _isBusy ? null : _handleAccept,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.accentLime,
-                            foregroundColor: kDark,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
+                      child: ApplePressScale(
+                        child: SizedBox(
+                          height: 56,
+                          child: ElevatedButton(
+                            onPressed: _isBusy ? null : _handleAccept,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.accentLime,
+                              foregroundColor: kDark,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              elevation: 0,
                             ),
-                            elevation: 0,
+                            child: _isBusy
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.5,
+                                      color: kDark,
+                                    ),
+                                  )
+                                : const Text(
+                                    'ACCEPT NOW',
+                                    style: TextStyle(
+                                      fontFamily: 'Outfit',
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
                           ),
-                          child: _isBusy
-                              ? const SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.5,
-                                    color: kDark,
-                                  ),
-                                )
-                              : const Text(
-                                  'ACCEPT NOW',
-                                  style: TextStyle(
-                                    fontFamily: 'Outfit',
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
                         ),
                       ),
                     ),

@@ -4,6 +4,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 import '../../controllers/trainer_auth_controller.dart';
 import '../widgets/trainer_category_card.dart';
 import 'trainer_registration_success_screen.dart';
@@ -146,8 +147,8 @@ class _TrainerCategorySelectionScreenState
 
     if (success) {
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(
-          builder: (_) => TrainerRegistrationSuccessScreen(
+        appleRoute(
+          TrainerRegistrationSuccessScreen(
             fullName: widget.fullName,
             email: widget.email,
             category: _selectedCategory,

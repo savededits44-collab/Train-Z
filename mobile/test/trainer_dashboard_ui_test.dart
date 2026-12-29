@@ -4,6 +4,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trainuspro/features/trainer/presentation/screens/trainer_approved_screen.dart';
 import 'package:trainuspro/features/trainer/presentation/screens/trainer_pending_approval_screen.dart';
+import 'package:trainuspro/features/trainer/presentation/screens/trainer_registration_success_screen.dart';
 import 'package:trainuspro/screens/trainer/trainer_bookings_screen.dart';
 import 'package:trainuspro/screens/trainer/trainer_clients_screen.dart';
 import 'package:trainuspro/screens/trainer/trainer_dashboard.dart';
@@ -179,6 +180,31 @@ void main() {
       expect(find.text('HYBRID LAUNCH PLANS'), findsOneWidget);
       expect(find.text('Fixed Platform Plans (6)'), findsOneWidget);
     });
+
+    testWidgets(
+      'TrainerRegistrationSuccessScreen renders luxury summary & AppleEntrance cleanly on 360px',
+      (tester) async {
+        configure360Viewport(tester);
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: TrainerRegistrationSuccessScreen(
+              fullName: 'Coach Vikram',
+              email: 'vikram@trainz.app',
+              category: TrainerCategory.trainer,
+              experienceYears: 4.0,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 450));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Application Received!'), findsOneWidget);
+        expect(find.text('What Happens Next'), findsOneWidget);
+        expect(find.text('PENDING REVIEW'), findsOneWidget);
+        expect(find.text('Verify Email'), findsOneWidget);
+      },
+    );
   });
 
   group('TrainerDashboard luxury redesign (360px)', () {
@@ -200,6 +226,8 @@ void main() {
 
         // Luxury Hero Card & metrics
         expect(find.text('1-ON-1 PRIVATE COACHING'), findsOneWidget);
+        expect(find.text('Coach with precision,\ngrow every session.'), findsOneWidget);
+        expect(find.text('Confirmed & completed sessions'), findsOneWidget);
         expect(find.text('Today'), findsOneWidget);
         expect(find.text('Upcoming'), findsOneWidget);
         expect(find.text('Clients'), findsAtLeastNWidgets(1));

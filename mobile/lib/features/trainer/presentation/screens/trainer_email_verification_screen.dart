@@ -2,9 +2,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/config/auth_config.dart';
+import '../../../../routing/auth_entry.dart';
 import '../../../../services/auth_service.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 import '../../controllers/trainer_auth_controller.dart';
 import 'trainer_approved_screen.dart';
 import 'trainer_login_screen.dart';
@@ -96,23 +99,17 @@ class _TrainerEmailVerificationScreenState
       if (profile == null ||
           profile.verificationStatus == TrainerVerificationStatus.pending) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (_) => const TrainerPendingApprovalScreen(),
-          ),
+          appleRoute(const TrainerPendingApprovalScreen()),
         );
       } else if (profile.verificationStatus ==
           TrainerVerificationStatus.approved) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (_) => TrainerApprovedScreen(profile: profile),
-          ),
+          appleRoute(TrainerApprovedScreen(profile: profile)),
         );
       } else if (profile.verificationStatus ==
           TrainerVerificationStatus.rejected) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (_) => TrainerRejectedScreen(profile: profile),
-          ),
+          appleRoute(TrainerRejectedScreen(profile: profile)),
         );
       }
     } else {
@@ -155,7 +152,11 @@ class _TrainerEmailVerificationScreenState
     await _trainerAuthController.signOut();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const TrainerLoginScreen()),
+      appleRoute(
+        AuthConfig.unifiedGetInFlow
+            ? authEntryScreen()
+            : const TrainerLoginScreen(),
+      ),
       (route) => false,
     );
   }
@@ -197,44 +198,51 @@ class _TrainerEmailVerificationScreenState
             children: [
               SizedBox(height: (h * 0.03 * sf).clamp(16.0, 40.0)),
 
-              Container(
-                width: (80.0 * sf).clamp(70.0, 96.0),
-                height: (80.0 * sf).clamp(70.0, 96.0),
-                decoration: BoxDecoration(
-                  color: kField,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: kBorder),
-                ),
-                child: const Icon(
-                  Iconsax.sms_tracking,
-                  color: kDark,
-                  size: 38,
-                ),
-              ),
+              AppleEntrance(
+                index: 0,
+                child: Column(
+                  children: [
+                    Container(
+                      width: (80.0 * sf).clamp(70.0, 96.0),
+                      height: (80.0 * sf).clamp(70.0, 96.0),
+                      decoration: BoxDecoration(
+                        color: kField,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: kBorder),
+                      ),
+                      child: const Icon(
+                        Iconsax.sms_tracking,
+                        color: kDark,
+                        size: 38,
+                      ),
+                    ),
 
-              const SizedBox(height: 24),
+                    const SizedBox(height: 24),
 
-              Text(
-                'Verify your email.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (26.0 * sf).clamp(22.0, 32.0),
-                  fontWeight: FontWeight.w600,
-                  color: kDark,
-                  height: 1.2,
-                ),
-              ),
+                    Text(
+                      'Verify your email.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (26.0 * sf).clamp(22.0, 32.0),
+                        fontWeight: FontWeight.w600,
+                        color: kDark,
+                        height: 1.2,
+                      ),
+                    ),
 
-              const SizedBox(height: 10),
+                    const SizedBox(height: 10),
 
-              Text(
-                'We have sent a verification link to:',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (13.0 * sf).clamp(12.0, 14.0),
-                  color: kGrey,
+                    Text(
+                      'We sent a verification link to:',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (13.0 * sf).clamp(12.0, 14.0),
+                        color: kGrey,
+                      ),
+                    ),
+                  ],
                 ),
               ),
 
@@ -297,7 +305,9 @@ class _TrainerEmailVerificationScreenState
                 ),
               ],
 
-              Container(
+              AppleEntrance(
+                index: 1,
+                child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -306,7 +316,7 @@ class _TrainerEmailVerificationScreenState
                   border: Border.all(color: kBorder),
                 ),
                 child: Text(
-                  '1. Open your Gmail inbox (check Spam / Junk if not visible).\n'
+                  '1. Open your email inbox (check Spam if needed).\n'
                   '2. Tap the verification link from TRAIN Z.\n'
                   '3. Return here and tap "I\'ve Verified — Continue".',
                   style: TextStyle(
@@ -317,62 +327,74 @@ class _TrainerEmailVerificationScreenState
                   ),
                 ),
               ),
+              ),
 
               const SizedBox(height: 24),
 
-              AppPrimaryButton(
-                label: "I've Verified — Continue",
-                loading: _isVerifying,
-                onTap: _handleCheckVerified,
-              ),
-
-              const SizedBox(height: 14),
-
-              SizedBox(
-                width: double.infinity,
-                height: (54.0 * sf).clamp(48.0, 60.0),
-                child: OutlinedButton(
-                  onPressed: (_resendCooldown > 0 || _isResending)
-                      ? null
-                      : () => _handleResendEmail(),
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(
-                      color: _resendCooldown > 0
-                          ? kGrey.withValues(alpha: 0.5)
-                          : kDark,
-                      width: 1.5,
+              AppleEntrance(
+                index: 2,
+                child: Column(
+                  children: [
+                    ApplePressScale(
+                      child: AppPrimaryButton(
+                        label: "I've Verified — Continue",
+                        loading: _isVerifying,
+                        onTap: _handleCheckVerified,
+                      ),
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  child: _isResending
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: kDark,
+
+                    const SizedBox(height: 14),
+
+                    ApplePressScale(
+                      child: SizedBox(
+                        width: double.infinity,
+                        height: (54.0 * sf).clamp(48.0, 60.0),
+                        child: OutlinedButton(
+                          onPressed: (_resendCooldown > 0 || _isResending)
+                              ? null
+                              : () => _handleResendEmail(),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(
+                              color: _resendCooldown > 0
+                                  ? kGrey.withValues(alpha: 0.5)
+                                  : kDark,
+                              width: 1.5,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
                           ),
-                        )
-                      : Text(
-                          _resendCooldown > 0
-                              ? 'Resend email in ${_resendCooldown}s'
-                              : 'Resend Verification Email',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: _resendCooldown > 0 ? kGrey : kDark,
-                          ),
+                          child: _isResending
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: kDark,
+                                  ),
+                                )
+                              : Text(
+                                  _resendCooldown > 0
+                                      ? 'Resend email in ${_resendCooldown}s'
+                                      : 'Resend Verification Email',
+                                  style: TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _resendCooldown > 0 ? kGrey : kDark,
+                                  ),
+                                ),
                         ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
 
               const SizedBox(height: 28),
 
               Text(
-                'Trainer accounts must verify ownership of their email for account security and administrative notices.',
+                'Verifying your email keeps your coaching account secure and ensures booking updates reach you.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontFamily: 'Outfit',

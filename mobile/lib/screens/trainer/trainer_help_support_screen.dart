@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../core/utils/support_email_helper.dart';
+import '../../widgets/apple_motion.dart';
 
 const Color _kDark = Color(0xFF111111);
 const Color _kBg = Color(0xFFF9FAFB);
@@ -15,29 +16,29 @@ class TrainerHelpSupportScreen extends StatelessWidget {
 
   static const List<Map<String, String>> _faqs = [
     {
-      'question': 'How does platform commission work?',
+      'question': 'How do Fixed Plans vs Direct Coach bookings work?',
       'answer':
-          'TRAIN Z deducts a transparent platform commission (typically 15-20% as determined by platform administration) on eligible completed sessions to cover secure payment processing, marketing, customer support, and insurance coverage. Net earnings are computed authoritatively on the backend.',
+          'With Fixed Plans, requests from nearby clients open to eligible coaches and the first coach to accept secures the slot. Direct Coach bookings let clients pick you from the coach directory at your Admin-approved session rate.',
     },
     {
-      'question': 'When are trainer payouts transferred?',
+      'question': 'How do payouts and platform fees work?',
       'answer':
-          'Completed training sessions accumulate in your earnings ledger. Payouts are batched and transferred directly to your verified bank account according to the regular platform payout schedule (usually weekly or bi-weekly).',
+          'Completed sessions are tracked automatically in your Earnings tab. Any platform fee percentage set for your profile is shown transparently right inside Earnings & Payouts.',
     },
     {
-      'question': 'What is the 12-Hour session cancellation policy?',
+      'question': 'What is the 12-hour cancellation policy?',
       'answer':
-          'Athletes must cancel or reschedule at least 12 hours before a scheduled session to receive a session credit return. If an athlete cancels within 12 hours or fails to attend, the session credit is forfeited and credited to your earnings according to policy.',
+          'Clients can cancel or reschedule at least 12 hours before a session with their session returned. Cancellations inside 12 hours or no-shows are logged clearly under Bookings.',
     },
     {
-      'question': 'How can I become an Advanced Trainer?',
+      'question': 'How do I unlock Advanced Coach status?',
       'answer':
-          'Standard Trainers can submit professional certifications (e.g. CSCS, ACE, NASM, ISSA) and verify 3.5+ years of coaching experience in the Certificate Management section. Once approved by Admin, you can set custom session rates and create bespoke training plans.',
+          'Submit recognized fitness certifications in Privacy & Documents and meet the 3.5+ years coaching requirement. Once approved, custom packages unlock automatically.',
     },
     {
-      'question': 'How are client disputes and safety issues handled?',
+      'question': 'How do I report a client or session issue?',
       'answer':
-          'TRAIN Z maintains strict professional standards. If an issue arises with an athlete or location, report the incident immediately via Help & Support. Our 24/7 trust and safety team reviews reports impartially.',
+          'Reach out directly using the support option above or email trainers@trainz.app. Our team responds promptly to keep every home workout safe and professional.',
     },
   ];
 
@@ -80,7 +81,9 @@ class TrainerHelpSupportScreen extends StatelessWidget {
           const SizedBox(height: 10),
 
           // ── Contact Support Card ──────────────────────────
-          Container(
+          AppleEntrance(
+            index: 0,
+            child: Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               color: _kCardBg,
@@ -147,7 +150,7 @@ class TrainerHelpSupportScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 const Text(
-                  'Have an issue regarding payouts, booking schedules, account verification, or athlete conduct? Our dedicated coach desk is available 7 days a week.',
+                  'Questions about payouts, weekly hours, verification, or client sessions? Our coach desk is ready to help 7 days a week.',
                   style: TextStyle(
                     fontFamily: 'Outfit',
                     fontSize: 12.5,
@@ -219,6 +222,7 @@ class TrainerHelpSupportScreen extends StatelessWidget {
               ],
             ),
           ),
+          ),
 
           const SizedBox(height: 24),
 
@@ -234,8 +238,11 @@ class TrainerHelpSupportScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          ..._faqs.map((faq) {
-            return Container(
+          ..._faqs.asMap().entries.map((entry) {
+            final faq = entry.value;
+            return AppleEntrance(
+              index: entry.key + 1,
+              child: Container(
               margin: const EdgeInsets.only(bottom: 10),
               decoration: BoxDecoration(
                 color: _kCardBg,
@@ -276,6 +283,7 @@ class TrainerHelpSupportScreen extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
             );
           }),
         ],

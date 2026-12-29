@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../services/chat_service.dart';
 import '../../shared/models/conversation_model.dart';
+import '../../widgets/apple_motion.dart';
 import 'trainer_conversation_screen.dart';
 
 const Color _kDark = Color(0xFF111111);
@@ -125,7 +126,7 @@ class _TrainerMessagesScreenState extends State<TrainerMessagesScreen> {
                           onChanged: (val) => setState(() => _searchQuery = val),
                           style: const TextStyle(color: _kDark, fontFamily: 'Outfit', fontSize: 13),
                           decoration: InputDecoration(
-                            hintText: 'Search by athlete name or message...',
+                            hintText: 'Search by client or message...',
                             hintStyle: TextStyle(color: _kGrey.withValues(alpha: 0.6), fontSize: 13),
                             prefixIcon: const Icon(Iconsax.search_normal, color: _kGrey, size: 18),
                             suffixIcon: _searchQuery.isNotEmpty
@@ -252,7 +253,7 @@ class _TrainerMessagesScreenState extends State<TrainerMessagesScreen> {
                           onChanged: (val) => setState(() => _searchQuery = val),
                           style: const TextStyle(color: _kDark, fontFamily: 'Outfit', fontSize: 13),
                           decoration: InputDecoration(
-                            hintText: 'Search by athlete name or message...',
+                            hintText: 'Search by client or message...',
                             hintStyle: TextStyle(color: _kGrey.withValues(alpha: 0.6), fontSize: 13),
                             prefixIcon: const Icon(Iconsax.search_normal, color: _kGrey, size: 18),
                             suffixIcon: _searchQuery.isNotEmpty
@@ -296,7 +297,10 @@ class _TrainerMessagesScreenState extends State<TrainerMessagesScreen> {
                           separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (context, index) {
                             final conv = filtered[index];
-                            return _buildConversationCard(conv);
+                            return AppleEntrance(
+                              index: index,
+                              child: _buildConversationCard(conv),
+                            );
                           },
                         ),
                 ),
@@ -316,12 +320,14 @@ class _TrainerMessagesScreenState extends State<TrainerMessagesScreen> {
     final hasUnread = conv.trainerUnreadCount > 0;
     final timeStr = _formatTimestamp(conv.lastMessageAt ?? conv.updatedAt ?? conv.createdAt);
 
-    return InkWell(
+    return ApplePressScale(
+      scaleDown: 0.985,
+      child: InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: () {
         Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => TrainerConversationScreen(
+          appleRoute(
+            TrainerConversationScreen(
               conversation: conv,
               trainerId: _trainerId,
             ),
@@ -411,7 +417,7 @@ class _TrainerMessagesScreenState extends State<TrainerMessagesScreen> {
                         child: Text(
                           conv.lastMessage.isNotEmpty
                               ? (conv.lastMessageSenderId == _trainerId ? 'You: ${conv.lastMessage}' : conv.lastMessage)
-                              : 'New booked conversation',
+                              : 'Start your coaching conversation',
                           style: TextStyle(
                             fontFamily: 'Outfit',
                             fontSize: 12.5,
@@ -448,6 +454,7 @@ class _TrainerMessagesScreenState extends State<TrainerMessagesScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -471,7 +478,7 @@ class _TrainerMessagesScreenState extends State<TrainerMessagesScreen> {
             ),
             const SizedBox(height: 18),
             Text(
-              noConversationsOverall ? 'No Conversations Yet' : 'No Matching Messages',
+              noConversationsOverall ? 'No Messages Yet' : 'No Matching Messages',
               style: const TextStyle(
                 fontFamily: 'Outfit',
                 fontSize: 17,
@@ -482,8 +489,8 @@ class _TrainerMessagesScreenState extends State<TrainerMessagesScreen> {
             const SizedBox(height: 6),
             Text(
               noConversationsOverall
-                  ? 'Direct 1-on-1 messaging is active for clients who have booked training sessions with you.'
-                  : 'Try searching with a different athlete name or keyword.',
+                  ? 'Direct 1-on-1 chat opens automatically once a client confirms a booking with you.'
+                  : 'Try searching with a different client name or keyword.',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontFamily: 'Outfit',

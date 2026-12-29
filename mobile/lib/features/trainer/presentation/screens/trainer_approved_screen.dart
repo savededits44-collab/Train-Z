@@ -3,6 +3,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../../../screens/trainer/trainer_dashboard.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 
 class TrainerApprovedScreen extends StatelessWidget {
   final TrainerProfileModel profile;
@@ -32,62 +33,71 @@ class TrainerApprovedScreen extends StatelessWidget {
             children: [
               SizedBox(height: (h * 0.03 * sf).clamp(18.0, 42.0)),
 
-              Container(
-                width: (84.0 * sf).clamp(72.0, 96.0),
-                height: (84.0 * sf).clamp(72.0, 96.0),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF121318), Color(0xFF1B1D24)],
-                  ),
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.12),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
+              AppleEntrance(
+                index: 0,
+                child: Column(
+                  children: [
+                    Container(
+                      width: (84.0 * sf).clamp(72.0, 96.0),
+                      height: (84.0 * sf).clamp(72.0, 96.0),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF121318), Color(0xFF1B1D24)],
+                        ),
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.12),
+                            blurRadius: 20,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Iconsax.verify,
+                        color: kLime,
+                        size: 42,
+                      ),
+                    ),
+
+                    const SizedBox(height: 22),
+
+                    Text(
+                      'Application Approved!',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (26.0 * sf).clamp(22.0, 32.0),
+                        fontWeight: FontWeight.w700,
+                        color: kDark,
+                        height: 1.2,
+                      ),
+                    ),
+
+                    const SizedBox(height: 8),
+
+                    Text(
+                      'Welcome to Train Z. Your profile is live for both Fixed Plan requests and Direct Coach bookings.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (13.0 * sf).clamp(11.5, 14.5),
+                        color: kGrey,
+                        height: 1.4,
+                      ),
                     ),
                   ],
-                ),
-                child: const Icon(
-                  Iconsax.verify,
-                  color: kLime,
-                  size: 42,
-                ),
-              ),
-
-              const SizedBox(height: 22),
-
-              Text(
-                'Application Approved!',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (26.0 * sf).clamp(22.0, 32.0),
-                  fontWeight: FontWeight.w700,
-                  color: kDark,
-                  height: 1.2,
-                ),
-              ),
-
-              const SizedBox(height: 8),
-
-              Text(
-                'You are live on Train Z Hybrid — both Fixed Plan broadcasts and Direct Coach bookings are ready.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (13.0 * sf).clamp(11.5, 14.5),
-                  color: kGrey,
-                  height: 1.4,
                 ),
               ),
 
               SizedBox(height: (h * 0.035 * sf).clamp(20.0, 32.0)),
 
               // Partner Status Card
-              Container(
+              AppleEntrance(
+                index: 1,
+                child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
@@ -169,19 +179,23 @@ class TrainerApprovedScreen extends StatelessWidget {
                   ],
                 ),
               ),
+              ),
 
               SizedBox(height: (h * 0.04 * sf).clamp(24.0, 42.0)),
 
-              AppPrimaryButton(
-                label: 'Go to Trainer Dashboard',
-                onTap: () {
-                  Navigator.of(context).pushAndRemoveUntil(
-                    MaterialPageRoute(
-                      builder: (_) => TrainerDashboard(trainerId: profile.uid),
-                    ),
-                    (route) => false,
-                  );
-                },
+              AppleEntrance(
+                index: 2,
+                child: ApplePressScale(
+                  child: AppPrimaryButton(
+                    label: 'Go to Trainer Dashboard',
+                    onTap: () {
+                      Navigator.of(context).pushAndRemoveUntil(
+                        appleRoute(TrainerDashboard(trainerId: profile.uid)),
+                        (route) => false,
+                      );
+                    },
+                  ),
+                ),
               ),
 
               const SizedBox(height: 16),

@@ -450,63 +450,53 @@ class AppRouter {
 
       // Dedicated Trainer Routes
       case trainerLogin:
-        return MaterialPageRoute(builder: (_) => const TrainerLoginScreen());
+        return appleRoute(const TrainerLoginScreen());
       case trainerRegister:
-        return MaterialPageRoute(builder: (_) => const TrainerRegisterScreen());
+        return appleRoute(const TrainerRegisterScreen());
       case trainerVerifyEmail:
         final email = settings.arguments as String? ?? '';
-        return MaterialPageRoute(
-          builder: (_) => TrainerEmailVerificationScreen(email: email),
-        );
+        return appleRoute(TrainerEmailVerificationScreen(email: email));
       case trainerPendingApproval:
-        return MaterialPageRoute(
-          builder: (_) => const TrainerPendingApprovalScreen(),
-        );
+        return appleRoute(const TrainerPendingApprovalScreen());
       case trainerApproved:
         final profile = settings.arguments as TrainerProfileModel?;
-        return MaterialPageRoute(
-          builder: (_) => profile != null
+        return appleRoute(
+          profile != null
               ? TrainerApprovedScreen(profile: profile)
               : const TrainerDashboard(),
         );
       case trainerRejected:
         final profile = settings.arguments as TrainerProfileModel?;
-        return MaterialPageRoute(
-          builder: (_) => profile != null
+        return appleRoute(
+          profile != null
               ? TrainerRejectedScreen(profile: profile)
               : const TrainerLoginScreen(),
         );
       case trainerForgotPassword:
         final email = settings.arguments as String?;
-        return MaterialPageRoute(
-          builder: (_) => TrainerForgotPasswordScreen(initialEmail: email),
-        );
+        return appleRoute(TrainerForgotPasswordScreen(initialEmail: email));
       case trainerCertificates:
         if (AuthService.instance.currentRole == UserRole.client) {
-          return MaterialPageRoute(builder: (_) => const ClientHomeScreen());
+          return appleRoute(const ClientHomeScreen());
         }
         final args = settings.arguments as Map<String, dynamic>?;
-        return MaterialPageRoute(
-          builder: (_) => TrainerCertificatesScreen(
+        return appleRoute(
+          TrainerCertificatesScreen(
             trainerId: args?['trainerId'],
             category: args?['category'],
           ),
         );
       case trainerAvailability:
         if (AuthService.instance.currentRole == UserRole.client) {
-          return MaterialPageRoute(builder: (_) => const ClientHomeScreen());
+          return appleRoute(const ClientHomeScreen());
         }
         final args = settings.arguments as Map<String, dynamic>?;
         final trainerId = args?['trainerId'] as String? ?? (settings.arguments is String ? settings.arguments as String : null);
-        return MaterialPageRoute(
-          builder: (_) => TrainerAvailabilityScreen(
-            trainerId: trainerId,
-          ),
-        );
+        return appleRoute(TrainerAvailabilityScreen(trainerId: trainerId));
       case trainerCategorySelection:
         final args = settings.arguments as Map<String, dynamic>?;
-        return MaterialPageRoute(
-          builder: (_) => TrainerCategorySelectionScreen(
+        return appleRoute(
+          TrainerCategorySelectionScreen(
             fullName: args?['fullName'] ?? 'Trainer',
             email: args?['email'] ?? '',
             phoneNumber: args?['phoneNumber'] ?? '',
@@ -516,8 +506,8 @@ class AppRouter {
         );
       case trainerRegistrationSuccess:
         final args = settings.arguments as Map<String, dynamic>?;
-        return MaterialPageRoute(
-          builder: (_) => TrainerRegistrationSuccessScreen(
+        return appleRoute(
+          TrainerRegistrationSuccessScreen(
             fullName: args?['fullName'] ?? 'Trainer',
             email: args?['email'] ?? '',
             category: args?['category'] ?? TrainerCategory.trainer,
@@ -527,31 +517,23 @@ class AppRouter {
       case trainerBookings:
         final args = settings.arguments as Map<String, dynamic>?;
         final trainerId = args?['trainerId'] as String? ?? (settings.arguments is String ? settings.arguments as String : null);
-        return MaterialPageRoute(
-          builder: (_) => TrainerBookingsScreen(trainerId: trainerId),
-        );
+        return appleRoute(TrainerBookingsScreen(trainerId: trainerId));
       case trainerEarnings:
         final args = settings.arguments as Map<String, dynamic>?;
         final trainerId = args?['trainerId'] as String? ?? (settings.arguments is String ? settings.arguments as String : null);
-        return MaterialPageRoute(
-          builder: (_) => TrainerEarningsScreen(trainerId: trainerId),
-        );
+        return appleRoute(TrainerEarningsScreen(trainerId: trainerId));
       case trainerReviews:
         final args = settings.arguments as Map<String, dynamic>?;
         final trainerId = args?['trainerId'] as String? ?? (settings.arguments is String ? settings.arguments as String : null);
-        return MaterialPageRoute(
-          builder: (_) => TrainerReviewsScreen(trainerId: trainerId),
-        );
+        return appleRoute(TrainerReviewsScreen(trainerId: trainerId));
       case trainerClients:
         final args = settings.arguments as Map<String, dynamic>?;
         final trainerId = args?['trainerId'] as String? ?? (settings.arguments is String ? settings.arguments as String : null);
-        return MaterialPageRoute(
-          builder: (_) => TrainerClientsScreen(trainerId: trainerId),
-        );
+        return appleRoute(TrainerClientsScreen(trainerId: trainerId));
       case trainerClientDetail:
         final args = settings.arguments as Map<String, dynamic>? ?? {};
-        return MaterialPageRoute(
-          builder: (_) => TrainerClientDetailScreen(
+        return appleRoute(
+          TrainerClientDetailScreen(
             client: args['client'] as TrainerClientModel,
             trainerId: args['trainerId'] as String?,
           ),
@@ -559,13 +541,11 @@ class AppRouter {
       case trainerMessages:
         final args = settings.arguments as Map<String, dynamic>?;
         final trainerId = args?['trainerId'] as String? ?? (settings.arguments is String ? settings.arguments as String : null);
-        return MaterialPageRoute(
-          builder: (_) => TrainerMessagesScreen(trainerId: trainerId),
-        );
+        return appleRoute(TrainerMessagesScreen(trainerId: trainerId));
       case trainerConversation:
         final args = settings.arguments as Map<String, dynamic>? ?? {};
-        return MaterialPageRoute(
-          builder: (_) => TrainerConversationScreen(
+        return appleRoute(
+          TrainerConversationScreen(
             conversation: args['conversation'],
             trainerId: args['trainerId'] as String?,
           ),
@@ -573,61 +553,39 @@ class AppRouter {
       case trainerNotifications:
         final args = settings.arguments as Map<String, dynamic>?;
         final trainerId = args?['trainerId'] as String? ?? (settings.arguments is String ? settings.arguments as String : null);
-        return MaterialPageRoute(
-          builder: (_) => TrainerNotificationsScreen(trainerId: trainerId),
-        );
+        return appleRoute(TrainerNotificationsScreen(trainerId: trainerId));
       case trainerNotificationPreferences:
         final args = settings.arguments as Map<String, dynamic>?;
         final trainerId = args?['trainerId'] as String? ?? (settings.arguments is String ? settings.arguments as String : null);
-        return MaterialPageRoute(
-          builder: (_) => TrainerNotificationPreferencesScreen(trainerId: trainerId),
-        );
+        return appleRoute(TrainerNotificationPreferencesScreen(trainerId: trainerId));
       case trainerSettings:
         final args = settings.arguments as Map<String, dynamic>?;
         final trainerId = args?['trainerId'] as String? ?? (settings.arguments is String ? settings.arguments as String : null);
-        return MaterialPageRoute(
-          builder: (_) => TrainerSettingsScreen(trainerId: trainerId),
-        );
+        return appleRoute(TrainerSettingsScreen(trainerId: trainerId));
       case trainerPersonalInfo:
         final args = settings.arguments as Map<String, dynamic>?;
         final trainerId = args?['trainerId'] as String? ?? (settings.arguments is String ? settings.arguments as String : null);
-        return MaterialPageRoute(
-          builder: (_) => TrainerPersonalInfoScreen(trainerId: trainerId),
-        );
+        return appleRoute(TrainerPersonalInfoScreen(trainerId: trainerId));
       case trainerAccountSecurity:
-        return MaterialPageRoute(
-          builder: (_) => const TrainerAccountSecurityScreen(),
-        );
+        return appleRoute(const TrainerAccountSecurityScreen());
       case trainerPrivacyDocuments:
         final args = settings.arguments as Map<String, dynamic>?;
         final trainerId = args?['trainerId'] as String? ?? (settings.arguments is String ? settings.arguments as String : null);
-        return MaterialPageRoute(
-          builder: (_) => TrainerPrivacyDocumentsScreen(trainerId: trainerId),
-        );
+        return appleRoute(TrainerPrivacyDocumentsScreen(trainerId: trainerId));
       case trainerHelpSupport:
-        return MaterialPageRoute(
-          builder: (_) => const TrainerHelpSupportScreen(),
-        );
+        return appleRoute(const TrainerHelpSupportScreen());
       case trainerLegal:
-        return MaterialPageRoute(
-          builder: (_) => const TrainerLegalScreen(),
-        );
+        return appleRoute(const TrainerLegalScreen());
       case trainerAccountDeletion:
         final args = settings.arguments as Map<String, dynamic>?;
         final trainerId = args?['trainerId'] as String? ?? (settings.arguments is String ? settings.arguments as String : null);
-        return MaterialPageRoute(
-          builder: (_) => TrainerAccountDeletionScreen(trainerId: trainerId),
-        );
+        return appleRoute(TrainerAccountDeletionScreen(trainerId: trainerId));
       case trainerPackages:
         final args = settings.arguments as Map<String, dynamic>?;
         final trainerId = args?['trainerId'] as String? ?? (settings.arguments is String ? settings.arguments as String : null);
-        return MaterialPageRoute(
-          builder: (_) => TrainerPackageManagementScreen(trainerId: trainerId),
-        );
+        return appleRoute(TrainerPackageManagementScreen(trainerId: trainerId));
       case trainerProfileSetup:
-        return MaterialPageRoute(
-          builder: (_) => const TrainerProfileSetupScreen(),
-        );
+        return appleRoute(const TrainerProfileSetupScreen());
 
       case adminDashboard:
         // Admin portal is exclusively hosted on the web application.

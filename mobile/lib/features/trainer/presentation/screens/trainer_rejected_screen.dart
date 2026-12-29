@@ -4,6 +4,7 @@ import '../../../../core/config/auth_config.dart';
 import '../../../../routing/auth_entry.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 import '../../controllers/trainer_auth_controller.dart';
 import 'trainer_login_screen.dart';
 
@@ -21,8 +22,8 @@ class TrainerRejectedScreen extends StatelessWidget {
     controller.dispose();
     if (!context.mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(
-        builder: (_) => AuthConfig.unifiedGetInFlow
+      appleRoute(
+        AuthConfig.unifiedGetInFlow
             ? authEntryScreen()
             : const TrainerLoginScreen(),
       ),
@@ -72,56 +73,65 @@ class TrainerRejectedScreen extends StatelessWidget {
             children: [
               SizedBox(height: (h * 0.03 * sf).clamp(16.0, 40.0)),
 
-              // Rejected Icon Container
-              Container(
-                width: (84.0 * sf).clamp(72.0, 100.0),
-                height: (84.0 * sf).clamp(72.0, 100.0),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFEBEE),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: const Color(0xFFFFCDD2),
-                    width: 2.0,
-                  ),
-                ),
-                child: const Icon(
-                  Iconsax.close_circle,
-                  color: Color(0xFFD32F2F),
-                  size: 42,
-                ),
-              ),
+              AppleEntrance(
+                index: 0,
+                child: Column(
+                  children: [
+                    // Rejected Icon Container
+                    Container(
+                      width: (84.0 * sf).clamp(72.0, 100.0),
+                      height: (84.0 * sf).clamp(72.0, 100.0),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFEBEE),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: const Color(0xFFFFCDD2),
+                          width: 2.0,
+                        ),
+                      ),
+                      child: const Icon(
+                        Iconsax.close_circle,
+                        color: Color(0xFFD32F2F),
+                        size: 42,
+                      ),
+                    ),
 
-              const SizedBox(height: 24),
+                    const SizedBox(height: 24),
 
-              Text(
-                'Application Not Approved.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (26.0 * sf).clamp(22.0, 32.0),
-                  fontWeight: FontWeight.w600,
-                  color: kDark,
-                  height: 1.2,
-                ),
-              ),
+                    Text(
+                      'Application Not Approved.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (26.0 * sf).clamp(22.0, 32.0),
+                        fontWeight: FontWeight.w600,
+                        color: kDark,
+                        height: 1.2,
+                      ),
+                    ),
 
-              const SizedBox(height: 10),
+                    const SizedBox(height: 10),
 
-              Text(
-                'Thank you for your interest in joining the TRAIN Z Trainer Network. After careful review, our administration team could not approve your application at this time.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (13.0 * sf).clamp(11.5, 14.0),
-                  color: kGrey,
-                  height: 1.4,
+                    Text(
+                      'Thank you for applying to coach with Train Z. Our review team couldn\'t approve your profile just yet—please review the feedback below.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (13.0 * sf).clamp(11.5, 14.0),
+                        color: kGrey,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
                 ),
               ),
 
               SizedBox(height: (h * 0.035 * sf).clamp(20.0, 36.0)),
 
               // Reason / Explanation Card
-              Container(
+              AppleEntrance(
+                index: 1,
+                child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
@@ -168,7 +178,7 @@ class TrainerRejectedScreen extends StatelessWidget {
                     ),
                     const Divider(height: 20),
                     const Text(
-                      'Explanation / Feedback:',
+                      'Review Feedback',
                       style: TextStyle(
                         fontFamily: 'Outfit',
                         fontSize: 12,
@@ -189,11 +199,14 @@ class TrainerRejectedScreen extends StatelessWidget {
                   ],
                 ),
               ),
+              ),
 
               SizedBox(height: (h * 0.03 * sf).clamp(16.0, 28.0)),
 
               // Next Steps Card
-              Container(
+              AppleEntrance(
+                index: 2,
+                child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -205,7 +218,7 @@ class TrainerRejectedScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Next Steps & Appeals:',
+                      'How to Reapply',
                       style: TextStyle(
                         fontFamily: 'Outfit',
                         fontSize: 14,
@@ -215,7 +228,7 @@ class TrainerRejectedScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      '1. Review certificate and qualification guidelines.\n2. If you believe this decision was made in error or have updated credentials to provide, please contact our administrative team directly.\n3. Send an email with your application email to trainers@trainz.app.',
+                      '1. Review your coaching credentials and profile details.\n2. Share any updated documents or reach out if you believe this was in error.\n3. Contact our coaching desk anytime at trainers@trainz.app.',
                       style: TextStyle(
                         fontFamily: 'Outfit',
                         fontSize: (12.0 * sf).clamp(11.0, 13.0),
@@ -226,12 +239,18 @@ class TrainerRejectedScreen extends StatelessWidget {
                   ],
                 ),
               ),
+              ),
 
               SizedBox(height: (h * 0.04 * sf).clamp(24.0, 36.0)),
 
-              AppPrimaryButton(
-                label: 'Sign Out & Return Home',
-                onTap: () => _handleSignOut(context),
+              AppleEntrance(
+                index: 3,
+                child: ApplePressScale(
+                  child: AppPrimaryButton(
+                    label: 'Sign Out & Return Home',
+                    onTap: () => _handleSignOut(context),
+                  ),
+                ),
               ),
 
               const SizedBox(height: 24),

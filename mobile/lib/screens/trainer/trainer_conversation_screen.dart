@@ -5,6 +5,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../services/chat_service.dart';
 import '../../shared/models/conversation_model.dart';
 import '../../shared/models/trainer_client_model.dart';
+import '../../widgets/apple_motion.dart';
 import 'trainer_client_detail_screen.dart';
 
 const Color _kDark = Color(0xFF111111);
@@ -162,8 +163,8 @@ class _TrainerConversationScreenState extends State<TrainerConversationScreen> {
     );
 
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => TrainerClientDetailScreen(
+      appleRoute(
+        TrainerClientDetailScreen(
           client: clientModel,
           trainerId: _trainerId,
         ),

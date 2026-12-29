@@ -2,8 +2,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../core/config/auth_config.dart';
 import '../../services/booking_service.dart';
 import '../../shared/models/booking_model.dart';
+import '../../widgets/apple_motion.dart';
 import '../../widgets/design_system.dart';
 
 const Color _kDark = Color(0xFF111111);
@@ -80,10 +82,8 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
 
   void _openBookingDetails(BookingModel booking) {
     HapticFeedback.lightImpact();
-    showModalBottomSheet(
+    showAppleBottomSheet(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (_) => _BookingDetailModal(
         booking: booking,
         trainerId: _trainerId,
@@ -123,7 +123,7 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
               style: const TextStyle(fontFamily: 'Outfit', color: _kDark, fontSize: 13),
               onChanged: (val) => setState(() => _searchQuery = val),
               decoration: InputDecoration(
-                hintText: 'Search by client, package, or booking ID...',
+                hintText: 'Search by client, plan, or booking ID...',
                 hintStyle: const TextStyle(
                   fontFamily: 'Outfit',
                   fontSize: 12.5,
@@ -219,10 +219,10 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
         return TabBarView(
           controller: _tabController,
           children: [
-            _buildBookingsList(upcoming, 'No Upcoming Sessions', 'You have no confirmed sessions scheduled.'),
+            _buildBookingsList(upcoming, 'No Upcoming Sessions', 'Confirmed sessions appear here once scheduled.'),
             _buildPendingTabWithBroadcasts(pending),
-            _buildBookingsList(completed, 'No Completed Sessions', 'Completed sessions will appear here in your workout history.'),
-            _buildBookingsList(cancelled, 'No Cancelled Sessions', 'Cancelled sessions and refund audit records appear here.'),
+            _buildBookingsList(completed, 'No Completed Sessions', 'Completed coaching sessions will appear here.'),
+            _buildBookingsList(cancelled, 'No Cancelled Sessions', 'Cancelled bookings and status updates appear here.'),
           ],
         );
       },
@@ -293,35 +293,48 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
           padding: const EdgeInsets.all(16),
           children: [
             if (broadcasts.isNotEmpty) ...[
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF121318),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Iconsax.flash_1, size: 15, color: Color(0xFFD4F933)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${broadcasts.length} Open Request${broadcasts.length > 1 ? 's' : ''} · First Coach to Accept Wins',
-                        style: const TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
+              AppleEntrance(
+                index: 0,
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF121318),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Iconsax.flash_1, size: 15, color: Color(0xFFD4F933)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${broadcasts.length} Open Request${broadcasts.length > 1 ? 's' : ''} · First Coach to Accept Wins',
+                          style: const TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-              ...broadcasts.map(_buildBroadcastRequestCard),
+              ...broadcasts.asMap().entries.map(
+                    (entry) => AppleEntrance(
+                      index: entry.key + 1,
+                      child: _buildBroadcastRequestCard(entry.value),
+                    ),
+                  ),
               if (directPending.isNotEmpty) const SizedBox(height: 6),
             ],
-            ...directPending.map(_buildBookingCard),
+            ...directPending.asMap().entries.map(
+                  (entry) => AppleEntrance(
+                    index: broadcasts.length + entry.key + 1,
+                    child: _buildBookingCard(entry.value),
+                  ),
+                ),
           ],
         );
       },
@@ -482,11 +495,13 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                             );
                             if (!mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
+                              SnackBar(
                                 backgroundColor: _kDark,
                                 content: Text(
-                                  'Accepted! Client notified to complete payment.',
-                                  style: TextStyle(fontFamily: 'Outfit', color: Colors.white),
+                                  AuthConfig.onlinePaymentsEnabled
+                                      ? 'Slot held for 15 minutes. Client notified to complete checkout.'
+                                      : 'Slot held for 15 minutes. Client notified to confirm.',
+                                  style: const TextStyle(fontFamily: 'Outfit', color: Colors.white),
                                 ),
                               ),
                             );
@@ -522,7 +537,7 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                           ),
                         )
                       : const Text(
-                          'Accept First & Claim',
+                          'Accept & Claim',
                           style: TextStyle(
                             fontFamily: 'Outfit',
                             fontSize: 12.5,
@@ -578,7 +593,10 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
       itemCount: bookings.length,
       itemBuilder: (context, index) {
         final b = bookings[index];
-        return _buildBookingCard(b);
+        return AppleEntrance(
+          index: index,
+          child: _buildBookingCard(b),
+        );
       },
     );
   }
@@ -587,7 +605,9 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
     final statusColor = _getStatusColor(booking.status);
     final isConfirmed = booking.status == BookingStatus.confirmed;
 
-    return Container(
+    return ApplePressScale(
+      scaleDown: 0.982,
+      child: Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
         color: _kCardBg,
@@ -816,11 +836,13 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                             await _bookingService.acceptBooking(booking.id);
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
+                                SnackBar(
                                   backgroundColor: _kDark,
                                   content: Text(
-                                    'Accepted! Client notified to complete payment.',
-                                    style: TextStyle(fontFamily: 'Outfit', color: Colors.white),
+                                    AuthConfig.onlinePaymentsEnabled
+                                        ? 'Slot held for 15 minutes. Client notified to complete checkout.'
+                                        : 'Slot held for 15 minutes. Client notified to confirm.',
+                                    style: const TextStyle(fontFamily: 'Outfit', color: Colors.white),
                                   ),
                                 ),
                               );
@@ -833,7 +855,7 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                             elevation: 0,
                           ),
-                          child: const Text('Accept (15m)', style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, fontWeight: FontWeight.w600)),
+                          child: const Text('Accept & Hold', style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, fontWeight: FontWeight.w600)),
                         ),
                       ),
                     ],
@@ -869,6 +891,7 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -943,7 +966,9 @@ class _BookingDetailModalState extends State<_BookingDetailModal> {
           SnackBar(
             backgroundColor: _kDark,
             content: Text(
-              'Request accepted! 15-minute checkout hold created for ${widget.booking.displayClientName}.',
+              AuthConfig.onlinePaymentsEnabled
+                  ? 'Slot held for 15 minutes — ${widget.booking.displayClientName} notified to complete checkout.'
+                  : 'Slot held for 15 minutes — ${widget.booking.displayClientName} notified to confirm.',
               style: const TextStyle(fontFamily: 'Outfit', color: Colors.white),
             ),
           ),
@@ -1045,9 +1070,9 @@ class _BookingDetailModalState extends State<_BookingDetailModal> {
           borderRadius: BorderRadius.circular(16),
           side: const BorderSide(color: _kBorder),
         ),
-        title: const Text('Confirm Session Completion', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, color: _kDark)),
+        title: const Text('Complete Session', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, color: _kDark)),
         content: Text(
-          'Mark session with ${widget.booking.displayClientName} as completed?\n\nThis will record session attendance, disburse trainer earnings to your ledger, and decrement client package balance.',
+          'Confirm you completed this session with ${widget.booking.displayClientName}?\n\nAttendance will be logged and session earnings added to your summary.',
           style: const TextStyle(fontFamily: 'Outfit', fontSize: 13, color: _kGrey),
         ),
         actions: [
@@ -1277,7 +1302,12 @@ class _BookingDetailModalState extends State<_BookingDetailModal> {
                   _detailRow('Client Goals / Notes', b.notes!),
               ] else ...[
                 _detailRow('Area', b.trainerVisibleLocation),
-                _detailRow('Client Privacy', 'Full name, phone & exact address unlock after client payment.'),
+                _detailRow(
+                  'Client Privacy',
+                  AuthConfig.onlinePaymentsEnabled
+                      ? 'Full name, phone & exact address unlock once paid.'
+                      : 'Full name, phone & exact address unlock once confirmed.',
+                ),
               ],
               if (b.trainerTravelDistanceKm != null)
                 _detailRow('Travel Distance', '${b.trainerTravelDistanceKm!.toStringAsFixed(1)} km from your active location'),
@@ -1316,7 +1346,7 @@ class _BookingDetailModalState extends State<_BookingDetailModal> {
                         child: ElevatedButton.icon(
                           onPressed: _handleAcceptRequest,
                           icon: const Icon(Iconsax.tick_circle, size: 16, color: _kDark),
-                          label: const Text('Accept (15m Hold)', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, color: _kDark, fontSize: 13)),
+                          label: const Text('Accept & Hold', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, color: _kDark, fontSize: 13)),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFFD4E7C5),
                             padding: const EdgeInsets.symmetric(vertical: 13),

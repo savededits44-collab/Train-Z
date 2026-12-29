@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../services/trainer_earnings_service.dart';
 import '../../shared/models/trainer_earnings_model.dart';
+import '../../widgets/apple_motion.dart';
 
 const Color _kDark = Color(0xFF111111);
 const Color _kBg = Color(0xFFF9FAFB);
@@ -287,7 +288,7 @@ class _TrainerEarningsScreenState extends State<TrainerEarningsScreen> with Sing
                           Icon(Iconsax.receipt_2, size: 48, color: _kGrey.withValues(alpha: 0.5)),
                           const SizedBox(height: 12),
                           const Text(
-                            'No Earnings Records Found',
+                            'No Earnings Yet',
                             style: TextStyle(
                               fontFamily: 'Outfit',
                               fontSize: 16,
@@ -297,7 +298,7 @@ class _TrainerEarningsScreenState extends State<TrainerEarningsScreen> with Sing
                           ),
                           const SizedBox(height: 6),
                           const Text(
-                            'Earnings are generated automatically whenever scheduled training sessions are completed with verified clients.',
+                            'Session earnings appear here automatically once scheduled workouts are completed.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontFamily: 'Outfit',
@@ -316,7 +317,10 @@ class _TrainerEarningsScreenState extends State<TrainerEarningsScreen> with Sing
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                 sliver: SliverList(
                   delegate: SliverChildBuilderDelegate(
-                    (context, index) => _buildTransactionCard(list[index]),
+                    (context, index) => AppleEntrance(
+                      index: index,
+                      child: _buildTransactionCard(list[index]),
+                    ),
                     childCount: list.length,
                   ),
                 ),

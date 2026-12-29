@@ -13,6 +13,7 @@ import '../../shared/models/trainer_certificate_model.dart';
 import '../../shared/models/trainer_profile_model.dart';
 import '../../shared/models/user_model.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/apple_motion.dart';
 import '../../widgets/design_system.dart';
 
 const List<String> _monthNames = [
@@ -757,7 +758,7 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
       );
 
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const TrainerPendingApprovalScreen()),
+        appleRoute(const TrainerPendingApprovalScreen()),
         (route) => false,
       );
     } catch (e) {

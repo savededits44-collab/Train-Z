@@ -4,6 +4,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../services/auth_service.dart';
 import '../../services/trainer_profile_service.dart';
 import '../../shared/models/trainer_profile_model.dart';
+import '../../widgets/apple_motion.dart';
 import '../../widgets/design_system.dart';
 import '../../widgets/logout_dialog.dart';
 import 'trainer_account_deletion_screen.dart';
@@ -182,25 +183,21 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
             _SettingsTile(
               icon: Iconsax.user,
               title: 'Personal Information',
-              subtitle: 'Full name, contact phone, gender, date of birth, photo',
+              subtitle: 'Full name, phone number, gender & profile photo',
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => TrainerPersonalInfoScreen(trainerId: _trainerId),
-                  ),
+                  appleRoute(TrainerPersonalInfoScreen(trainerId: _trainerId)),
                 );
               },
             ),
             const Divider(height: 1, color: Color(0xFFF3F4F6)),
             _SettingsTile(
               icon: Iconsax.briefcase,
-              title: 'Professional Profile',
-              subtitle: 'Bio, specialisations, service locations, and coaching approach',
+              title: 'Coaching Profile',
+              subtitle: 'Bio, specialties, service areas & working hours',
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const TrainerProfileSetupScreen(),
-                  ),
+                  appleRoute(const TrainerProfileSetupScreen()),
                 );
               },
             ),
@@ -214,12 +211,10 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
             _SettingsTile(
               icon: Iconsax.lock,
               title: 'Account & Security',
-              subtitle: 'Change password, email verification, session security',
+              subtitle: 'Google sign-in, email status & active sessions',
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const TrainerAccountSecurityScreen(),
-                  ),
+                  appleRoute(const TrainerAccountSecurityScreen()),
                 );
               },
             ),
@@ -227,12 +222,10 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
             _SettingsTile(
               icon: Iconsax.notification,
               title: 'Notification Preferences',
-              subtitle: 'Configure alerts for bookings, payouts, messages & reviews',
+              subtitle: 'Booking alerts, messages, payouts & reviews',
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => TrainerNotificationPreferencesScreen(trainerId: _trainerId),
-                  ),
+                  appleRoute(TrainerNotificationPreferencesScreen(trainerId: _trainerId)),
                 );
               },
             ),
@@ -240,12 +233,10 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
             _SettingsTile(
               icon: Iconsax.shield_security,
               title: 'Privacy & Documents',
-              subtitle: 'Certificate records, private documents, verification status',
+              subtitle: 'Verification documents & certificate records',
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => TrainerPrivacyDocumentsScreen(trainerId: _trainerId),
-                  ),
+                  appleRoute(TrainerPrivacyDocumentsScreen(trainerId: _trainerId)),
                 );
               },
             ),
@@ -259,25 +250,21 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
             _SettingsTile(
               icon: Iconsax.message_question,
               title: 'Help & Support',
-              subtitle: 'Frequently asked questions, coach desk contact',
+              subtitle: 'FAQs and direct coach support desk',
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const TrainerHelpSupportScreen(),
-                  ),
+                  appleRoute(const TrainerHelpSupportScreen()),
                 );
               },
             ),
             const Divider(height: 1, color: Color(0xFFF3F4F6)),
             _SettingsTile(
               icon: Iconsax.info_circle,
-              title: 'Legal Information',
-              subtitle: 'Service agreement, conduct standards, privacy policy',
+              title: 'Legal & Policies',
+              subtitle: 'Coach agreement, conduct standards & privacy policy',
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const TrainerLegalScreen(),
-                  ),
+                  appleRoute(const TrainerLegalScreen()),
                 );
               },
             ),
@@ -355,9 +342,7 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
                 TextButton(
                   onPressed: () {
                     Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => TrainerAccountDeletionScreen(trainerId: _trainerId),
-                      ),
+                      appleRoute(TrainerAccountDeletionScreen(trainerId: _trainerId)),
                     );
                   },
                   child: const Text(

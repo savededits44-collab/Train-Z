@@ -4,6 +4,7 @@ import '../../../../core/config/auth_config.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../screens/trainer/trainer_dashboard.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 import '../../../../widgets/luxury_google_auth_widgets.dart';
 import '../../controllers/trainer_auth_controller.dart';
 import 'trainer_category_selection_screen.dart';
@@ -97,17 +98,15 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
     switch (target) {
       case TrainerAuthNavigationTarget.verifyEmail:
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(
-            builder: (_) => TrainerEmailVerificationScreen(email: email),
-          ),
+          appleRoute(TrainerEmailVerificationScreen(email: email)),
           (route) => false,
         );
         break;
 
       case TrainerAuthNavigationTarget.categorySelection:
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(
-            builder: (_) => TrainerCategorySelectionScreen(
+          appleRoute(
+            TrainerCategorySelectionScreen(
               fullName:
                   _trainerAuthController.currentTrainerUser?.displayName ??
                       'Trainer',
@@ -124,9 +123,7 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
 
       case TrainerAuthNavigationTarget.pendingApproval:
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(
-            builder: (_) => const TrainerPendingApprovalScreen(),
-          ),
+          appleRoute(const TrainerPendingApprovalScreen()),
           (route) => false,
         );
         break;
@@ -136,9 +133,7 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
         final uid =
             profile?.uid ?? _trainerAuthController.currentTrainerUser?.uid;
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(
-            builder: (_) => TrainerDashboard(trainerId: uid),
-          ),
+          appleRoute(TrainerDashboard(trainerId: uid)),
           (route) => false,
         );
         break;
@@ -147,9 +142,7 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
         final profile = _trainerAuthController.currentTrainerProfile;
         if (profile != null) {
           Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(
-              builder: (_) => TrainerRejectedScreen(profile: profile),
-            ),
+            appleRoute(TrainerRejectedScreen(profile: profile)),
             (route) => false,
           );
         }
@@ -230,7 +223,7 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
               const SizedBox(height: 8),
 
               Text(
-                'Log in to manage your bookings, schedule availability & client progress.',
+                'Sign in to manage upcoming sessions, live requests & payouts.',
                 style: TextStyle(
                   fontFamily: 'Outfit',
                   fontSize: (13.0 * sf).clamp(11.5, 14.0),
@@ -279,13 +272,13 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
               if (AuthConfig.googleOnlyMode) ...[
                 LuxuryAuthShowcaseCard(
                   eyebrow: 'GOOGLE COACH ACCESS',
-                  title: 'Manage bookings &\nschedules effortlessly.',
+                  title: 'Coach with clarity,\ngrow effortlessly.',
                   subtitle:
-                      'Sign in with your Google Coach account to view live client sessions, update working hours & track payouts.',
+                      'Sign in with Google to respond to live client requests, manage your hours, and track payouts.',
                   highlights: const [
                     (icon: Iconsax.calendar_tick, label: 'Schedule Control'),
                     (icon: Iconsax.wallet_2, label: 'Live Earnings'),
-                    (icon: Iconsax.shield_tick, label: 'Zero Passwords'),
+                    (icon: Iconsax.shield_tick, label: 'Google Protected'),
                   ],
                   sf: sf,
                 ),
@@ -333,8 +326,8 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
                   child: TextButton(
                     onPressed: () {
                       Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => TrainerForgotPasswordScreen(
+                        appleRoute(
+                          TrainerForgotPasswordScreen(
                             initialEmail: _emailController.text.trim(),
                           ),
                         ),
@@ -440,9 +433,7 @@ class _TrainerLoginScreenState extends State<TrainerLoginScreen> {
                     GestureDetector(
                       onTap: () {
                         Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(
-                            builder: (_) => const TrainerRegisterScreen(),
-                          ),
+                          appleRoute(const TrainerRegisterScreen()),
                         );
                       },
                       child: Text(

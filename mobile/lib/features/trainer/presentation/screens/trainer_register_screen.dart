@@ -11,6 +11,7 @@ import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../shared/models/training_plan_model.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 import '../../../../widgets/luxury_google_auth_widgets.dart';
 import '../../controllers/trainer_auth_controller.dart';
 import 'trainer_category_selection_screen.dart';
@@ -98,6 +99,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
   static const List<int> _ratePresets = [500, 700, 1000, 1500];
 
   int _step = 0; // 0 = Profile & Bio; 1 = Area, Schedule & Hybrid Pricing; 2 = Hybrid Guide & Submit
+  bool _movingForward = true;
   final ImagePicker _imagePicker = ImagePicker();
   File? _selfieFile;
   bool _pickingSelfie = false;
@@ -279,7 +281,10 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
     }
 
     HapticFeedback.selectionClick();
-    setState(() => _step = 1);
+    setState(() {
+      _movingForward = true;
+      _step = 1;
+    });
   }
 
   void _proceedFromScheduleAndPayStep() {
@@ -316,7 +321,10 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
     }
 
     HapticFeedback.selectionClick();
-    setState(() => _step = 2);
+    setState(() {
+      _movingForward = true;
+      _step = 2;
+    });
   }
 
   Future<void> _handleGoogleSignUp() async {
@@ -369,7 +377,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
 
     if (success) {
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const TrainerPendingApprovalScreen()),
+        appleRoute(const TrainerPendingApprovalScreen()),
         (route) => false,
       );
     } else if (_trainerAuthController.errorMessage != null) {
@@ -398,8 +406,8 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
     final exp = double.tryParse(_experienceController.text.trim());
 
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => TrainerCategorySelectionScreen(
+      appleRoute(
+        TrainerCategorySelectionScreen(
           fullName: _nameController.text.trim(),
           email: _emailController.text.trim(),
           phoneNumber: _phoneController.text.trim(),
@@ -440,7 +448,9 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
           icon: const Icon(Icons.arrow_back_ios_new, color: kDark, size: 19),
           onPressed: () {
             if (_step > 0) {
+              HapticFeedback.selectionClick();
               setState(() {
+                _movingForward = false;
                 _step -= 1;
                 _inlineError = null;
               });
@@ -479,7 +489,9 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                 children: List.generate(3, (index) {
                   final active = index <= _step;
                   return Expanded(
-                    child: Container(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 280),
+                      curve: kAppleCurve,
                       height: 3.5,
                       margin: EdgeInsets.only(right: index < 2 ? 6 : 0),
                       decoration: BoxDecoration(
@@ -500,23 +512,30 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildStepHeader(sf),
+                      AppleStepSwitcher(
+                        stepKey: _step,
+                        forward: _movingForward,
+                        child: _buildStepHeader(sf),
+                      ),
 
                       SizedBox(height: (h * 0.022 * sf).clamp(14.0, 24.0)),
 
                       if (_inlineError != null) _buildErrorBanner(),
 
-                      if (_step == 0)
-                        _buildStep1Profile(sf)
-                      else if (_step == 1)
-                        _buildStep2ScheduleAndPricing(sf)
-                      else
-                        _buildStep3HybridAndSubmit(
-                          sf: sf,
-                          h: h,
-                          btnHeight: btnHeight,
-                          btnRadius: btnRadius,
-                        ),
+                      AppleStepSwitcher(
+                        stepKey: _step,
+                        forward: _movingForward,
+                        child: _step == 0
+                            ? _buildStep1Profile(sf)
+                            : _step == 1
+                                ? _buildStep2ScheduleAndPricing(sf)
+                                : _buildStep3HybridAndSubmit(
+                                    sf: sf,
+                                    h: h,
+                                    btnHeight: btnHeight,
+                                    btnRadius: btnRadius,
+                                  ),
+                      ),
 
                       if (!AuthConfig.unifiedGetInFlow &&
                           !widget.fromUnifiedGetIn) ...[
@@ -537,9 +556,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                               GestureDetector(
                                 onTap: () {
                                   Navigator.of(context).pushReplacement(
-                                    MaterialPageRoute(
-                                      builder: (_) => const TrainerLoginScreen(),
-                                    ),
+                                    appleRoute(const TrainerLoginScreen()),
                                   );
                                 },
                                 child: Text(
@@ -573,18 +590,18 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
     final (String eyebrow, String title, String subtitle) = switch (_step) {
       0 => (
         'STEP 1 OF 3 • COACH PROFILE',
-        'Build your coach\nidentity.',
-        'Clients see your selfie, experience & coaching bio when booking home sessions.',
+        'Craft your coach\nprofile.',
+        'Clients see your selfie, experience, and coaching style when choosing a trainer.',
       ),
       1 => (
-        'STEP 2 OF 3 • SCHEDULE & PRICING',
-        'Set your hours,\narea & price.',
-        'Fixed Plans send instant broadcasts; Direct bookings use your Admin-reviewed session rate.',
+        'STEP 2 OF 3 • SCHEDULE & RATES',
+        'Set your hours,\narea & rate.',
+        'Choose when and where you train, plus your preferred direct 1-on-1 session rate.',
       ),
       _ => (
-        'STEP 3 OF 3 • HYBRID LAUNCH',
-        'How bookings\nwork for you.',
-        'Review how Train Z sends both Fixed Plan broadcasts and Direct requests, then submit.',
+        'STEP 3 OF 3 • REVIEW & SUBMIT',
+        'Preview & go live\nwith Train Z.',
+        'Review how your coaching profile appears to clients, then submit for approval.',
       ),
     };
 
@@ -705,8 +722,8 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildSectionTitle(
-                'Personal & Contact Details',
-                'Visible to Super Admin and matched clients',
+                'Personal Details',
+                'Shared with our review team and booked clients',
                 sf,
               ),
               const SizedBox(height: 14),
@@ -1032,11 +1049,12 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                     ),
                     const SizedBox(height: 4),
                     const Text(
-                      'Open requests from nearby clients go out at platform package rates below:',
+                      'Matched nearby requests use standardized platform rates—the first coach to accept claims the session.',
                       style: TextStyle(
                         fontFamily: 'Outfit',
                         fontSize: 11.5,
                         color: kGrey,
+                        height: 1.35,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -1081,7 +1099,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
               ),
               const SizedBox(height: 3),
               const Text(
-                'Optional request for Admin review when clients choose you directly (standard launch rate is ₹500).',
+                'Requested 60-minute rate for Direct Coach bookings, reviewed by Admin (standard rate is ₹500).',
                 style: TextStyle(
                   fontFamily: 'Outfit',
                   fontSize: 11.5,
@@ -1151,7 +1169,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
               loading: _googleLoading,
               onTap: _handleGoogleSignUp,
               securityCaption:
-                  'Sent straight for Super Admin approval • Zero passwords',
+                  'Submitted directly for review • Protected by Google Sign-In',
             ),
         ] else ...[
           SizedBox(
@@ -1297,7 +1315,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
           ),
           const SizedBox(height: 12),
           Text(
-            'Two ways clients book you.',
+            'Two ways clients train with you.',
             style: TextStyle(
               fontFamily: 'Outfit',
               fontSize: (19.0 * sf).clamp(17.0, 22.0),
@@ -1308,16 +1326,16 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
           const SizedBox(height: 12),
           _buildHybridGuideRow(
             icon: Iconsax.flash_1,
-            title: '1. Fixed Plan Broadcasts ("First Coach Wins")',
+            title: '1. Fixed Plan Broadcasts',
             body:
-                'Instant requests go to nearby verified coaches. First coach to accept claims the client.',
+                'Nearby requests go to verified coaches. The first coach to accept secures the client.',
           ),
           const SizedBox(height: 10),
           _buildHybridGuideRow(
             icon: Iconsax.user_tick,
-            title: '2. Direct Specific Coach Bookings',
+            title: '2. Direct Coach Bookings',
             body:
-                'Clients browse your profile & hours and book you directly on Admin-approved rates.',
+                'Clients explore your profile & hours and book you directly at your approved rate.',
           ),
         ],
       ),
@@ -1403,27 +1421,31 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
     required bool selected,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-        decoration: BoxDecoration(
-          color: selected ? kDark : _surfaceBg,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(
-            color: selected ? kDark : _cardBorder,
-            width: 1.1,
+    return ApplePressScale(
+      scaleDown: 0.95,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: kAppleCurve,
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? kDark : _surfaceBg,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: selected ? kDark : _cardBorder,
+              width: 1.1,
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontFamily: 'Outfit',
-            fontSize: 12.5,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? Colors.white : kDark,
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? Colors.white : kDark,
+            ),
           ),
         ),
       ),

@@ -3,6 +3,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../services/auth_service.dart';
 import '../../services/trainer_certificate_service.dart';
 import '../../shared/models/trainer_certificate_model.dart';
+import '../../widgets/apple_motion.dart';
 import 'trainer_certificates_screen.dart';
 
 const Color _kDark = Color(0xFF111111);
@@ -136,9 +137,7 @@ class _TrainerPrivacyDocumentsScreenState
               TextButton.icon(
                 onPressed: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => TrainerCertificatesScreen(trainerId: _trainerId),
-                    ),
+                    appleRoute(TrainerCertificatesScreen(trainerId: _trainerId)),
                   );
                 },
                 icon: const Icon(Iconsax.add_circle, color: _kDark, size: 16),
@@ -204,9 +203,7 @@ class _TrainerPrivacyDocumentsScreenState
                         ),
                         onPressed: () {
                           Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => TrainerCertificatesScreen(trainerId: _trainerId),
-                            ),
+                            appleRoute(TrainerCertificatesScreen(trainerId: _trainerId)),
                           );
                         },
                         child: const Text(

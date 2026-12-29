@@ -4,6 +4,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../services/chat_service.dart';
 import '../../services/trainer_client_service.dart';
 import '../../shared/models/trainer_client_model.dart';
+import '../../widgets/apple_motion.dart';
 import 'trainer_client_detail_screen.dart';
 import 'trainer_conversation_screen.dart';
 
@@ -65,8 +66,8 @@ class _TrainerClientsScreenState extends State<TrainerClientsScreen> {
       );
       if (!mounted) return;
       Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => TrainerConversationScreen(
+        appleRoute(
+          TrainerConversationScreen(
             conversation: conv,
             trainerId: _trainerId,
           ),
@@ -203,7 +204,7 @@ class _TrainerClientsScreenState extends State<TrainerClientsScreen> {
                         onChanged: (val) => setState(() => _searchQuery = val),
                         style: const TextStyle(color: _kDark, fontFamily: 'Outfit', fontSize: 13),
                         decoration: InputDecoration(
-                          hintText: 'Search by athlete name, package, or goal...',
+                          hintText: 'Search by client, plan, or goal...',
                           hintStyle: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 13),
                           prefixIcon: const Icon(Iconsax.search_normal, color: Color(0xFF9CA3AF), size: 18),
                           suffixIcon: _searchQuery.isNotEmpty
@@ -239,7 +240,7 @@ class _TrainerClientsScreenState extends State<TrainerClientsScreen> {
                       Row(
                         children: [
                           _buildFilterTab(
-                            title: 'All Athletes (${allClients.length})',
+                            title: 'All Clients (${allClients.length})',
                             tab: ClientFilterTab.all,
                           ),
                           const SizedBox(width: 8),
@@ -267,7 +268,10 @@ class _TrainerClientsScreenState extends State<TrainerClientsScreen> {
                           itemCount: filteredClients.length,
                           itemBuilder: (context, index) {
                             final client = filteredClients[index];
-                            return _buildClientCard(client);
+                            return AppleEntrance(
+                              index: index,
+                              child: _buildClientCard(client),
+                            );
                           },
                         ),
                 ),
@@ -341,26 +345,31 @@ class _TrainerClientsScreenState extends State<TrainerClientsScreen> {
     final isSelected = _selectedTab == tab;
 
     return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => _selectedTab = tab),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected ? _kDark : _kCardSubBg,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: isSelected ? _kDark : _kBorder),
-          ),
-          child: Center(
-            child: Text(
-              title,
-              style: TextStyle(
-                fontFamily: 'Outfit',
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: isSelected ? Colors.white : _kDark,
+      child: ApplePressScale(
+        scaleDown: 0.96,
+        child: GestureDetector(
+          onTap: () => setState(() => _selectedTab = tab),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            curve: kAppleCurve,
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(
+              color: isSelected ? _kDark : _kCardSubBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: isSelected ? _kDark : _kBorder),
+            ),
+            child: Center(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: isSelected ? Colors.white : _kDark,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
           ),
         ),
@@ -371,7 +380,9 @@ class _TrainerClientsScreenState extends State<TrainerClientsScreen> {
   // ── Client Card ────────────────────────────────────────────────────────────
 
   Widget _buildClientCard(TrainerClientModel client) {
-    return Container(
+    return ApplePressScale(
+      scaleDown: 0.985,
+      child: Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -567,8 +578,8 @@ class _TrainerClientsScreenState extends State<TrainerClientsScreen> {
             child: ElevatedButton.icon(
               onPressed: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => TrainerClientDetailScreen(
+                  appleRoute(
+                    TrainerClientDetailScreen(
                       client: client,
                       trainerId: _trainerId,
                     ),
@@ -577,7 +588,7 @@ class _TrainerClientsScreenState extends State<TrainerClientsScreen> {
               },
               icon: const Icon(Iconsax.profile_circle, size: 16, color: Colors.white),
               label: const Text(
-                'View Profile, Notes & Milestones',
+                'View Profile & Notes',
                 style: TextStyle(
                   fontFamily: 'Outfit',
                   fontWeight: FontWeight.w500,
@@ -595,6 +606,7 @@ class _TrainerClientsScreenState extends State<TrainerClientsScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -618,7 +630,7 @@ class _TrainerClientsScreenState extends State<TrainerClientsScreen> {
             ),
             const SizedBox(height: 18),
             Text(
-              noClientsOverall ? 'No Connected Athletes Yet' : 'No Matching Athletes',
+              noClientsOverall ? 'No Clients Yet' : 'No Matching Clients',
               style: const TextStyle(
                 fontFamily: 'Outfit',
                 fontSize: 17,
@@ -629,8 +641,8 @@ class _TrainerClientsScreenState extends State<TrainerClientsScreen> {
             const SizedBox(height: 6),
             Text(
               noClientsOverall
-                  ? 'Athletes with active or past confirmed bookings will appear here automatically.'
-                  : 'Try adjusting your search query or switching filters between Active and Past.',
+                  ? 'Clients with confirmed or past bookings appear here automatically.'
+                  : 'Try another search term or switch between Active and Past.',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontFamily: 'Outfit',

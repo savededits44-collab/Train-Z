@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../core/config/auth_config.dart';
 import '../../features/trainer/presentation/screens/trainer_onboarding_status_screen.dart';
 import '../../features/trainer/presentation/screens/trainer_pending_approval_screen.dart';
 import '../../features/trainer/presentation/screens/trainer_rejected_screen.dart';
@@ -504,8 +505,8 @@ class _TrainerHomeTab extends StatelessWidget {
                           onTap: () {
                             HapticFeedback.lightImpact();
                             Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => TrainerNotificationsScreen(
+                              appleRoute(
+                                TrainerNotificationsScreen(
                                   trainerId: effectiveUid,
                                 ),
                               ),
@@ -615,7 +616,7 @@ class _TrainerHomeTab extends StatelessWidget {
                                           ),
                                           const SizedBox(width: 4),
                                           Text(
-                                            'OPEN REQUESTS (${broadcasts.length}) · FIRST WINS',
+                                            'LIVE REQUESTS (${broadcasts.length}) · FIRST TO ACCEPT',
                                             style: const TextStyle(
                                               fontFamily: 'Outfit',
                                               fontSize: 9.5,
@@ -630,8 +631,8 @@ class _TrainerHomeTab extends StatelessWidget {
                                     const Spacer(),
                                     GestureDetector(
                                       onTap: () => Navigator.of(context).push(
-                                        MaterialPageRoute(
-                                          builder: (_) => TrainerBookingsScreen(
+                                        appleRoute(
+                                          TrainerBookingsScreen(
                                             trainerId: effectiveUid,
                                             initialTab: BookingFilterTab.pending,
                                           ),
@@ -701,8 +702,8 @@ class _TrainerHomeTab extends StatelessWidget {
                             ),
                             GestureDetector(
                               onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => TrainerBookingsScreen(
+                                appleRoute(
+                                  TrainerBookingsScreen(
                                     trainerId: effectiveUid,
                                     initialTab: BookingFilterTab.pending,
                                   ),
@@ -790,7 +791,7 @@ class _TrainerHomeTab extends StatelessWidget {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'Coach with clarity,\ngrow every session.',
+                          'Coach with precision,\ngrow every session.',
                           style: TextStyle(
                             fontFamily: 'Outfit',
                             fontSize: (23.0 * sf).clamp(20.0, 27.0),
@@ -802,7 +803,7 @@ class _TrainerHomeTab extends StatelessWidget {
                         ),
                         const SizedBox(height: 7),
                         Text(
-                          'Claim live broadcast requests first, manage your weekly hours, and track verified payouts.',
+                          'Accept live client requests, manage your weekly hours, and track session earnings.',
                           style: TextStyle(
                             fontFamily: 'Outfit',
                             fontSize: (12.0 * sf).clamp(11.0, 13.5),
@@ -924,8 +925,8 @@ class _TrainerHomeTab extends StatelessWidget {
                         sf: sf,
                         onTap: () {
                           Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => TrainerPackageManagementScreen(
+                            appleRoute(
+                              TrainerPackageManagementScreen(
                                 trainerId: effectiveUid,
                                 isAdvanced: isAdvanced,
                               ),
@@ -943,8 +944,8 @@ class _TrainerHomeTab extends StatelessWidget {
                         sf: sf,
                         onTap: () {
                           Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => TrainerEarningsScreen(
+                            appleRoute(
+                              TrainerEarningsScreen(
                                 trainerId: effectiveUid,
                               ),
                             ),
@@ -976,8 +977,8 @@ class _TrainerHomeTab extends StatelessWidget {
                 ] else ...[
                   _EmptyStateCard(
                     icon: Iconsax.calendar_remove,
-                    title: 'No upcoming sessions yet',
-                    subtitle: 'Accepted client training sessions will appear here.',
+                    title: 'No upcoming sessions',
+                    subtitle: 'Confirmed client sessions appear here automatically.',
                     sf: sf,
                   ),
                 ],
@@ -1212,7 +1213,7 @@ class _TrainerTodaysIncomeCard extends StatelessWidget {
                             ),
                             const SizedBox(height: 1),
                             Text(
-                              'Verified Session Revenue',
+                              'Confirmed & completed sessions',
                               style: TextStyle(
                                 fontFamily: 'Outfit',
                                 fontSize: (11.0 * sf).clamp(9.5, 12.0),
@@ -1340,7 +1341,7 @@ class _TrainerTodaysIncomeCard extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'View Schedule',
+                              'Schedule',
                               style: TextStyle(
                                 fontFamily: 'Outfit',
                                 fontSize: (11.0 * sf).clamp(9.5, 12.0),
@@ -1460,7 +1461,7 @@ class _UpcomingSessionCard extends StatelessWidget {
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
-                          b.meetingLocation ?? 'Commercial Partner Gym',
+                          b.meetingLocation ?? 'Home Training Area',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1606,10 +1607,8 @@ class _DetailInfoRow extends StatelessWidget {
 
 // ── Dashboard Helper Modal Bottom Sheets ─────────────────────────────────────
 void _showBookingDetailSheet(BuildContext context, BookingModel booking, double sf) {
-  showModalBottomSheet(
+  showAppleBottomSheet(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     builder: (ctx) => Container(
       padding: const EdgeInsets.all(20),
       decoration: const BoxDecoration(
@@ -1730,8 +1729,8 @@ void _showBookingDetailSheet(BuildContext context, BookingModel booking, double 
                   onPressed: () {
                     Navigator.of(ctx).pop();
                     Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => TrainerBookingsScreen(
+                      appleRoute(
+                        TrainerBookingsScreen(
                           trainerId: booking.trainerId,
                           initialTab: BookingFilterTab.upcoming,
                         ),
@@ -1772,9 +1771,8 @@ void _showBookingDetailSheet(BuildContext context, BookingModel booking, double 
 
 
 void _showAvailabilitySheet(BuildContext context, String trainerId, double sf) {
-  showModalBottomSheet(
+  showAppleBottomSheet(
     context: context,
-    backgroundColor: Colors.transparent,
     builder: (ctx) => Container(
       padding: const EdgeInsets.all(22),
       decoration: const BoxDecoration(
@@ -1812,11 +1810,11 @@ void _showAvailabilitySheet(BuildContext context, String trainerId, double sf) {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Trainer Availability',
+                        'Weekly Availability',
                         style: TextStyle(fontFamily: 'Outfit', fontSize: 16, fontWeight: FontWeight.w600, color: kDark),
                       ),
                       Text(
-                        'Weekly Working Hours & Slots',
+                        'Working days & daily session hours',
                         style: TextStyle(fontFamily: 'Outfit', fontSize: 12, color: kGrey),
                       ),
                     ],
@@ -1826,40 +1824,40 @@ void _showAvailabilitySheet(BuildContext context, String trainerId, double sf) {
             ),
             const SizedBox(height: 16),
             const Text(
-              'The Availability Management module is scheduled for the upcoming release. Your sessions currently default to standard 60-minute slots during your preferred hours (06:00 AM - 08:00 PM).',
-              style: TextStyle(fontFamily: 'Outfit', fontSize: 13, color: Color(0xFF555555), height: 1.4),
+              'Choose the days and hours clients can book you. Changes sync immediately to your public profile and live booking filters.',
+              style: TextStyle(fontFamily: 'Outfit', fontSize: 13, color: Color(0xFF555555), height: 1.45),
             ),
             const SizedBox(height: 22),
             Row(
               children: [
                 Expanded(
-                  child: ElevatedButton(
+                  child: OutlinedButton(
                     onPressed: () => Navigator.of(ctx).pop(),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: kDark,
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: Color(0xFFE5E7EB)),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    child: const Text('Understood', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w500, color: Colors.white)),
+                    child: const Text('Close', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w500, color: kDark)),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: OutlinedButton(
+                  flex: 2,
+                  child: ElevatedButton(
                     onPressed: () {
                       Navigator.of(ctx).pop();
                       Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => TrainerAvailabilityScreen(trainerId: trainerId),
-                        ),
+                        appleRoute(TrainerAvailabilityScreen(trainerId: trainerId)),
                       );
                     },
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: kDark),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: kDark,
+                      foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    child: const Text('Manage Calendar', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w500, color: kDark)),
+                    child: const Text('Edit Weekly Hours', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600, color: Colors.white)),
                   ),
                 ),
               ],
@@ -1872,9 +1870,8 @@ void _showAvailabilitySheet(BuildContext context, String trainerId, double sf) {
 }
 
 void _showEarningsDetailSheet(BuildContext context, double sf, int totalEarnings, List<BookingModel> completed, List<BookingModel> upcoming) {
-  showModalBottomSheet(
+  showAppleBottomSheet(
     context: context,
-    backgroundColor: Colors.transparent,
     builder: (ctx) => Container(
       padding: const EdgeInsets.all(22),
       decoration: const BoxDecoration(
@@ -1896,12 +1893,12 @@ void _showEarningsDetailSheet(BuildContext context, double sf, int totalEarnings
             ),
             const SizedBox(height: 18),
             const Text(
-              'Trainer Earnings Overview',
+              'Earnings Overview',
               style: TextStyle(fontFamily: 'Outfit', fontSize: 17, fontWeight: FontWeight.w600, color: kDark),
             ),
             const SizedBox(height: 4),
             const Text(
-              'Calculated from confirmed & completed sessions',
+              'Based on confirmed & completed sessions',
               style: TextStyle(fontFamily: 'Outfit', fontSize: 12, color: kGrey),
             ),
             const SizedBox(height: 16),
@@ -1935,7 +1932,7 @@ void _showEarningsDetailSheet(BuildContext context, double sf, int totalEarnings
             ),
             const SizedBox(height: 14),
             const Text(
-              'All trainer earnings are reconciled with completed session verification and processed securely in Indian Rupees (INR).',
+              'Track confirmed sessions and completed payouts across your coaching plans, settled in INR.',
               style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, color: kGrey, height: 1.4),
             ),
             const SizedBox(height: 20),
@@ -1948,9 +1945,7 @@ void _showEarningsDetailSheet(BuildContext context, double sf, int totalEarnings
                       ? completed.first.trainerId
                       : (upcoming.isNotEmpty ? upcoming.first.trainerId : '');
                   Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => TrainerEarningsScreen(trainerId: effectiveUid),
-                    ),
+                    appleRoute(TrainerEarningsScreen(trainerId: effectiveUid)),
                   );
                 },
                 icon: const Icon(Iconsax.wallet_3, size: 16, color: kDark),
@@ -2062,11 +2057,13 @@ Widget _buildPendingRequestTile(BuildContext context, BookingModel b, BookingSer
                   await bService.acceptBooking(b.id);
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
+                      SnackBar(
                         backgroundColor: kDark,
                         content: Text(
-                          'Accepted! Client notified to complete payment.',
-                          style: TextStyle(fontFamily: 'Outfit', color: Colors.white),
+                          AuthConfig.onlinePaymentsEnabled
+                              ? 'Slot held for 15 minutes. Client notified to complete checkout.'
+                              : 'Slot held for 15 minutes. Client notified to confirm.',
+                          style: const TextStyle(fontFamily: 'Outfit', color: Colors.white),
                         ),
                       ),
                     );
@@ -2182,11 +2179,13 @@ Widget _buildDashboardBroadcastTile(
                     );
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
+                        SnackBar(
                           backgroundColor: kDark,
                           content: Text(
-                            'Accepted! Client notified to complete payment.',
-                            style: TextStyle(fontFamily: 'Outfit', color: Colors.white),
+                            AuthConfig.onlinePaymentsEnabled
+                                ? 'Slot held for 15 minutes. Client notified to complete checkout.'
+                                : 'Slot held for 15 minutes. Client notified to confirm.',
+                            style: const TextStyle(fontFamily: 'Outfit', color: Colors.white),
                           ),
                         ),
                       );
@@ -2319,9 +2318,7 @@ class _TrainerProfileTab extends StatelessWidget {
                           onPressed: () {
                             HapticFeedback.lightImpact();
                             Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => TrainerSettingsScreen(trainerId: effectiveUid),
-                              ),
+                              appleRoute(TrainerSettingsScreen(trainerId: effectiveUid)),
                             );
                           },
                         ),
@@ -2329,9 +2326,7 @@ class _TrainerProfileTab extends StatelessWidget {
                         OutlinedButton.icon(
                           onPressed: () {
                             Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const TrainerProfileSetupScreen(),
-                              ),
+                              appleRoute(const TrainerProfileSetupScreen()),
                             );
                           },
                           icon: const Icon(Iconsax.edit_2, size: 14, color: kDark),
@@ -2370,9 +2365,7 @@ class _TrainerProfileTab extends StatelessWidget {
                       GestureDetector(
                         onTap: () {
                           Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const TrainerProfileSetupScreen(),
-                            ),
+                            appleRoute(const TrainerProfileSetupScreen()),
                           );
                         },
                         child: _buildCoachAvatar(service, displayName, 30),
@@ -2497,9 +2490,7 @@ class _TrainerProfileTab extends StatelessWidget {
                         subtitle: 'Working days & daily session slots',
                         onTap: () {
                           Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => TrainerAvailabilityScreen(trainerId: effectiveUid),
-                            ),
+                            appleRoute(TrainerAvailabilityScreen(trainerId: effectiveUid)),
                           );
                         },
                       ),
@@ -2510,9 +2501,7 @@ class _TrainerProfileTab extends StatelessWidget {
                         subtitle: 'Verified session ledger & bank payouts',
                         onTap: () {
                           Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => TrainerEarningsScreen(trainerId: effectiveUid),
-                            ),
+                            appleRoute(TrainerEarningsScreen(trainerId: effectiveUid)),
                           );
                         },
                       ),
@@ -2525,8 +2514,8 @@ class _TrainerProfileTab extends StatelessWidget {
                             : 'Platform fixed plans & earnings tiers',
                         onTap: () {
                           Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => TrainerPackageManagementScreen(
+                            appleRoute(
+                              TrainerPackageManagementScreen(
                                 trainerId: effectiveUid,
                                 isAdvanced: service.isAdvancedTrainer,
                               ),
@@ -2541,8 +2530,8 @@ class _TrainerProfileTab extends StatelessWidget {
                         subtitle: 'Credentials & verification status',
                         onTap: () {
                           Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => TrainerCertificatesScreen(
+                            appleRoute(
+                              TrainerCertificatesScreen(
                                 trainerId: effectiveUid,
                                 category: service.category,
                               ),
@@ -2557,9 +2546,7 @@ class _TrainerProfileTab extends StatelessWidget {
                         subtitle: 'FAQs, payout cycle & cancellation policy',
                         onTap: () {
                           Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const TrainerHelpSupportScreen(),
-                            ),
+                            appleRoute(const TrainerHelpSupportScreen()),
                           );
                         },
                       ),

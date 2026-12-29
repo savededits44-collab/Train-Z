@@ -77,15 +77,15 @@ class TrainerOnboardingStatusScreen extends StatelessWidget {
               case TrainerVerificationStatus.draft:
                 title = 'Finish your application';
                 subtitle =
-                    'Complete your profile, upload your ID proof & certification, and submit for Admin review to unlock bookings.';
+                    'Complete your profile, upload your ID proof & certification, and submit for review to unlock bookings.';
                 icon = Iconsax.edit;
                 accent = kDark;
                 canEdit = true;
                 break;
               case TrainerVerificationStatus.changesRequested:
-                title = 'Changes requested';
+                title = 'Updates requested';
                 subtitle =
-                    'Our admin team asked for a quick update before approving your profile.';
+                    'Our review team requested a quick update before activating your coaching profile.';
                 noteText = priv?.changesRequestedNotes ?? priv?.adminReviewNotes;
                 icon = Iconsax.info_circle;
                 accent = const Color(0xFFD97706);
@@ -94,16 +94,16 @@ class TrainerOnboardingStatusScreen extends StatelessWidget {
               case TrainerVerificationStatus.rejected:
                 title = 'Application not approved';
                 subtitle =
-                    'Review the reason below, update your details or documents, and resubmit anytime.';
+                    'Review the feedback below, update your details or documents, and resubmit anytime.';
                 noteText = priv?.rejectionReason ?? priv?.adminReviewNotes;
                 icon = Iconsax.close_circle;
                 accent = const Color(0xFFDC2626);
                 canEdit = true;
                 break;
               case TrainerVerificationStatus.suspended:
-                title = 'Account suspended';
+                title = 'Account paused';
                 subtitle =
-                    'Your profile is hidden from clients and booking requests are paused. Contact support if you have questions.';
+                    'Your profile is temporarily hidden from clients and bookings are paused. Contact trainers@trainz.app for assistance.';
                 noteText = priv?.suspensionReason ?? priv?.adminReviewNotes;
                 icon = Icons.block_rounded;
                 accent = const Color(0xFFDC2626);
@@ -111,9 +111,9 @@ class TrainerOnboardingStatusScreen extends StatelessWidget {
                 break;
               case TrainerVerificationStatus.pending:
               case TrainerVerificationStatus.approved:
-                title = 'Pending admin review';
+                title = 'Application under review';
                 subtitle =
-                    'Your application has been submitted. Once approved, your booking inbox, availability, and earnings will unlock automatically.';
+                    'Your profile has been received. Once approved, your bookings, schedule, and earnings unlock automatically.';
                 icon = Iconsax.clock;
                 accent = const Color(0xFFD97706);
                 canEdit = false;
@@ -134,8 +134,7 @@ class TrainerOnboardingStatusScreen extends StatelessWidget {
                       await AuthService().signOut();
                       if (!context.mounted) return;
                       Navigator.of(context).pushAndRemoveUntil(
-                        MaterialPageRoute(
-                            builder: (_) => authEntryScreen()),
+                        appleRoute(authEntryScreen()),
                         (route) => false,
                       );
                     },
@@ -156,34 +155,44 @@ class TrainerOnboardingStatusScreen extends StatelessWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.1),
-                          shape: BoxShape.circle,
+                      AppleEntrance(
+                        index: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.1),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(icon, size: 44, color: accent),
                         ),
-                        child: Icon(icon, size: 44, color: accent),
                       ),
                       const SizedBox(height: 22),
-                      Text(
-                        title,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                          color: kDark,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        subtitle,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: 13.5,
-                          color: kGrey,
-                          height: 1.45,
+                      AppleEntrance(
+                        index: 1,
+                        child: Column(
+                          children: [
+                            Text(
+                              title,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
+                                color: kDark,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              subtitle,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: 13.5,
+                                color: kGrey,
+                                height: 1.45,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       if (noteText != null && noteText.trim().isNotEmpty) ...[
@@ -200,7 +209,7 @@ class TrainerOnboardingStatusScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text(
-                                'ADMIN NOTES',
+                                'REVIEW NOTES',
                                 style: TextStyle(
                                   fontFamily: 'Outfit',
                                   fontSize: 10.5,
@@ -225,18 +234,23 @@ class TrainerOnboardingStatusScreen extends StatelessWidget {
                       ],
                       const SizedBox(height: 28),
                       if (canEdit)
-                        AppPrimaryButton(
-                          label: status == TrainerVerificationStatus.draft
-                              ? 'Complete Application'
-                              : 'Edit & Resubmit',
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              appleRoute(
-                                TrainerApplicationFormScreen(trainerId: uid),
-                              ),
-                            );
-                          },
+                        AppleEntrance(
+                          index: 2,
+                          child: ApplePressScale(
+                            child: AppPrimaryButton(
+                              label: status == TrainerVerificationStatus.draft
+                                  ? 'Complete Application'
+                                  : 'Edit & Resubmit',
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  appleRoute(
+                                    TrainerApplicationFormScreen(trainerId: uid),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
                         ),
                     ],
                   ),

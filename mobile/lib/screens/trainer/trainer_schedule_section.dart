@@ -5,6 +5,7 @@ import '../../services/auth_service.dart';
 import '../../services/booking_service.dart';
 import '../../shared/models/booking_model.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/apple_motion.dart';
 import '../../widgets/trainer_animations.dart';
 import 'trainer_availability_screen.dart';
 import 'trainer_bookings_screen.dart';
@@ -335,7 +336,7 @@ class _TrainerScheduleSectionState extends State<TrainerScheduleSection> {
               onTap: () {
                 final uid = AuthService().currentUser?.uid ?? '';
                 Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => TrainerBookingsScreen(trainerId: uid)),
+                  appleRoute(TrainerBookingsScreen(trainerId: uid)),
                 );
               },
               child: Container(
@@ -366,7 +367,7 @@ class _TrainerScheduleSectionState extends State<TrainerScheduleSection> {
             GestureDetector(
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const TrainerAvailabilityScreen()),
+                  appleRoute(const TrainerAvailabilityScreen()),
                 );
               },
               child: Container(

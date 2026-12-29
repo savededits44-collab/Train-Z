@@ -5,6 +5,7 @@ import '../../services/chat_service.dart';
 import '../../services/trainer_client_service.dart';
 import '../../shared/models/booking_model.dart';
 import '../../shared/models/trainer_client_model.dart';
+import '../../widgets/apple_motion.dart';
 import 'trainer_conversation_screen.dart';
 
 const Color _kDark = Color(0xFF111111);
@@ -62,8 +63,8 @@ class _TrainerClientDetailScreenState extends State<TrainerClientDetailScreen> w
       );
       if (!mounted) return;
       Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => TrainerConversationScreen(
+        appleRoute(
+          TrainerConversationScreen(
             conversation: conv,
             trainerId: _trainerId,
           ),
