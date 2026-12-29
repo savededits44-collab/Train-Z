@@ -40,7 +40,23 @@ void main() {
       );
     });
 
-    testWidgets('TrainerRegisterScreen requires Coach Selfie and asks Name, Age, Experience first', (tester) async {
+    test('validateServiceAreaStatic, validateBioStatic, and validatePreferredRateStatic enforce clean bounds', () {
+      expect(TrainerAuthController.validateServiceAreaStatic(''), isNotNull);
+      expect(TrainerAuthController.validateServiceAreaStatic('Kalyani Nagar, Pune'), isNull);
+
+      expect(TrainerAuthController.validateBioStatic('Too short'), isNotNull);
+      expect(
+        TrainerAuthController.validateBioStatic('Certified strength and fat loss coach with 4 years exp.'),
+        isNull,
+      );
+
+      expect(TrainerAuthController.validatePreferredRateStatic(''), isNull);
+      expect(TrainerAuthController.validatePreferredRateStatic('150'), isNotNull);
+      expect(TrainerAuthController.validatePreferredRateStatic('9000'), isNotNull);
+      expect(TrainerAuthController.validatePreferredRateStatic('800'), isNull);
+    });
+
+    testWidgets('TrainerRegisterScreen walks through 3-step Hybrid onboarding cleanly on 360px screen', (tester) async {
       tester.view.physicalSize = const Size(360, 1200);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -66,7 +82,7 @@ void main() {
         findsOneWidget,
       );
 
-      // Pump fresh widget with a provided selfie image and verify full Step 1 -> Step 2 flow
+      // Pump fresh widget with a provided selfie image and verify full 3-step Hybrid flow
       await tester.pumpWidget(
         const MaterialApp(
           home: TrainerRegisterScreen(
@@ -77,23 +93,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Step 1 visible
-      expect(find.text('STEP 1 OF 2'), findsOneWidget);
+      // Step 1 visible (Profile, Phone, Age, Exp, Bio, Gender)
+      expect(find.text('Step 1 of 3'), findsOneWidget);
       expect(find.text('Sign Up with Google'), findsNothing);
       expect(find.text('Added'), findsOneWidget);
 
-      // Enter Name, Age, Experience & select Gender
-      final fields = find.byType(TextFormField);
-      expect(fields, findsNWidgets(3));
-      await tester.enterText(fields.at(0), 'Ayan Shaikh');
-      await tester.enterText(fields.at(1), '25');
-      await tester.enterText(fields.at(2), '4');
+      final step1Fields = find.byType(TextFormField);
+      expect(step1Fields, findsNWidgets(5));
+      await tester.enterText(step1Fields.at(0), 'Ayan Shaikh');
+      await tester.enterText(step1Fields.at(1), '9876543210');
+      await tester.enterText(step1Fields.at(2), '25');
+      await tester.enterText(step1Fields.at(3), '4');
+      await tester.enterText(
+        step1Fields.at(4),
+        'Strength and fat-loss home coach with structured plans.',
+      );
       await tester.pumpAndSettle();
-
-      expect(find.text('Who You Train'), findsOneWidget);
-      expect(find.text('Your Specialties'), findsOneWidget);
-      expect(find.text('Working Days'), findsOneWidget);
-      expect(find.text('Working Hours'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Male'));
       await tester.tap(find.text('Male'));
@@ -103,11 +118,35 @@ void main() {
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
 
-      // Step 2 visible
-      expect(find.text('STEP 2 OF 2'), findsOneWidget);
+      // Step 2 visible (Service Area, Specialties, Schedule, Hybrid Pricing)
+      expect(find.text('Step 2 of 3'), findsOneWidget);
+      expect(find.text('Working Area & City'), findsOneWidget);
+      expect(find.text('Your Specialties'), findsOneWidget);
+      expect(find.text('Working Days'), findsOneWidget);
+      expect(find.text('Working Hours'), findsOneWidget);
+      expect(find.text('Hybrid Pricing & Fixed Plans'), findsOneWidget);
+
+      final step2Fields = find.byType(TextFormField);
+      expect(step2Fields, findsNWidgets(2));
+      await tester.enterText(step2Fields.at(0), 'Kalyani Nagar, Pune');
+      await tester.ensureVisible(find.text('₹700'));
+      await tester.tap(find.text('₹700'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Review & Preview'));
+      await tester.tap(find.text('Review & Preview'));
+      await tester.pumpAndSettle();
+
+      // Step 3 visible (Hybrid Model Guide + Preview + Submit)
+      expect(find.text('Step 3 of 3'), findsOneWidget);
+      expect(find.text('TRAIN Z HYBRID MODEL'), findsOneWidget);
+      expect(find.text('CLIENT-FACING PREVIEW'), findsOneWidget);
+      expect(find.text('Ayan Shaikh'), findsOneWidget);
+      expect(find.text('Kalyani Nagar, Pune'), findsOneWidget);
+      expect(find.text('₹700 / session req.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
       if (AuthConfig.googleOnlyMode) {
-        expect(find.text('CLIENT-FACING PREVIEW'), findsOneWidget);
-        expect(find.text('Ayan Shaikh'), findsOneWidget);
         expect(find.text('Submit Application with Google'), findsOneWidget);
         expect(find.byType(TextFormField), findsNothing);
       } else {

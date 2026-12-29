@@ -43,6 +43,32 @@ class TrainerAuthController extends ChangeNotifier {
   // Form Validations
   // ───────────────────────────────────────────────────────────────────────────
 
+  static String? validateServiceAreaStatic(String? value) {
+    final clean = value?.trim() ?? '';
+    if (clean.length < 3) {
+      return 'Please enter your workout Area & City (e.g. Kalyani Nagar, Pune).';
+    }
+    return null;
+  }
+
+  static String? validateBioStatic(String? value) {
+    final clean = value?.trim() ?? '';
+    if (clean.length < 15) {
+      return 'Please add a short coaching bio (at least 15 characters).';
+    }
+    return null;
+  }
+
+  static String? validatePreferredRateStatic(String? value) {
+    final clean = value?.trim() ?? '';
+    if (clean.isEmpty) return null;
+    final rate = int.tryParse(clean);
+    if (rate == null || rate < 300 || rate > 5000) {
+      return 'Preferred session rate must be between ₹300 and ₹5,000.';
+    }
+    return null;
+  }
+
   static String? validatePreSignupInfoStatic({
     required String name,
     required String ageText,
@@ -171,6 +197,9 @@ class TrainerAuthController extends ChangeNotifier {
     List<String>? specialties,
     List<String>? workingDays,
     String? workingHours,
+    String? bio,
+    String? serviceArea,
+    int? hourlyRate,
     File? selfieFile,
     String? photoUrl,
   }) async {
@@ -221,6 +250,9 @@ class TrainerAuthController extends ChangeNotifier {
         specialties: specialties,
         workingDays: workingDays,
         workingHours: workingHours,
+        bio: bio,
+        serviceArea: serviceArea,
+        hourlyRate: hourlyRate,
         selfieFile: selfieFile,
         photoUrl: photoUrl,
       );
@@ -282,6 +314,10 @@ class TrainerAuthController extends ChangeNotifier {
     List<String>? specialties,
     List<String>? workingDays,
     String? workingHours,
+    String? phoneNumber,
+    String? bio,
+    String? serviceArea,
+    int? hourlyRate,
     File? selfieFile,
     String? photoUrl,
   }) async {
@@ -331,6 +367,10 @@ class TrainerAuthController extends ChangeNotifier {
         specialties: specialties,
         workingDays: workingDays,
         workingHours: workingHours,
+        phoneNumber: phoneNumber,
+        bio: bio,
+        serviceArea: serviceArea,
+        hourlyRate: hourlyRate,
         selfieFile: selfieFile,
         photoUrl: photoUrl,
       );
@@ -400,6 +440,10 @@ class TrainerAuthController extends ChangeNotifier {
     List<String>? specialties,
     List<String>? workingDays,
     String? workingHours,
+    String? phoneNumber,
+    String? bio,
+    String? serviceArea,
+    int? hourlyRate,
     File? selfieFile,
     String? photoUrl,
   }) async {
@@ -426,6 +470,10 @@ class TrainerAuthController extends ChangeNotifier {
         specialties: specialties,
         workingDays: workingDays,
         workingHours: workingHours,
+        phoneNumber: phoneNumber,
+        bio: bio,
+        serviceArea: serviceArea,
+        hourlyRate: hourlyRate,
         selfieFile: selfieFile,
         photoUrl: photoUrl,
       );

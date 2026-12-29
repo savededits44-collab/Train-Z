@@ -22,21 +22,25 @@ class TrainerApprovedScreen extends StatelessWidget {
     final isAdvanced = profile.category == TrainerCategory.advancedTrainer;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFF9FAFB),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 24),
+          physics: const BouncingScrollPhysics(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              SizedBox(height: (h * 0.04 * sf).clamp(24.0, 54.0)),
+              SizedBox(height: (h * 0.03 * sf).clamp(18.0, 42.0)),
 
-              // Success/Approved Graphic
               Container(
-                width: (88.0 * sf).clamp(76.0, 104.0),
-                height: (88.0 * sf).clamp(76.0, 104.0),
+                width: (84.0 * sf).clamp(72.0, 96.0),
+                height: (84.0 * sf).clamp(72.0, 96.0),
                 decoration: BoxDecoration(
-                  color: kDark,
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF121318), Color(0xFF1B1D24)],
+                  ),
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
@@ -49,11 +53,11 @@ class TrainerApprovedScreen extends StatelessWidget {
                 child: const Icon(
                   Iconsax.verify,
                   color: kLime,
-                  size: 46,
+                  size: 42,
                 ),
               ),
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 22),
 
               Text(
                 'Application Approved!',
@@ -61,7 +65,7 @@ class TrainerApprovedScreen extends StatelessWidget {
                 style: TextStyle(
                   fontFamily: 'Outfit',
                   fontSize: (26.0 * sf).clamp(22.0, 32.0),
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   color: kDark,
                   height: 1.2,
                 ),
@@ -70,26 +74,26 @@ class TrainerApprovedScreen extends StatelessWidget {
               const SizedBox(height: 8),
 
               Text(
-                'Congratulations! Your credentials have been verified by TRAIN Z administrators.',
+                'You are live on Train Z Hybrid — both Fixed Plan broadcasts and Direct Coach bookings are ready.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontFamily: 'Outfit',
-                  fontSize: (13.5 * sf).clamp(12.0, 14.5),
+                  fontSize: (13.0 * sf).clamp(11.5, 14.5),
                   color: kGrey,
                   height: 1.4,
                 ),
               ),
 
-              SizedBox(height: (h * 0.035 * sf).clamp(20.0, 36.0)),
+              SizedBox(height: (h * 0.035 * sf).clamp(20.0, 32.0)),
 
-              // Tier & Privileges Card
+              // Partner Status Card
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: kField,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: kBorder),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFFEAECEF)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -97,25 +101,30 @@ class TrainerApprovedScreen extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'PARTNER STATUS',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: kGrey,
-                            letterSpacing: 0.8,
+                        const Expanded(
+                          child: Text(
+                            'PARTNER STATUS',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: kGrey,
+                              letterSpacing: 0.8,
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFE8F5E9),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFFA5D6A7)),
+                            color: const Color(0xFFF0FDF4),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: const Color(0xFFBBF7D0)),
                           ),
                           child: const Row(
                             mainAxisSize: MainAxisSize.min,
@@ -123,16 +132,16 @@ class TrainerApprovedScreen extends StatelessWidget {
                               Icon(
                                 Icons.check_circle_rounded,
                                 size: 12,
-                                color: Color(0xFF2E7D32),
+                                color: Color(0xFF15803D),
                               ),
                               SizedBox(width: 4),
                               Text(
-                                'ACTIVE & APPROVED',
+                                'ACTIVE & LIVE',
                                 style: TextStyle(
                                   fontFamily: 'Outfit',
-                                  fontSize: 11,
+                                  fontSize: 10.5,
                                   fontWeight: FontWeight.w700,
-                                  color: Color(0xFF2E7D32),
+                                  color: Color(0xFF15803D),
                                 ),
                               ),
                             ],
@@ -140,17 +149,22 @@ class TrainerApprovedScreen extends StatelessWidget {
                         ),
                       ],
                     ),
-                    const Divider(height: 20),
+                    const Divider(height: 22, color: Color(0xFFF3F4F6)),
                     _buildFeatureLine(
-                      'Verified Category',
+                      'Verified Tier',
                       profile.category.displayName,
                     ),
-                    const Divider(height: 20),
+                    const Divider(height: 20, color: Color(0xFFF3F4F6)),
                     _buildFeatureLine(
-                      'Coaching Privileges',
+                      'Fixed Plan Broadcasts',
+                      'First Coach Wins Active',
+                    ),
+                    const Divider(height: 20, color: Color(0xFFF3F4F6)),
+                    _buildFeatureLine(
+                      'Direct Coach Bookings',
                       isAdvanced
                           ? 'Custom Plans & Flexible Rates'
-                          : 'Standard Platform Packages',
+                          : '₹${profile.hourlyRate} / session · Fixed Plans',
                     ),
                   ],
                 ),
@@ -182,21 +196,27 @@ class TrainerApprovedScreen extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontFamily: 'Outfit',
-            fontSize: 12.5,
-            color: kGrey,
+        Flexible(
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: 12.5,
+              color: kGrey,
+            ),
           ),
         ),
-        Text(
-          value,
-          style: const TextStyle(
-            fontFamily: 'Outfit',
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-            color: kDark,
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: const TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: kDark,
+            ),
           ),
         ),
       ],

@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:trainuspro/features/trainer/presentation/screens/trainer_approved_screen.dart';
+import 'package:trainuspro/features/trainer/presentation/screens/trainer_pending_approval_screen.dart';
 import 'package:trainuspro/screens/trainer/trainer_bookings_screen.dart';
 import 'package:trainuspro/screens/trainer/trainer_clients_screen.dart';
 import 'package:trainuspro/screens/trainer/trainer_dashboard.dart';
 import 'package:trainuspro/screens/trainer/trainer_messages_screen.dart';
+import 'package:trainuspro/screens/trainer/trainer_package_management_screen.dart';
 import 'package:trainuspro/services/booking_service.dart';
 import 'package:trainuspro/services/trainer_profile_service.dart';
 import 'package:trainuspro/shared/models/trainer_profile_model.dart';
@@ -113,6 +116,68 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('Messages'), findsOneWidget);
       expect(find.text('Unread Messages'), findsNothing);
+    });
+
+    testWidgets('TrainerPendingApprovalScreen renders Hybrid review timeline without overflow', (
+      tester,
+    ) async {
+      configure360Viewport(tester);
+      seedApprovedTrainer();
+      await tester.pumpWidget(
+        const MaterialApp(home: TrainerPendingApprovalScreen()),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('UNDER ADMIN REVIEW'), findsOneWidget);
+      expect(find.text('WHAT UNLOCKS AFTER APPROVAL'), findsOneWidget);
+      expect(find.text('Check Approval Status'), findsOneWidget);
+    });
+
+    testWidgets('TrainerApprovedScreen renders Hybrid launch status without overflow', (
+      tester,
+    ) async {
+      configure360Viewport(tester);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: TrainerApprovedScreen(
+            profile: TrainerProfileModel(
+              uid: 'tr_test',
+              fullName: 'Coach Vikram',
+              verificationStatus: TrainerVerificationStatus.approved,
+              hourlyRate: 700,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Application Approved!'), findsOneWidget);
+      expect(find.text('Go to Trainer Dashboard'), findsOneWidget);
+    });
+
+    testWidgets('TrainerPackageManagementScreen Standard Hybrid view renders cleanly without overflow', (
+      tester,
+    ) async {
+      configure360Viewport(tester);
+      seedApprovedTrainer();
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: TrainerPackageManagementScreen(
+            trainerId: 'tr_test',
+            isAdvanced: false,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('HYBRID LAUNCH PLANS'), findsOneWidget);
+      expect(find.text('Fixed Platform Plans (6)'), findsOneWidget);
     });
   });
 

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../../../core/config/auth_config.dart';
 import '../../../../routing/auth_entry.dart';
+import '../../../../services/trainer_profile_service.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../controllers/trainer_auth_controller.dart';
@@ -119,15 +120,25 @@ class _TrainerPendingApprovalScreenState
     final sf = scaleFactor(context);
     final w = MediaQuery.of(context).size.width;
     final h = MediaQuery.of(context).size.height;
-    final hPad = (w * 0.072).clamp(18.0, 32.0);
+    final hPad = (w * 0.065).clamp(18.0, 28.0);
     final profile = _trainerAuthController.currentTrainerProfile;
-    final categoryName = profile?.category.displayName ?? 'Trainer';
+    final fallbackService = TrainerProfileService.instance;
+    final categoryName = profile?.category.displayName ?? fallbackService.category.displayName;
+    final preferredRate = profile?.hourlyRate ?? fallbackService.hourlyRate;
+    final areaLabel = (profile?.serviceAreas.isNotEmpty ?? false)
+        ? profile!.serviceAreas.first
+        : (fallbackService.serviceAreas.isNotEmpty
+            ? fallbackService.serviceAreas.first
+            : 'Home Sessions');
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFF9FAFB),
       appBar: AppBar(
         backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
+        title: const AppLogo(fontSize: 16),
+        centerTitle: true,
         actions: [
           TextButton.icon(
             onPressed: _handleSignOut,
@@ -148,68 +159,156 @@ class _TrainerPendingApprovalScreenState
       body: SafeArea(
         child: SingleChildScrollView(
           padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 16),
+          physics: const BouncingScrollPhysics(),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(height: (h * 0.03 * sf).clamp(16.0, 40.0)),
-
-              // Animated/Glowing Pending Icon Container
+              // Luxury Dark Status Hero Card
               Container(
-                width: (84.0 * sf).clamp(72.0, 100.0),
-                height: (84.0 * sf).clamp(72.0, 100.0),
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFF8E1),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: const Color(0xFFFFD54F),
-                    width: 2.0,
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF121318), Color(0xFF1B1D24)],
                   ),
+                  borderRadius: BorderRadius.circular(22),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.12),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
                 ),
-                child: const Icon(
-                  Iconsax.clock,
-                  color: Color(0xFFF57F17),
-                  size: 42,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: kLime.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Iconsax.clock, size: 12, color: kLime),
+                          SizedBox(width: 6),
+                          Text(
+                            'UNDER ADMIN REVIEW',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: kLime,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Application received.\nReview in progress.',
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (24.0 * sf).clamp(20.0, 28.0),
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Our Admin team is verifying your selfie, coaching details, working hours, and requested session rate in real time.',
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (12.5 * sf).clamp(11.0, 14.0),
+                        color: Colors.white.withValues(alpha: 0.72),
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.08),
+                        ),
+                      ),
+                      child: const Row(
+                        children: [
+                          _ApprovalStagePill(label: '1. Applied', done: true),
+                          SizedBox(width: 6),
+                          _ApprovalStagePill(label: '2. Admin Review', active: true),
+                          SizedBox(width: 6),
+                          _ApprovalStagePill(label: '3. Go Live'),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
 
-              // Title
-              Text(
-                'Under Admin Review.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (26.0 * sf).clamp(22.0, 32.0),
-                  fontWeight: FontWeight.w600,
-                  color: kDark,
-                  height: 1.2,
-                ),
-              ),
-
-              const SizedBox(height: 10),
-
-              Text(
-                'Every Trainer and Advanced Trainer account requires Admin verification before accessing platform coaching tools.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (13.0 * sf).clamp(11.5, 14.0),
-                  color: kGrey,
-                  height: 1.4,
-                ),
-              ),
-
-              SizedBox(height: (h * 0.035 * sf).clamp(20.0, 36.0)),
-
-              // Status Summary Card
+              // Hybrid Unlocks Card
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: kField,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: kBorder),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFFEAECEF)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'WHAT UNLOCKS AFTER APPROVAL',
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: kGrey,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildUnlockRow(
+                      icon: Iconsax.flash_1,
+                      title: 'Fixed Plan Broadcasts ("First Coach Wins")',
+                      subtitle:
+                          'Instant requests from clients in $areaLabel open to nearby coaches.',
+                    ),
+                    const SizedBox(height: 12),
+                    _buildUnlockRow(
+                      icon: Iconsax.user_tick,
+                      title: 'Direct Specific Coach Profile',
+                      subtitle:
+                          'Clients can view your selfie, schedule, bio & Admin-approved rate directly.',
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 14),
+
+              // Application Summary Card
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFFEAECEF)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -217,134 +316,98 @@ class _TrainerPendingApprovalScreenState
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'REVIEW STATUS',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: kGrey,
-                            letterSpacing: 0.8,
+                        const Expanded(
+                          child: Text(
+                            'APPLICATION SUMMARY',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: kGrey,
+                              letterSpacing: 0.8,
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
+                            horizontal: 9,
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFFFF3E0),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFFFFB74D)),
+                            color: const Color(0xFFFFF7ED),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: const Color(0xFFFED7AA)),
                           ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.hourglass_top_rounded,
-                                size: 12,
-                                color: Color(0xFFE65100),
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                'PENDING APPROVAL',
-                                style: TextStyle(
-                                  fontFamily: 'Outfit',
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFFE65100),
-                                ),
-                              ),
-                            ],
+                          child: const Text(
+                            'PENDING',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFC2410C),
+                            ),
                           ),
                         ),
                       ],
                     ),
-                    const Divider(height: 20),
-                    _buildDetailRow('Applied Category', categoryName),
-                    const Divider(height: 20),
-                    _buildDetailRow('Security Policy', 'Strict Admin Approval Only'),
-                    const Divider(height: 20),
+                    const Divider(height: 22, color: Color(0xFFF3F4F6)),
+                    _buildDetailRow('Coach Tier', categoryName),
+                    const Divider(height: 20, color: Color(0xFFF3F4F6)),
                     _buildDetailRow(
-                      'Access Permission',
-                      'Restricted until Approved',
+                      'Requested Direct Rate',
+                      '₹$preferredRate / session',
                     ),
-                  ],
-                ),
-              ),
-
-              SizedBox(height: (h * 0.03 * sf).clamp(16.0, 28.0)),
-
-              // Security & Policy Notice
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: kBorder),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(
-                      Iconsax.shield_security,
-                      size: 20,
-                      color: kDark,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Trainers cannot approve themselves or alter their own verification status. Advanced Trainer eligibility is verified separately via submitted credentials.',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (11.5 * sf).clamp(10.5, 12.5),
-                          color: const Color(0xFF424242),
-                          height: 1.35,
-                        ),
-                      ),
-                    ),
+                    const Divider(height: 20, color: Color(0xFFF3F4F6)),
+                    _buildDetailRow('Service Area', areaLabel),
+                    const Divider(height: 20, color: Color(0xFFF3F4F6)),
+                    _buildDetailRow('Portal Access', 'Unlocks on Admin Approval'),
                   ],
                 ),
               ),
 
               if (_statusMessage != null) ...[
                 const SizedBox(height: 16),
-                Text(
-                  _statusMessage!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: 12,
-                    color: Color(0xFFE65100),
-                    fontWeight: FontWeight.w500,
+                Center(
+                  child: Text(
+                    _statusMessage!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: 12,
+                      color: Color(0xFFC2410C),
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ],
 
-              SizedBox(height: (h * 0.035 * sf).clamp(24.0, 36.0)),
+              SizedBox(height: (h * 0.028 * sf).clamp(20.0, 32.0)),
 
-              // Refresh Button
               AppPrimaryButton(
                 label: 'Check Approval Status',
                 loading: _isRefreshing,
                 onTap: _refreshStatus,
               ),
 
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
 
-              // Support Link
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   const Icon(Iconsax.info_circle, size: 14, color: kGrey),
                   const SizedBox(width: 6),
-                  Text(
-                    'Need assistance? Contact trainers@trainz.app',
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: (11.5 * sf).clamp(10.5, 12.5),
-                      color: kGrey,
+                  Flexible(
+                    child: Text(
+                      'Need help? Contact trainers@trainz.app',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (11.5 * sf).clamp(10.5, 12.5),
+                        color: kGrey,
+                      ),
                     ),
                   ),
                 ],
@@ -355,6 +418,54 @@ class _TrainerPendingApprovalScreenState
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildUnlockRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: const Color(0xFFF5F6F8),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 16, color: kDark),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: kDark,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: const TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 11.5,
+                  color: kGrey,
+                  height: 1.35,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -370,16 +481,66 @@ class _TrainerPendingApprovalScreenState
             color: kGrey,
           ),
         ),
-        Text(
-          value,
-          style: const TextStyle(
-            fontFamily: 'Outfit',
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: kDark,
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: kDark,
+            ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ApprovalStagePill extends StatelessWidget {
+  final String label;
+  final bool done;
+  final bool active;
+
+  const _ApprovalStagePill({
+    required this.label,
+    this.done = false,
+    this.active = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bgColor = active
+        ? kLime
+        : (done
+            ? Colors.white.withValues(alpha: 0.16)
+            : Colors.white.withValues(alpha: 0.05));
+    final textColor = active
+        ? kDark
+        : (done ? Colors.white : Colors.white.withValues(alpha: 0.55));
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontFamily: 'Outfit',
+            fontSize: 10.5,
+            fontWeight: (active || done) ? FontWeight.w700 : FontWeight.w500,
+            color: textColor,
+          ),
+        ),
+      ),
     );
   }
 }

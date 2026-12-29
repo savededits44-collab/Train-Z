@@ -10,10 +10,10 @@ import '../../shared/models/training_plan_model.dart';
 const Color _kDark = Color(0xFF111111);
 const Color _kBg = Color(0xFFF9FAFB);
 const Color _kCardBg = Colors.white;
-const Color _kCardSubBg = Color(0xFFF3F4F6);
-const Color _kLime = Color(0xFFB2FF59);
+const Color _kCardSubBg = Color(0xFFF5F6F8);
+const Color _kLime = Color(0xFFD4F933);
 const Color _kGrey = Color(0xFF6B7280);
-const Color _kBorder = Color(0xFFE5E7EB);
+const Color _kBorder = Color(0xFFEAECEF);
 
 /// Screen for Managing Training Packages:
 /// - Standard Trainers: Read-only catalog of the 6 fixed TRAIN Z packages.
@@ -287,82 +287,107 @@ class _TrainerPackageManagementScreenState extends State<TrainerPackageManagemen
     );
   }
 
+  Widget _buildHybridOverviewCard({required bool isAdvanced}) {
+    final rate = TrainerProfileService.instance.hourlyRate;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF121318), Color(0xFF1B1D24)],
+        ),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _kLime.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  isAdvanced ? 'ADVANCED HYBRID TIER' : 'HYBRID LAUNCH PLANS',
+                  style: const TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: _kLime,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Icon(
+                isAdvanced ? Iconsax.star : Iconsax.flash_1,
+                size: 16,
+                color: _kLime,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            isAdvanced
+                ? 'Fixed Broadcasts + Custom Plans'
+                : 'One Clean Rate Structure',
+            style: const TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            isAdvanced
+                ? 'Receive Fixed Plan broadcasts alongside your Admin-approved custom packages for Direct bookings.'
+                : 'You earn on the 6 platform Fixed Plans for both "First Coach Wins" broadcasts and Direct Specific Coach bookings (requested direct rate: ₹$rate/session for Admin review).',
+            style: TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: 12,
+              color: Colors.white.withValues(alpha: 0.74),
+              height: 1.4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// ── Standard Trainer View (Fixed 6 Platform Packages) ─────────────────────────
   Widget _buildStandardTrainerView() {
     final packages = _packageService.getPlatformPackages();
 
     return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       children: [
-        // Informational Policy Banner
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: _kCardBg,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: _kBorder),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: _kCardSubBg,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: const Text(
-                      'STANDARD TRAINER',
-                      style: TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: _kDark,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  const Icon(Iconsax.lock, size: 16, color: _kGrey),
-                ],
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Platform-Standardized Packages',
-                style: TextStyle(fontFamily: 'Outfit', fontSize: 16, fontWeight: FontWeight.w600, color: _kDark),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Standard Trainers operate under the 6 platform-wide packages below. Pricing, session counts, and validity are fixed to deliver consistent value across TRAIN Z. Standard Trainers cannot create custom plans or modify prices.',
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: 12,
-                  color: _kGrey,
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-        ),
+        _buildHybridOverviewCard(isAdvanced: false),
         const SizedBox(height: 20),
 
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
-              'Assigned Packages (6)',
-              style: TextStyle(fontFamily: 'Outfit', fontSize: 15, fontWeight: FontWeight.w600, color: _kDark),
+            const Expanded(
+              child: Text(
+                'Fixed Platform Plans (6)',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontFamily: 'Outfit', fontSize: 15, fontWeight: FontWeight.w600, color: _kDark),
+              ),
             ),
+            const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
                 color: _kCardSubBg,
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(999),
               ),
               child: const Text(
-                'Read-Only',
+                'Platform Controlled',
                 style: TextStyle(fontFamily: 'Outfit', fontSize: 10.5, color: _kGrey, fontWeight: FontWeight.w600),
               ),
             ),
@@ -522,61 +547,9 @@ class _TrainerPackageManagementScreenState extends State<TrainerPackageManagemen
             : allPlans.where((p) => p.approvalStatus == _statusFilter).toList();
 
         return ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           children: [
-            // Advanced Trainer Banner
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFFBEB),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFFDE68A)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: const Color(0xFFFCD34D)),
-                        ),
-                        child: const Text(
-                          'ADVANCED TRAINER',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF92400E),
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                      ),
-                      const Spacer(),
-                      const Icon(Iconsax.star, size: 16, color: Color(0xFFD97706)),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Custom Package Management',
-                    style: TextStyle(fontFamily: 'Outfit', fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xFF92400E)),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'As an approved Advanced Trainer, you can set your own prices, session counts, and validities. Every package requires Admin approval before it is published to clients. Existing client purchases are always protected.',
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: 12,
-                      color: Color(0xFFB45309),
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _buildHybridOverviewCard(isAdvanced: true),
             const SizedBox(height: 18),
 
             // Status Filter Chips
@@ -945,23 +918,36 @@ class _TrainerPackageManagementScreenState extends State<TrainerPackageManagemen
   }
 
   Widget _buildMetricColumn(String label, String value, {bool isHighlight = false}) {
-    return Column(
-      children: [
-        Text(
-          label,
-          style: const TextStyle(fontFamily: 'Outfit', fontSize: 10, color: _kGrey),
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Column(
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: const TextStyle(fontFamily: 'Outfit', fontSize: 10, color: _kGrey),
+              ),
+            ),
+            const SizedBox(height: 3),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                value,
+                maxLines: 1,
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: isHighlight ? 14 : 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: _kDark,
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 3),
-        Text(
-          value,
-          style: TextStyle(
-            fontFamily: 'Outfit',
-            fontSize: isHighlight ? 14 : 12.5,
-            fontWeight: FontWeight.w600,
-            color: _kDark,
-          ),
-        ),
-      ],
+      ),
     );
   }
 

@@ -181,7 +181,7 @@ void main() {
       expect(find.byType(TextFormField), findsNothing);
     });
 
-    testWidgets('TrainerRegisterScreen(fromUnifiedGetIn: true) shows direct Submit Coach Application on Step 2', (tester) async {
+    testWidgets('TrainerRegisterScreen(fromUnifiedGetIn: true) shows direct Submit Coach Application on Step 3', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -197,10 +197,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final fields = find.byType(TextFormField);
-      await tester.enterText(fields.at(0), 'Ayan Shaikh');
-      await tester.enterText(fields.at(1), '25');
-      await tester.enterText(fields.at(2), '4');
+      final step1Fields = find.byType(TextFormField);
+      await tester.enterText(step1Fields.at(0), 'Ayan Shaikh');
+      await tester.enterText(step1Fields.at(1), '9876543210');
+      await tester.enterText(step1Fields.at(2), '25');
+      await tester.enterText(step1Fields.at(3), '4');
+      await tester.enterText(
+        step1Fields.at(4),
+        'Dedicated personal home trainer for fat loss and strength.',
+      );
       await tester.tap(find.text('Male'));
       await tester.pumpAndSettle();
 
@@ -208,7 +213,13 @@ void main() {
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
 
-      expect(find.text('STEP 2 OF 2'), findsOneWidget);
+      final step2Fields = find.byType(TextFormField);
+      await tester.enterText(step2Fields.at(0), 'Kalyani Nagar, Pune');
+      await tester.ensureVisible(find.text('Review & Preview'));
+      await tester.tap(find.text('Review & Preview'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Step 3 of 3'), findsOneWidget);
       expect(find.text('Submit Coach Application'), findsOneWidget);
       expect(find.text('Log in'), findsNothing);
     });

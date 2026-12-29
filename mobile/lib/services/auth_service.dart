@@ -16,6 +16,7 @@ import 'client_settings_service.dart';
 import 'credit_service.dart';
 import 'email_otp_service.dart';
 import 'firestore_service.dart';
+import 'location_service.dart';
 import 'notification_service.dart';
 import 'review_service.dart';
 import 'storage_service.dart';
@@ -152,6 +153,9 @@ class AuthService {
     List<String>? specialties,
     List<String>? workingDays,
     String? workingHours,
+    String? bio,
+    String? serviceArea,
+    int? hourlyRate,
     File? selfieFile,
     String? photoUrl,
   }) async {
@@ -329,6 +333,11 @@ class AuthService {
           final effectiveTrainsPref =
               trainsGenderPreference ?? TrainsGenderPreference.anyone;
 
+          final cleanBio = bio?.trim();
+          final cleanServiceArea = serviceArea?.trim();
+          final resolvedCityId = _resolveCityIdForArea(cleanServiceArea);
+          final resolvedHourlyRate = _sanitizeTrainerHourlyRate(hourlyRate);
+
           batch.set(
             _firestore.collection(FirestoreCollections.trainerProfiles).doc(user.uid),
             {
@@ -336,6 +345,8 @@ class AuthService {
               'fullName': cleanName,
               'displayName': cleanName,
               'displayTitle': 'Trainer - $cleanName',
+              if (cleanPhone != null && cleanPhone.isNotEmpty)
+                'phoneNumber': cleanPhone,
               if (resolvedPhotoUrl != null && resolvedPhotoUrl.isNotEmpty)
                 'photoUrl': resolvedPhotoUrl,
               'age': ?age,
@@ -343,10 +354,14 @@ class AuthService {
               'trainsGenderPreference': effectiveTrainsPref.toFirestore(),
               'verificationStatus': 'PENDING',
               'experienceYears': experienceYears ?? 0.0,
+              if (cleanBio != null && cleanBio.isNotEmpty) 'bio': cleanBio,
+              if (cleanServiceArea != null && cleanServiceArea.isNotEmpty)
+                'serviceAreas': <String>[cleanServiceArea],
+              'cityId': resolvedCityId,
               'specialties': effectiveSpecialties,
               'workingDays': effectiveWorkingDays,
               'workingHours': effectiveWorkingHours,
-              'hourlyRate': 500,
+              'hourlyRate': resolvedHourlyRate,
               'isActive': false,
               'ratingAvg': 0.0,
               'totalReviews': 0,
@@ -1153,6 +1168,23 @@ class AuthService {
     await batch.commit();
   }
 
+  String _resolveCityIdForArea(String? serviceArea) {
+    final lower = serviceArea?.trim().toLowerCase() ?? '';
+    if (lower.isNotEmpty) {
+      for (final city in LocationService.instance.allCities) {
+        if (lower.contains(city.name.toLowerCase())) {
+          return city.id;
+        }
+      }
+    }
+    return LocationService.instance.currentCityId;
+  }
+
+  int _sanitizeTrainerHourlyRate(int? hourlyRate) {
+    if (hourlyRate == null || hourlyRate <= 0) return 500;
+    return hourlyRate.clamp(300, 10000);
+  }
+
   /// Creates or updates a trainer hiring request in Firestore (used after Google Sign-Up
   /// or pre-signup onboarding) with PENDING verification status for Super Admin review.
   Future<void> initializeTrainerHiringRequest({
@@ -1166,6 +1198,10 @@ class AuthService {
     List<String>? specialties,
     List<String>? workingDays,
     String? workingHours,
+    String? phoneNumber,
+    String? bio,
+    String? serviceArea,
+    int? hourlyRate,
     File? selfieFile,
     String? photoUrl,
   }) async {
@@ -1193,6 +1229,13 @@ class AuthService {
     final userSnap = await userRef.get();
     final trainerSnap = await trainerProfileRef.get();
     final cleanName = name.trim();
+    final cleanPhone = (phoneNumber != null && phoneNumber.trim().isNotEmpty)
+        ? Validators.sanitizePhone(phoneNumber)
+        : null;
+    final cleanBio = bio?.trim();
+    final cleanServiceArea = serviceArea?.trim();
+    final resolvedCityId = _resolveCityIdForArea(cleanServiceArea);
+    final resolvedHourlyRate = _sanitizeTrainerHourlyRate(hourlyRate);
 
     final batch = _firestore.batch();
 
@@ -1204,6 +1247,7 @@ class AuthService {
         'uid': uid,
         if (authEmail.isNotEmpty) 'email': authEmail,
         if (effectiveUserPhoto.isNotEmpty) 'photoUrl': effectiveUserPhoto,
+        if (cleanPhone != null && cleanPhone.isNotEmpty) 'phoneNumber': cleanPhone,
         'role': 'TRAINER',
         'displayName': cleanName,
         'displayTitle': 'Trainer - $cleanName',
@@ -1219,6 +1263,7 @@ class AuthService {
     } else {
       batch.set(userRef, {
         'displayName': cleanName,
+        if (cleanPhone != null && cleanPhone.isNotEmpty) 'phoneNumber': cleanPhone,
         'age': age,
         if (gender != null) 'gender': gender.toFirestore(),
         if (resolvedPhotoUrl != null && resolvedPhotoUrl.isNotEmpty)
@@ -1253,16 +1298,21 @@ class AuthService {
         'fullName': cleanName,
         'displayName': cleanName,
         'displayTitle': 'Trainer - $cleanName',
+        if (cleanPhone != null && cleanPhone.isNotEmpty) 'phoneNumber': cleanPhone,
         if (fallbackProfilePhoto.isNotEmpty) 'photoUrl': fallbackProfilePhoto,
         'age': age,
         if (gender != null) 'gender': gender.toFirestore(),
         'trainsGenderPreference': effectiveTrainsPref.toFirestore(),
         'experienceYears': experienceYears,
+        if (cleanBio != null && cleanBio.isNotEmpty) 'bio': cleanBio,
+        if (cleanServiceArea != null && cleanServiceArea.isNotEmpty)
+          'serviceAreas': <String>[cleanServiceArea],
+        'cityId': resolvedCityId,
         'verificationStatus': 'PENDING',
         'specialties': effectiveSpecialties,
         'workingDays': effectiveWorkingDays,
         'workingHours': effectiveWorkingHours,
-        'hourlyRate': 500,
+        'hourlyRate': resolvedHourlyRate,
         'isActive': false,
         'ratingAvg': 0.0,
         'totalReviews': 0,
@@ -1278,10 +1328,17 @@ class AuthService {
         'fullName': cleanName,
         'displayName': cleanName,
         'displayTitle': 'Trainer - $cleanName',
+        if (cleanPhone != null && cleanPhone.isNotEmpty) 'phoneNumber': cleanPhone,
         if (resolvedPhotoUrl != null && resolvedPhotoUrl.isNotEmpty)
           'photoUrl': resolvedPhotoUrl,
         'age': age,
         'experienceYears': experienceYears,
+        if (cleanBio != null && cleanBio.isNotEmpty) 'bio': cleanBio,
+        if (cleanServiceArea != null && cleanServiceArea.isNotEmpty) ...{
+          'serviceAreas': <String>[cleanServiceArea],
+          'cityId': resolvedCityId,
+        },
+        if (hourlyRate != null && hourlyRate > 0) 'hourlyRate': resolvedHourlyRate,
         if (gender != null) 'gender': gender.toFirestore(),
         if (trainsGenderPreference != null || existing['trainsGenderPreference'] == null)
           'trainsGenderPreference': effectiveTrainsPref.toFirestore(),

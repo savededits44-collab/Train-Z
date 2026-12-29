@@ -21,6 +21,9 @@ class TrainerCategorySelectionScreen extends StatefulWidget {
   final List<String>? specialties;
   final List<String>? workingDays;
   final String? workingHours;
+  final String? bio;
+  final String? serviceArea;
+  final int? hourlyRate;
   final File? selfieFile;
 
   const TrainerCategorySelectionScreen({
@@ -37,6 +40,9 @@ class TrainerCategorySelectionScreen extends StatefulWidget {
     this.specialties,
     this.workingDays,
     this.workingHours,
+    this.bio,
+    this.serviceArea,
+    this.hourlyRate,
     this.selfieFile,
   });
 
@@ -129,6 +135,9 @@ class _TrainerCategorySelectionScreenState
             specialties: widget.specialties,
             workingDays: widget.workingDays,
             workingHours: widget.workingHours,
+            bio: widget.bio,
+            serviceArea: widget.serviceArea,
+            hourlyRate: widget.hourlyRate,
             selfieFile: widget.selfieFile,
           );
 
