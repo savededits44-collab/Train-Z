@@ -772,6 +772,204 @@ async function main() {
     );
   });
 
+  await test('10e. fixed_broadcasts Pay-After-Session confirms RESERVED -> CONFIRMED, blocks fake PAID, unlocks chat & completion', async () => {
+    await fsRequest('PATCH', 'fixed_broadcasts/fb_paylater', {
+      token: 'ADMIN_BYPASS',
+      data: {
+        id: 'fb_paylater',
+        clientId: 'client1',
+        trainerId: 'trainer1',
+        status: 'RESERVED',
+        paymentStatus: 'PENDING',
+        flowType: 'FIXED_PLAN_BROADCAST',
+        clientGender: 'MALE',
+        packageId: 'plan_1_month',
+        packagePrice: 10799,
+        sessionsCount: 26,
+        validityDays: 30,
+        area: 'Baner',
+        city: 'Pune',
+      },
+    });
+
+    // Forging PAID or COMPLETED directly from client must fail
+    expectDenied(
+      await fsRequest('PATCH', 'fixed_broadcasts/fb_paylater?updateMask.fieldPaths=status&updateMask.fieldPaths=paymentStatus', {
+        token: tokClient,
+        data: { status: 'CONFIRMED', paymentStatus: 'PAID' },
+      }),
+      'client cannot forge PAID paymentStatus'
+    );
+
+    // Valid Pay-After-Session confirmation unlocks exact address & completes booking
+    expectAllowed(
+      await fsRequest(
+        'PATCH',
+        'fixed_broadcasts/fb_paylater?updateMask.fieldPaths=status&updateMask.fieldPaths=paymentStatus&updateMask.fieldPaths=paymentMethod&updateMask.fieldPaths=exactAddress&updateMask.fieldPaths=clientName&updateMask.fieldPaths=clientPhone',
+        {
+          token: tokClient,
+          data: {
+            status: 'CONFIRMED',
+            paymentStatus: 'PAY_AFTER_SESSION',
+            paymentMethod: 'PAY_AFTER_SESSION',
+            exactAddress: 'Flat 302, Baner Road, Pune',
+            clientName: 'Aarav Patel',
+            clientPhone: '+919800000001',
+          },
+        }
+      ),
+      'client confirms broadcast with PAY_AFTER_SESSION'
+    );
+
+    // Chat room creation succeeds for confirmed broadcast
+    expectAllowed(
+      await fsRequest('PATCH', 'conversations/conv_fb_ok', {
+        token: tokClient,
+        data: {
+          bookingId: 'fb_paylater',
+          clientId: 'client1',
+          trainerId: 'trainer1',
+        },
+      }),
+      'chat allowed after broadcast confirmed'
+    );
+
+    // Assigned coach can mark confirmed broadcast completed
+    expectAllowed(
+      await fsRequest('PATCH', 'fixed_broadcasts/fb_paylater?updateMask.fieldPaths=status&updateMask.fieldPaths=sessionsCompleted', {
+        token: tokTrainer,
+        data: { status: 'COMPLETED', sessionsCompleted: 1 },
+      }),
+      'assigned coach completes confirmed broadcast'
+    );
+  });
+
+  await test('10f. direct_requests Choose Specific Coach lifecycle: create -> target coach accept -> client Pay-After-Session -> chat -> complete', async () => {
+    // Client cannot create direct request targeting a pending trainer
+    expectDenied(
+      await fsRequest('PATCH', 'direct_requests/dr_pending', {
+        token: tokClient,
+        data: {
+          id: 'dr_pending',
+          clientId: 'client1',
+          trainerId: 'trainer_pending',
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+          flowType: 'DIRECT_SPECIFIC_COACH',
+          packageId: 'plan_1_week',
+          packagePrice: 2799,
+          sessionsCount: 6,
+          validityDays: 7,
+        },
+      }),
+      'client cannot direct-book pending trainer'
+    );
+
+    // Client cannot embed exactAddress pre-confirmation
+    expectDenied(
+      await fsRequest('PATCH', 'direct_requests/dr_pii', {
+        token: tokClient,
+        data: {
+          id: 'dr_pii',
+          clientId: 'client1',
+          trainerId: 'trainer1',
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+          flowType: 'DIRECT_SPECIFIC_COACH',
+          packageId: 'plan_1_week',
+          packagePrice: 2799,
+          sessionsCount: 6,
+          validityDays: 7,
+          exactAddress: 'Secret House 12',
+        },
+      }),
+      'direct_requests forbids pre-confirm PII'
+    );
+
+    // Client creates privacy-safe direct request to Approved Coach1
+    expectAllowed(
+      await fsRequest('PATCH', 'direct_requests/dr_ok', {
+        token: tokClient,
+        data: {
+          id: 'dr_ok',
+          clientId: 'client1',
+          trainerId: 'trainer1',
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+          flowType: 'DIRECT_SPECIFIC_COACH',
+          packageId: 'plan_1_week',
+          packagePrice: 2799,
+          sessionsCount: 6,
+          validityDays: 7,
+          area: 'Baner',
+          city: 'Pune',
+        },
+      }),
+      'client creates privacy-safe direct_requests doc'
+    );
+
+    // Other trainer2 cannot read or accept another coach direct request
+    expectDenied(await fsRequest('GET', 'direct_requests/dr_ok', { token: tokTrainer2 }), 'non-target trainer read denied');
+    expectDenied(
+      await fsRequest('PATCH', 'direct_requests/dr_ok?updateMask.fieldPaths=status', {
+        token: tokTrainer2,
+        data: { status: 'RESERVED' },
+      }),
+      'non-target trainer accept denied'
+    );
+
+    // Target Coach1 accepts -> RESERVED
+    expectAllowed(
+      await fsRequest('PATCH', 'direct_requests/dr_ok?updateMask.fieldPaths=status', {
+        token: tokTrainer,
+        data: { status: 'RESERVED' },
+      }),
+      'target coach1 accepts direct request'
+    );
+
+    // Client confirms Pay-After-Session -> CONFIRMED
+    expectAllowed(
+      await fsRequest(
+        'PATCH',
+        'direct_requests/dr_ok?updateMask.fieldPaths=status&updateMask.fieldPaths=paymentStatus&updateMask.fieldPaths=exactAddress',
+        {
+          token: tokClient,
+          data: {
+            status: 'CONFIRMED',
+            paymentStatus: 'PAY_AFTER_SESSION',
+            exactAddress: 'Flat 101, Kalyani Nagar, Pune',
+          },
+        }
+      ),
+      'client confirms direct request with PAY_AFTER_SESSION'
+    );
+
+    // Admin reads direct request on Admin Web
+    expectAllowed(await fsRequest('GET', 'direct_requests/dr_ok', { token: tokRealAdmin }), 'admin reads direct request');
+
+    // Chat allowed for confirmed direct request
+    expectAllowed(
+      await fsRequest('PATCH', 'conversations/conv_dr_ok', {
+        token: tokTrainer,
+        data: {
+          bookingId: 'dr_ok',
+          clientId: 'client1',
+          trainerId: 'trainer1',
+        },
+      }),
+      'chat allowed for confirmed direct request'
+    );
+
+    // Coach1 completes session
+    expectAllowed(
+      await fsRequest('PATCH', 'direct_requests/dr_ok?updateMask.fieldPaths=status', {
+        token: tokTrainer,
+        data: { status: 'COMPLETED' },
+      }),
+      'coach1 completes direct request'
+    );
+  });
+
   console.log(`\nALL ${passed} STEP 1 SECURITY EMULATOR TESTS PASSED!`);
 }
 

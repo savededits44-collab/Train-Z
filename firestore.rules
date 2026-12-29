@@ -55,17 +55,38 @@ service cloud.firestore {
     // shared by the exact client and trainer.
     function hasAcceptedBooking(bookingId, clientId, trainerId) {
       return bookingId is string &&
-        bookingId.size() > 0 &&
-        exists(/databases/$(database)/documents/bookings/$(bookingId)) &&
-        get(/databases/$(database)/documents/bookings/$(bookingId)).data.clientId == clientId &&
-        get(/databases/$(database)/documents/bookings/$(bookingId)).data.trainerId == trainerId &&
-        get(/databases/$(database)/documents/bookings/$(bookingId)).data.status in [
-          'ACCEPTED',
-          'CONFIRMED',
-          'AWAITING_PAYMENT',
-          'IN_PROGRESS',
-          'COMPLETED'
-        ];
+        bookingId.size() > 0 && (
+          (
+            exists(/databases/$(database)/documents/bookings/$(bookingId)) &&
+            get(/databases/$(database)/documents/bookings/$(bookingId)).data.clientId == clientId &&
+            get(/databases/$(database)/documents/bookings/$(bookingId)).data.trainerId == trainerId &&
+            get(/databases/$(database)/documents/bookings/$(bookingId)).data.status in [
+              'ACCEPTED',
+              'CONFIRMED',
+              'AWAITING_PAYMENT',
+              'IN_PROGRESS',
+              'COMPLETED'
+            ]
+          ) ||
+          (
+            exists(/databases/$(database)/documents/fixed_broadcasts/$(bookingId)) &&
+            get(/databases/$(database)/documents/fixed_broadcasts/$(bookingId)).data.clientId == clientId &&
+            get(/databases/$(database)/documents/fixed_broadcasts/$(bookingId)).data.trainerId == trainerId &&
+            get(/databases/$(database)/documents/fixed_broadcasts/$(bookingId)).data.status in [
+              'CONFIRMED',
+              'COMPLETED'
+            ]
+          ) ||
+          (
+            exists(/databases/$(database)/documents/direct_requests/$(bookingId)) &&
+            get(/databases/$(database)/documents/direct_requests/$(bookingId)).data.clientId == clientId &&
+            get(/databases/$(database)/documents/direct_requests/$(bookingId)).data.trainerId == trainerId &&
+            get(/databases/$(database)/documents/direct_requests/$(bookingId)).data.status in [
+              'CONFIRMED',
+              'COMPLETED'
+            ]
+          )
+        );
     }
 
     function isApprovedActiveTrainerForGender(requiredGender) {
@@ -443,15 +464,172 @@ service cloud.firestore {
             request.resource.data.declinedTrainerIds.hasAll(resource.data.get('declinedTrainerIds', [])) &&
             request.resource.data.declinedTrainerIds.hasAny([request.auth.uid])
           ) ||
-          // 3) Client cancellation of their own open/reserved unpaid broadcast
+          // 3) Client cancellation of their own open/reserved/pay-after-session broadcast
           (
             resource.data.clientId == request.auth.uid &&
-            resource.data.status in ['PENDING', 'RESERVED'] &&
-            request.resource.data.status == 'CANCELLED' &&
+            resource.data.status in ['PENDING', 'RESERVED', 'CONFIRMED'] &&
+            request.resource.data.status in ['CANCELLED', 'CANCELLED_CLIENT_EARLY'] &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'status',
               'cancellationReason',
               'cancelledAt',
+              'updatedAt'
+            ])
+          ) ||
+          // 4) Client Pay-After-Session confirmation after a trainer claimed the broadcast
+          (
+            resource.data.clientId == request.auth.uid &&
+            resource.data.status == 'RESERVED' &&
+            resource.data.trainerId is string &&
+            resource.data.trainerId.size() > 0 &&
+            request.resource.data.status == 'CONFIRMED' &&
+            request.resource.data.paymentStatus == 'PAY_AFTER_SESSION' &&
+            request.resource.data.trainerId == resource.data.trainerId &&
+            request.resource.data.packagePrice == resource.data.packagePrice &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status',
+              'paymentStatus',
+              'paymentMethod',
+              'confirmedAt',
+              'clientName',
+              'clientPhone',
+              'exactAddress',
+              'workoutLocation',
+              'updatedAt'
+            ])
+          ) ||
+          // 5) Assigned coach completes or cancels a confirmed session
+          (
+            resource.data.trainerId == request.auth.uid &&
+            resource.data.status == 'CONFIRMED' &&
+            request.resource.data.status in ['COMPLETED', 'CANCELLED_TRAINER'] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status',
+              'completedAt',
+              'completedBy',
+              'sessionsCompleted',
+              'cancellationReason',
+              'cancelledAt',
+              'notes',
+              'updatedAt'
+            ])
+          )
+        )
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // 6D. direct_requests Collection (Spark-free Choose Specific Coach Bookings)
+    //     Privacy-safe pre-confirmation; strict client/target-trainer lifecycle.
+    // ─────────────────────────────────────────────────────────────────────────
+    match /direct_requests/{requestId} {
+      allow read: if isAdmin() || (
+        isActiveCaller() && (
+          resource.data.clientId == request.auth.uid ||
+          resource.data.trainerId == request.auth.uid
+        )
+      );
+
+      allow create: if isAdmin() || (
+        isActiveCaller() &&
+        isClient() &&
+        request.resource.data.clientId == request.auth.uid &&
+        request.resource.data.trainerId is string &&
+        request.resource.data.trainerId.size() > 0 &&
+        exists(/databases/$(database)/documents/trainer_profiles/$(request.resource.data.trainerId)) &&
+        get(/databases/$(database)/documents/trainer_profiles/$(request.resource.data.trainerId)).data.verificationStatus == 'APPROVED' &&
+        get(/databases/$(database)/documents/trainer_profiles/$(request.resource.data.trainerId)).data.isActive == true &&
+        request.resource.data.status == 'PENDING' &&
+        request.resource.data.paymentStatus == 'PENDING' &&
+        request.resource.data.flowType == 'DIRECT_SPECIFIC_COACH' &&
+        request.resource.data.packageId is string &&
+        request.resource.data.packageId.size() > 0 &&
+        request.resource.data.packagePrice is int &&
+        request.resource.data.packagePrice > 0 &&
+        request.resource.data.sessionsCount is int &&
+        request.resource.data.sessionsCount > 0 &&
+        request.resource.data.validityDays is int &&
+        request.resource.data.validityDays > 0 &&
+        !('clientPhone' in request.resource.data) &&
+        !('clientName' in request.resource.data) &&
+        !('clientEmail' in request.resource.data) &&
+        !('exactAddress' in request.resource.data)
+      );
+
+      allow update: if isAdmin() || (
+        isActiveCaller() && (
+          // 1) Target approved trainer accepts -> 15m hold (RESERVED)
+          (
+            resource.data.trainerId == request.auth.uid &&
+            resource.data.status == 'PENDING' &&
+            request.resource.data.status == 'RESERVED' &&
+            request.resource.data.paymentStatus == 'PENDING' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status',
+              'reservedAt',
+              'expiresAt',
+              'updatedAt'
+            ])
+          ) ||
+          // 2) Target trainer declines request
+          (
+            resource.data.trainerId == request.auth.uid &&
+            resource.data.status == 'PENDING' &&
+            request.resource.data.status == 'REJECTED' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status',
+              'cancellationReason',
+              'notes',
+              'updatedAt'
+            ])
+          ) ||
+          // 3) Client confirms Pay-After-Session after coach accepted
+          (
+            resource.data.clientId == request.auth.uid &&
+            resource.data.status == 'RESERVED' &&
+            request.resource.data.status == 'CONFIRMED' &&
+            request.resource.data.paymentStatus == 'PAY_AFTER_SESSION' &&
+            request.resource.data.trainerId == resource.data.trainerId &&
+            request.resource.data.packagePrice == resource.data.packagePrice &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status',
+              'paymentStatus',
+              'paymentMethod',
+              'confirmedAt',
+              'clientName',
+              'clientPhone',
+              'exactAddress',
+              'workoutLocation',
+              'updatedAt'
+            ])
+          ) ||
+          // 4) Client cancels before/after pay-after-session confirmation
+          (
+            resource.data.clientId == request.auth.uid &&
+            resource.data.status in ['PENDING', 'RESERVED', 'CONFIRMED'] &&
+            request.resource.data.status in ['CANCELLED', 'CANCELLED_CLIENT_EARLY'] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status',
+              'cancellationReason',
+              'cancelledAt',
+              'updatedAt'
+            ])
+          ) ||
+          // 5) Assigned trainer completes or cancels confirmed session
+          (
+            resource.data.trainerId == request.auth.uid &&
+            resource.data.status == 'CONFIRMED' &&
+            request.resource.data.status in ['COMPLETED', 'CANCELLED_TRAINER'] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status',
+              'completedAt',
+              'completedBy',
+              'sessionsCompleted',
+              'cancellationReason',
+              'cancelledAt',
+              'notes',
               'updatedAt'
             ])
           )

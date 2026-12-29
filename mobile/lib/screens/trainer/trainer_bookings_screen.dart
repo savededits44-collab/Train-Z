@@ -423,7 +423,7 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '${req.publicAreaLabel} · Details shared after client pays',
+                  '${req.publicAreaLabel} · Exact address shared once confirmed',
                   style: const TextStyle(
                     fontFamily: 'Outfit',
                     fontSize: 11.5,

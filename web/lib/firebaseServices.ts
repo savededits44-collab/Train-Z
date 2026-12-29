@@ -866,13 +866,26 @@ function mapBookingStatusToMobile(webStatus: Booking['status']): string {
 
 export const saveBookingToFirestore = async (booking: Booking) => {
   if (!db || !isFirebaseConfigured()) return;
+  const mobileStatus = mapBookingStatusToMobile(booking.status);
+  const statusUpdate = {
+    status: mobileStatus,
+    webStatus: booking.status,
+    updatedAt: new Date().toISOString(),
+  };
+
+  for (const col of ['fixed_broadcasts', 'direct_requests']) {
+    const ref = doc(db, col, booking.id);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await setDoc(ref, statusUpdate, { merge: true });
+      return;
+    }
+  }
+
   const docRef = doc(db, COLLECTIONS.BOOKINGS, booking.id);
   const data = {
     ...booking,
-    // Keep Mobile App `BookingStatus` in sync without clobbering mobile-specific fields
-    status: mapBookingStatusToMobile(booking.status),
-    webStatus: booking.status,
-    updatedAt: new Date().toISOString(),
+    ...statusUpdate,
   };
   await setDoc(docRef, data, { merge: true });
 };
@@ -882,6 +895,7 @@ export const deleteBookingFromFirestore = async (id: string) => {
   await Promise.allSettled([
     deleteDoc(doc(db, COLLECTIONS.BOOKINGS, id)),
     deleteDoc(doc(db, 'fixed_broadcasts', id)),
+    deleteDoc(doc(db, 'direct_requests', id)),
   ]);
 };
 
@@ -954,9 +968,11 @@ export const subscribeToBookings = (callback: (bookings: Booking[]) => void): Un
   if (!db || !isFirebaseConfigured()) return null;
   let primaryBookings: Record<string, Booking> = {};
   let broadcastBookings: Record<string, Booking> = {};
+  let directBookings: Record<string, Booking> = {};
 
   const emitMerged = () => {
     const mergedById: Record<string, Booking> = {
+      ...directBookings,
       ...broadcastBookings,
       ...primaryBookings,
     };
@@ -1003,9 +1019,26 @@ export const subscribeToBookings = (callback: (bookings: Booking[]) => void): Un
     }
   );
 
+  const unsubDirect = onSnapshot(
+    collection(db, 'direct_requests'),
+    (snapshot) => {
+      const next: Record<string, Booking> = {};
+      snapshot.forEach((docSnap) => {
+        const mapped = mapFirestoreBookingDoc(docSnap.id, docSnap.data() as Record<string, unknown>, false);
+        next[mapped.id] = mapped;
+      });
+      directBookings = next;
+      emitMerged();
+    },
+    (err) => {
+      console.warn('Firestore direct_requests listener notice:', err);
+    }
+  );
+
   return () => {
     unsubPrimary();
     unsubBroadcasts();
+    unsubDirect();
   };
 };
 

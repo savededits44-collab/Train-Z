@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../../core/config/auth_config.dart';
 import '../../../../services/firestore_service.dart';
 import '../../../../services/review_service.dart';
 import '../../../../shared/models/booking_model.dart';
@@ -341,7 +342,9 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Coach Accepted • Pay within 15 Minutes',
+                  AuthConfig.onlinePaymentsEnabled
+                      ? 'Coach Accepted • Pay within 15 Minutes'
+                      : 'Coach Accepted • Confirm Within 15 Minutes',
                   style: TextStyle(
                     fontFamily: 'Outfit',
                     fontSize: (13.0 * sf).clamp(12.0, 14.5),
@@ -351,7 +354,9 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'Your session slot at ${_currentBooking.displayGymName} is temporarily reserved. Complete payment to confirm your booking and lock in your coach.',
+                  AuthConfig.onlinePaymentsEnabled
+                      ? 'Your session slot at ${_currentBooking.displayGymName} is temporarily reserved. Complete payment to confirm your booking and lock in your coach.'
+                      : 'Your session slot at ${_currentBooking.displayGymName} is temporarily reserved. Confirm now to lock in your coach and pay after your session.',
                   style: TextStyle(
                     fontFamily: 'Outfit',
                     fontSize: (11.0 * sf).clamp(10.0, 12.0),
@@ -1418,20 +1423,27 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
   Widget _buildPaymentStatusChip(BookingModel booking) {
     final isPaid = booking.paymentStatus == PaymentStatus.completed ||
         booking.paymentStatus == PaymentStatus.success;
+    final isPayLater = booking.paymentStatus == PaymentStatus.payAfterSession;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: isPaid ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
+        color: isPaid || isPayLater
+            ? const Color(0xFFDCFCE7)
+            : const Color(0xFFFEF3C7),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
-        isPaid ? 'Paid & Verified' : 'Pending Payment',
+        isPaid
+            ? 'Paid & Verified'
+            : (isPayLater ? 'Pay After Session' : 'Pending Confirmation'),
         style: TextStyle(
           fontFamily: 'Outfit',
           fontSize: 10.5,
           fontWeight: FontWeight.w600,
-          color: isPaid ? const Color(0xFF16A34A) : const Color(0xFFD97706),
+          color: isPaid || isPayLater
+              ? const Color(0xFF16A34A)
+              : const Color(0xFFD97706),
         ),
       ),
     );
@@ -1458,9 +1470,17 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
                 ),
               );
             },
-            icon: const Icon(Iconsax.card_tick, size: 18, color: kDark),
+            icon: Icon(
+              AuthConfig.onlinePaymentsEnabled
+                  ? Iconsax.card_tick
+                  : Iconsax.tick_circle,
+              size: 18,
+              color: kDark,
+            ),
             label: Text(
-              'Complete Payment (₹${_currentBooking.packagePrice ?? 10799})',
+              AuthConfig.onlinePaymentsEnabled
+                  ? 'Complete Payment (₹${_currentBooking.packagePrice ?? 10799})'
+                  : 'Confirm Booking (Pay After Session)',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:trainuspro/core/config/auth_config.dart';
 import 'package:trainuspro/core/errors/app_exceptions.dart';
+import 'package:trainuspro/features/client/presentation/screens/client_booking_confirmation_screen.dart';
 import 'package:trainuspro/features/client/presentation/screens/client_my_bookings_screen.dart';
 import 'package:trainuspro/features/client/presentation/screens/client_plan_booking_flow_screen.dart';
 import 'package:trainuspro/services/booking_service.dart';
@@ -360,6 +362,158 @@ void main() {
         expect(winningTrainerBookings.first.id, created.id);
         expect(winningTrainerBookings.first.status, BookingStatus.reserved);
         expect(losingTrainerBookings, isEmpty);
+      },
+    );
+
+    test(
+      'First Coach Wins Pay-After-Session confirms RESERVED broadcast cleanly',
+      () async {
+        final created =
+            await BookingService.instance.createFixedPlanBroadcastBooking(
+          clientId: 'client_pas_1',
+          clientName: 'Riya Deshmukh',
+          clientPhone: '+919800000099',
+          clientGender: Gender.female,
+          packageId: 'plan_7_days',
+          packageName: '7 Days Transformation',
+          packagePrice: 2999,
+          sessionsCount: 7,
+          validityDays: 10,
+          sessionDate: DateTime.now().add(const Duration(days: 2)),
+          startTime: '07:00 AM',
+          endTime: '08:00 AM',
+          workoutLocation: const {
+            'addressId': 'addr_pas',
+            'label': 'Home',
+            'area': 'Kalyani Nagar',
+            'city': 'Pune',
+          },
+          cityId: 'city_pune',
+          localCandidateTrainerIds: const ['tr_win'],
+        );
+
+        await BookingService.instance.respondFixedPlanBroadcastBooking(
+          bookingId: created.id,
+          action: 'ACCEPT',
+          trainerId: 'tr_win',
+          trainerName: 'Coach Nisha',
+          trainerGender: Gender.female,
+        );
+
+        final confirmed =
+            await BookingService.instance.confirmBookingPayAfterSession(
+          bookingId: created.id,
+        );
+
+        expect(confirmed.status, BookingStatus.confirmed);
+        expect(confirmed.paymentStatus, PaymentStatus.payAfterSession);
+        expect(confirmed.hasClientPaid, isTrue);
+
+        final clientBookings =
+            await FirestoreService().streamClientBookings('client_pas_1').first;
+        final trainerBookings =
+            await BookingService.instance.streamBookingsForTrainer('tr_win').first;
+        expect(clientBookings.first.status, BookingStatus.confirmed);
+        expect(
+          clientBookings.first.paymentStatus,
+          PaymentStatus.payAfterSession,
+        );
+        expect(trainerBookings.first.status, BookingStatus.confirmed);
+      },
+    );
+
+    test(
+      'Direct Specific Coach request lifecycle syncs across client and trainer streams',
+      () async {
+        final direct = await BookingService.instance.createBookingRequest(
+          clientId: 'client_dir_1',
+          clientName: 'Kabir Mehta',
+          clientPhone: '+919811112222',
+          trainerId: 'tr_dir_1',
+          trainerName: 'Coach Arjun',
+          trainerPhotoUrl: '',
+          packageId: 'custom_1_session',
+          packageName: 'Custom Session',
+          packagePrice: 1299,
+          sessionsCount: 1,
+          validityDays: 7,
+          sessionDate: DateTime.now().add(const Duration(days: 1)),
+          startTime: '06:00 PM',
+          endTime: '07:00 PM',
+          workoutType: 'Strength Training',
+          meetingLocation: 'Baner, Pune',
+          workoutLocation: const {
+            'addressId': 'addr_dir',
+            'label': 'Home',
+            'area': 'Baner',
+            'city': 'Pune',
+          },
+          clientGender: Gender.male,
+          trainerGender: Gender.male,
+        );
+
+        await BookingService.instance.acceptBooking(direct.id);
+        final confirmed =
+            await BookingService.instance.confirmBookingPayAfterSession(
+          bookingId: direct.id,
+        );
+
+        expect(confirmed.status, BookingStatus.confirmed);
+        expect(confirmed.paymentStatus, PaymentStatus.payAfterSession);
+
+        final clientBookings =
+            await FirestoreService().streamClientBookings('client_dir_1').first;
+        final trainerBookings =
+            await BookingService.instance.streamBookingsForTrainer('tr_dir_1').first;
+
+        expect(clientBookings.length, 1);
+        expect(clientBookings.first.status, BookingStatus.confirmed);
+        expect(trainerBookings.length, 1);
+        expect(trainerBookings.first.status, BookingStatus.confirmed);
+      },
+    );
+
+    testWidgets(
+      'ClientBookingConfirmationScreen shows Pay After Session CTA when online payments disabled',
+      (tester) async {
+        expect(AuthConfig.onlinePaymentsEnabled, isFalse);
+
+        final reserved = BookingModel(
+          id: 'book_ui_pas_1',
+          clientId: 'client_ui_pas',
+          clientName: 'Riya Deshmukh',
+          trainerId: 'tr_win',
+          trainerName: 'Coach Nisha',
+          clientGender: Gender.female,
+          trainerGender: Gender.female,
+          sessionDate: DateTime.now().add(const Duration(days: 2)),
+          startTime: '07:00 AM',
+          endTime: '08:00 AM',
+          packageId: 'plan_7_days',
+          packageName: '7 Days Transformation',
+          packagePrice: 2999,
+          sessionsCount: 7,
+          validityDays: 10,
+          workoutType: '7 Days Transformation',
+          meetingLocation: 'Kalyani Nagar, Pune',
+          status: BookingStatus.reserved,
+          paymentStatus: PaymentStatus.pending,
+          expiresAt: DateTime.now().add(const Duration(minutes: 15)),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ClientBookingConfirmationScreen(booking: reserved),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text('Confirm Booking (Pay After Session)'),
+          findsOneWidget,
+        );
+        expect(find.text('Pay ₹2999 & Confirm'), findsNothing);
       },
     );
   });

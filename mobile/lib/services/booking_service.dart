@@ -10,6 +10,7 @@ import '../core/errors/app_exceptions.dart';
 import '../core/utils/stream_helpers.dart';
 import '../shared/models/booking_model.dart';
 import '../shared/models/user_model.dart';
+import 'client_address_service.dart';
 import 'client_package_service.dart';
 import 'location_service.dart';
 import 'notification_service.dart';
@@ -31,8 +32,11 @@ class BookingService extends ChangeNotifier {
     }
   }
   StreamSubscription<QuerySnapshot>? _clientSub;
+  StreamSubscription<QuerySnapshot>? _clientBroadcastSub;
+  StreamSubscription<QuerySnapshot>? _clientDirectSub;
   StreamSubscription<QuerySnapshot>? _trainerSub;
   StreamSubscription<QuerySnapshot>? _trainerBroadcastSub;
+  StreamSubscription<QuerySnapshot>? _trainerDirectSub;
   StreamSubscription<User?>? _authSub;
 
   final List<BookingModel> _bookings = [];
@@ -213,7 +217,7 @@ class BookingService extends ChangeNotifier {
     return list;
   }
 
-  /// Scoped live stream of bookings for a specific trainer (merges `bookings` and claimed `fixed_broadcasts`)
+  /// Scoped live stream of bookings for a specific trainer (merges `bookings`, `fixed_broadcasts`, and `direct_requests`)
   Stream<List<BookingModel>> streamBookingsForTrainer(String trainerId) {
     if (trainerId.isEmpty) return replayValueStream([]);
     final firestore = _firestore;
@@ -221,8 +225,10 @@ class BookingService extends ChangeNotifier {
       final listeners = <MultiStreamController<List<BookingModel>>>{};
       List<BookingModel> primaryList = const [];
       List<BookingModel> broadcastList = const [];
+      List<BookingModel> directList = const [];
       StreamSubscription<QuerySnapshot>? primarySub;
       StreamSubscription<QuerySnapshot>? broadcastSub;
+      StreamSubscription<QuerySnapshot>? directSub;
       StreamSubscription<List<BookingModel>>? localSub;
 
       List<BookingModel> merged() {
@@ -231,6 +237,9 @@ class BookingService extends ChangeNotifier {
           byId[b.id] = b;
         }
         for (final b in broadcastList) {
+          byId.putIfAbsent(b.id, () => b);
+        }
+        for (final b in directList) {
           byId.putIfAbsent(b.id, () => b);
         }
         for (final b in bookingsForTrainer(trainerId)) {
@@ -278,18 +287,35 @@ class BookingService extends ChangeNotifier {
             emit();
           },
         );
+        directSub ??= firestore
+            .collection(FirestoreCollections.directRequests)
+            .where('trainerId', isEqualTo: trainerId)
+            .snapshots()
+            .listen(
+          (snap) {
+            directList = snap.docs.map((d) => BookingModel.fromDocument(d)).toList();
+            emit();
+          },
+          onError: (err) {
+            debugPrint('Notice: Error streaming trainer direct requests: $err');
+            emit();
+          },
+        );
       }
 
       Future<void> stopUpstreamIfIdle() async {
         if (listeners.isNotEmpty) return;
         final pSub = primarySub;
         final bSub = broadcastSub;
+        final dSub = directSub;
         final lSub = localSub;
         primarySub = null;
         broadcastSub = null;
+        directSub = null;
         localSub = null;
         await pSub?.cancel();
         await bSub?.cancel();
+        await dSub?.cancel();
         await lSub?.cancel();
       }
 
@@ -394,6 +420,28 @@ class BookingService extends ChangeNotifier {
         },
       );
 
+      _clientBroadcastSub = _firestore!
+          .collection(FirestoreCollections.fixedBroadcasts)
+          .where('clientId', isEqualTo: uid)
+          .snapshots()
+          .listen(
+        _handleSnapshot,
+        onError: (err) {
+          debugPrint('Notice: BookingService client broadcast notice: $err');
+        },
+      );
+
+      _clientDirectSub = _firestore!
+          .collection(FirestoreCollections.directRequests)
+          .where('clientId', isEqualTo: uid)
+          .snapshots()
+          .listen(
+        _handleSnapshot,
+        onError: (err) {
+          debugPrint('Notice: BookingService client direct notice: $err');
+        },
+      );
+
       // Scoped Trainer bookings listener (satisfies rule: resource.data.trainerId == request.auth.uid)
       _trainerSub = _firestore!
           .collection(FirestoreCollections.bookings)
@@ -415,6 +463,18 @@ class BookingService extends ChangeNotifier {
         _handleSnapshot,
         onError: (err) {
           debugPrint('Notice: BookingService trainer broadcast stream notice: $err');
+        },
+      );
+
+      // Scoped Trainer Direct Specific Coach requests listener
+      _trainerDirectSub = _firestore!
+          .collection(FirestoreCollections.directRequests)
+          .where('trainerId', isEqualTo: uid)
+          .snapshots()
+          .listen(
+        _handleSnapshot,
+        onError: (err) {
+          debugPrint('Notice: BookingService trainer direct stream notice: $err');
         },
       );
     } catch (e) {
@@ -528,10 +588,16 @@ class BookingService extends ChangeNotifier {
   void _cancelFirestoreSubs() {
     _clientSub?.cancel();
     _clientSub = null;
+    _clientBroadcastSub?.cancel();
+    _clientBroadcastSub = null;
+    _clientDirectSub?.cancel();
+    _clientDirectSub = null;
     _trainerSub?.cancel();
     _trainerSub = null;
     _trainerBroadcastSub?.cancel();
     _trainerBroadcastSub = null;
+    _trainerDirectSub?.cancel();
+    _trainerDirectSub = null;
   }
 
   /// Clears in-memory bookings and active subscriptions on user sign-out to prevent data leaks
@@ -746,10 +812,77 @@ class BookingService extends ChangeNotifier {
         await _persistClientBookings(booking.clientId);
         throw AuthException(e.message ?? 'Could not create booking request.');
       }
-      // Undeployed Cloud Function (`not-found`/`unimplemented`/`unavailable`): keep local record synced
+      // Undeployed Cloud Function (`not-found`/`unimplemented`/`unavailable`): publish Spark direct request
       debugPrint('createBookingRequest Cloud Function unavailable (${e.code}): $e');
     } catch (e) {
       debugPrint('createBookingRequest Cloud Function notice: $e');
+    }
+
+    // Spark-plan free live sync for Direct Specific Coach bookings (`direct_requests`):
+    // privacy-safe (no client PII or exact address before confirmation).
+    final fs = _firestore;
+    final authUid = _currentAuthUid;
+    final effectiveClientId = booking.clientId;
+    final effectiveTrainerId = booking.trainerId.trim();
+    if (fs != null &&
+        authUid != null &&
+        authUid == effectiveClientId &&
+        effectiveTrainerId.isNotEmpty) {
+      try {
+        final directArea = usesSavedWorkoutLocation
+            ? (workoutLocation['area'] ?? '').toString().trim()
+            : '';
+        final directCity = usesSavedWorkoutLocation
+            ? (workoutLocation['city'] ?? '').toString().trim()
+            : '';
+        await fs
+            .collection(FirestoreCollections.directRequests)
+            .doc(booking.id)
+            .set(<String, dynamic>{
+          'id': booking.id,
+          'clientId': effectiveClientId,
+          'trainerId': effectiveTrainerId,
+          if (trainerName != null && trainerName.trim().isNotEmpty)
+            'trainerName': trainerName.trim(),
+          if (trainerPhotoUrl != null && trainerPhotoUrl.trim().isNotEmpty)
+            'trainerPhotoUrl': trainerPhotoUrl.trim(),
+          'clientGender': clientGender.toFirestore(),
+          'trainerGender': trainerGender.toFirestore(),
+          'packageId': booking.resolvedPackageId,
+          'planId': booking.resolvedPackageId,
+          'packageName': booking.resolvedPackageName,
+          'packagePrice': booking.packagePrice ?? 500,
+          'sessionsCount': booking.resolvedTotalSessions,
+          'totalSessions': booking.resolvedTotalSessions,
+          'validityDays': booking.resolvedTotalDays,
+          'totalPackageDays': booking.resolvedTotalDays,
+          'sessionDate': Timestamp.fromDate(sessionDate),
+          'startTime': startTime,
+          'endTime': endTime,
+          'status': 'PENDING',
+          'paymentStatus': 'PENDING',
+          'workoutType': workoutType.trim(),
+          if (directArea.isNotEmpty) 'area': directArea,
+          if (directCity.isNotEmpty) 'city': directCity,
+          'meetingLocation': effectiveLocationLabel,
+          'locationReference': effectiveLocationLabel,
+          if (usesSavedWorkoutLocation)
+            'workoutLocation': <String, dynamic>{
+              'addressId': workoutLocation['addressId'],
+              'label': 'Workout Area',
+              'area': directArea,
+              'city': directCity,
+              'isExactShared': false,
+            },
+          'trainerTravelDistanceKm': ?trainerTravelDistanceKm,
+          'flowType': 'DIRECT_SPECIFIC_COACH',
+          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      } catch (e) {
+        debugPrint('Spark direct_requests write notice: $e');
+      }
     }
 
     return booking;
@@ -1440,6 +1573,164 @@ class BookingService extends ChangeNotifier {
     });
   }
 
+  Future<DocumentReference<Map<String, dynamic>>?> _resolveSparkBookingDocRef(
+    String bookingId,
+  ) async {
+    final fs = _firestore;
+    if (fs == null || bookingId.trim().isEmpty) return null;
+    for (final col in [
+      FirestoreCollections.fixedBroadcasts,
+      FirestoreCollections.directRequests,
+    ]) {
+      final ref = fs.collection(col).doc(bookingId);
+      final snap = await ref.get();
+      if (snap.exists) return ref;
+    }
+    return null;
+  }
+
+  /// Play Store Pay-After-Session confirmation (when online Razorpay gateway is deferred).
+  /// Reveals exact address & client details strictly after confirmation (`status = CONFIRMED`).
+  Future<BookingModel> confirmBookingPayAfterSession({
+    required String bookingId,
+  }) async {
+    final idx = _bookings.indexWhere((b) => b.id == bookingId);
+    BookingModel? current = idx >= 0 ? _bookings[idx] : null;
+    final sparkRef = await _resolveSparkBookingDocRef(bookingId);
+    if (current == null && sparkRef != null) {
+      final snap = await sparkRef.get();
+      if (snap.exists) current = BookingModel.fromDocument(snap);
+    }
+    if (current == null) {
+      throw const AuthException('Booking record not found.');
+    }
+
+    String resolvedName = (current.clientName ?? '').trim();
+    String resolvedPhone = (current.clientPhone ?? '').trim();
+    String resolvedExactAddress = (current.exactAddress ?? '').trim();
+
+    final fs = _firestore;
+    final authUser = () {
+      try {
+        return FirebaseAuth.instance.currentUser;
+      } catch (_) {
+        return null;
+      }
+    }();
+    if (resolvedName.isEmpty && authUser?.displayName?.trim().isNotEmpty == true) {
+      resolvedName = authUser!.displayName!.trim();
+    }
+    if ((resolvedName.isEmpty || resolvedPhone.isEmpty) &&
+        fs != null &&
+        current.clientId.isNotEmpty) {
+      try {
+        final uSnap = await fs
+            .collection(FirestoreCollections.users)
+            .doc(current.clientId)
+            .get();
+        final uData = uSnap.data() ?? const <String, dynamic>{};
+        if (resolvedName.isEmpty) {
+          resolvedName = (uData['displayName'] ?? uData['name'] ?? '')
+              .toString()
+              .trim();
+        }
+        if (resolvedPhone.isEmpty) {
+          resolvedPhone = (uData['phoneNumber'] ?? uData['phone'] ?? '')
+              .toString()
+              .trim();
+        }
+      } catch (_) {}
+    }
+
+    Map<String, dynamic>? updatedWorkoutLocation = current.workoutLocation != null
+        ? Map<String, dynamic>.from(current.workoutLocation!)
+        : null;
+    final addressId = (updatedWorkoutLocation?['addressId'] ?? '').toString().trim();
+    if (resolvedExactAddress.isEmpty && current.clientId.isNotEmpty) {
+      try {
+        final addr = addressId.isNotEmpty
+            ? await ClientAddressService.instance.getAddressById(
+                current.clientId,
+                addressId,
+              )
+            : await ClientAddressService.instance.getDefaultAddress(
+                current.clientId,
+              );
+        if (addr != null) {
+          resolvedExactAddress = addr.fullAddress;
+          updatedWorkoutLocation = {
+            ...?updatedWorkoutLocation,
+            'addressId': addr.id,
+            'label': addr.label,
+            'area': addr.area,
+            'city': addr.city,
+            'fullAddress': addr.fullAddress,
+            'isExactShared': true,
+          };
+        }
+      } catch (_) {}
+    }
+    if (updatedWorkoutLocation != null) {
+      updatedWorkoutLocation['isExactShared'] = true;
+    }
+
+    final now = DateTime.now();
+    final updated = current.copyWith(
+      status: BookingStatus.confirmed,
+      paymentStatus: PaymentStatus.payAfterSession,
+      clientName: resolvedName.isNotEmpty ? resolvedName : current.clientName,
+      clientPhone: resolvedPhone.isNotEmpty ? resolvedPhone : current.clientPhone,
+      exactAddress:
+          resolvedExactAddress.isNotEmpty ? resolvedExactAddress : current.exactAddress,
+      workoutLocation: updatedWorkoutLocation ?? current.workoutLocation,
+      confirmedAt: now,
+      updatedAt: now,
+    );
+
+    if (idx >= 0) {
+      _bookings[idx] = updated;
+    } else {
+      _bookings.insert(0, updated);
+    }
+    _notify();
+    await _persistClientBookings(updated.clientId);
+
+    if (sparkRef != null &&
+        _currentAuthUid != null &&
+        _currentAuthUid == updated.clientId) {
+      try {
+        await sparkRef.update(<String, dynamic>{
+          'status': 'CONFIRMED',
+          'paymentStatus': 'PAY_AFTER_SESSION',
+          'paymentMethod': 'PAY_AFTER_SESSION',
+          'confirmedAt': FieldValue.serverTimestamp(),
+          if (resolvedName.isNotEmpty) 'clientName': resolvedName,
+          if (resolvedPhone.isNotEmpty) 'clientPhone': resolvedPhone,
+          if (resolvedExactAddress.isNotEmpty) 'exactAddress': resolvedExactAddress,
+          'workoutLocation': ?updatedWorkoutLocation,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      } catch (e) {
+        debugPrint('Spark confirmBookingPayAfterSession update notice: $e');
+      }
+    }
+
+    if (updated.trainerId.isNotEmpty) {
+      try {
+        await NotificationService.instance.sendNotification(
+          userId: updated.trainerId,
+          title: 'Booking Confirmed!',
+          body:
+              '${updated.displayClientName} confirmed your ${updated.resolvedPackageName} session (Pay After Session). Full address is now unlocked.',
+          type: 'BOOKING_CONFIRMED',
+          relatedId: updated.id,
+        );
+      } catch (_) {}
+    }
+
+    return updated;
+  }
+
   /// Trainer accepts a booking in real-time via `trainerAcceptBookingRequest` Cloud Function.
   Future<void> acceptBooking(String bookingId) async {
     final index = _bookings.indexWhere((b) => b.id == bookingId);
@@ -1448,10 +1739,11 @@ class BookingService extends ChangeNotifier {
 
     if (index >= 0) {
       final current = _bookings[index];
-      final isPaid = current.paymentStatus == PaymentStatus.completed;
+      final isPaid = current.paymentStatus == PaymentStatus.completed ||
+          current.paymentStatus == PaymentStatus.payAfterSession;
       final updated = current.copyWith(
         status: isPaid ? BookingStatus.confirmed : BookingStatus.reserved,
-        paymentStatus: isPaid ? PaymentStatus.completed : PaymentStatus.pending,
+        paymentStatus: isPaid ? current.paymentStatus : PaymentStatus.pending,
         reservedAt: isPaid ? null : now,
         expiresAt: isPaid ? null : expiresAt,
         updatedAt: now,
@@ -1466,6 +1758,20 @@ class BookingService extends ChangeNotifier {
           .call({'bookingId': bookingId});
     } catch (e) {
       debugPrint('trainerAcceptBookingRequest Cloud Function notice: $e');
+      try {
+        final sparkRef = await _resolveSparkBookingDocRef(bookingId);
+        if (sparkRef != null) {
+          await sparkRef.update({
+            'status': 'RESERVED',
+            'paymentStatus': 'PENDING',
+            'reservedAt': FieldValue.serverTimestamp(),
+            'expiresAt': Timestamp.fromDate(expiresAt),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        debugPrint('Spark direct_requests accept notice: $err');
+      }
     }
   }
 
@@ -1497,6 +1803,20 @@ class BookingService extends ChangeNotifier {
       });
     } catch (e) {
       debugPrint('trainerDeclineBookingRequest Cloud Function notice: $e');
+      try {
+        final sparkRef = await _resolveSparkBookingDocRef(bookingId);
+        if (sparkRef != null) {
+          await sparkRef.update({
+            'status': 'REJECTED',
+            'cancellationReason': (reason != null && reason.trim().isNotEmpty)
+                ? 'Declined by coach: ${reason.trim()}'
+                : 'Declined by coach',
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        debugPrint('Spark direct_requests reject notice: $err');
+      }
     }
   }
 
@@ -1582,7 +1902,7 @@ class BookingService extends ChangeNotifier {
       } catch (_) {}
     }
 
-    // Step 1.2: Direct writes to bookings, slot_locks, credits & notifications are blocked.
+    // Step 1.2: Direct writes to `bookings` are blocked; update Spark doc cleanly if present.
     try {
       await FirebaseFunctions.instance
           .httpsCallable('completeBookingSession')
@@ -1593,6 +1913,22 @@ class BookingService extends ChangeNotifier {
       });
     } catch (e) {
       debugPrint('completeBookingSession Cloud Function notice: $e');
+      try {
+        final sparkRef = await _resolveSparkBookingDocRef(bookingId);
+        if (sparkRef != null) {
+          await sparkRef.update({
+            'status': 'COMPLETED',
+            'completedAt': FieldValue.serverTimestamp(),
+            'completedBy': booking.trainerId,
+            'sessionsCompleted': currentCompleted + 1,
+            if (sessionNotes != null && sessionNotes.trim().isNotEmpty)
+              'notes': updated.notes,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        debugPrint('Spark booking complete notice: $err');
+      }
     }
   }
 
@@ -1604,8 +1940,10 @@ class BookingService extends ChangeNotifier {
   }) async {
     final newStatus = isTrainer ? BookingStatus.cancelledTrainer : BookingStatus.cancelledClientEarly;
     final index = _bookings.indexWhere((b) => b.id == bookingId);
+    BookingStatus? previousStatus;
     if (index >= 0) {
       final current = _bookings[index];
+      previousStatus = current.status;
       if (current.isCancelled) {
         throw StateError('Booking $bookingId is already cancelled');
       }
@@ -1630,26 +1968,25 @@ class BookingService extends ChangeNotifier {
       });
     } catch (e) {
       debugPrint('cancelBookingWithCredit Cloud Function notice: $e');
-      final fs = _firestore;
-      if (fs != null && !isTrainer) {
-        try {
-          final bRef = fs
-              .collection(FirestoreCollections.fixedBroadcasts)
-              .doc(bookingId);
-          final bSnap = await bRef.get();
-          if (bSnap.exists) {
-            await bRef.update({
-              'status': 'CANCELLED',
-              'cancellationReason': reason?.trim().isNotEmpty == true
-                  ? reason!.trim()
-                  : 'USER_CANCELLED',
-              'cancelledAt': FieldValue.serverTimestamp(),
-              'updatedAt': FieldValue.serverTimestamp(),
-            });
-          }
-        } catch (err) {
-          debugPrint('Spark fixed_broadcasts cancel notice: $err');
+      try {
+        final sparkRef = await _resolveSparkBookingDocRef(bookingId);
+        if (sparkRef != null) {
+          final sparkStatus = isTrainer
+              ? 'CANCELLED_TRAINER'
+              : (previousStatus == BookingStatus.confirmed
+                  ? 'CANCELLED_CLIENT_EARLY'
+                  : 'CANCELLED');
+          await sparkRef.update({
+            'status': sparkStatus,
+            'cancellationReason': reason?.trim().isNotEmpty == true
+                ? reason!.trim()
+                : (isTrainer ? 'TRAINER_CANCELLED' : 'USER_CANCELLED'),
+            'cancelledAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
         }
+      } catch (err) {
+        debugPrint('Spark booking cancel notice: $err');
       }
     }
   }

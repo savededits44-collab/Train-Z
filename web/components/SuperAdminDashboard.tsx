@@ -660,7 +660,9 @@ export const SuperAdminDashboard: React.FC = () => {
                         </tr>
                       ) : (
                         sortedBookings.map((b, index) => {
-                          const isPaid = (b.paymentStatus || '').toUpperCase() === 'COMPLETED';
+                          const rawPay = (b.paymentStatus || '').toUpperCase();
+                          const isPaid = rawPay === 'COMPLETED' || rawPay === 'SUCCESS';
+                          const isPayLater = rawPay === 'PAY_AFTER_SESSION';
                           return (
                             <tr key={b.id} className="hover:bg-gray-50/70 transition-colors">
                               <td className="px-4 py-3">
@@ -704,10 +706,12 @@ export const SuperAdminDashboard: React.FC = () => {
                                         className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
                                           isPaid
                                             ? 'bg-emerald-50 text-emerald-700'
-                                            : 'bg-amber-50 text-amber-700'
+                                            : isPayLater
+                                              ? 'bg-blue-50 text-blue-700'
+                                              : 'bg-amber-50 text-amber-700'
                                         }`}
                                       >
-                                        {isPaid ? 'Paid' : 'Payment Pending'}
+                                        {isPaid ? 'Paid' : isPayLater ? 'Pay After Session' : 'Payment Pending'}
                                       </span>
                                       {b.clientPhone && (
                                         <span className="text-[10px] text-gray-400 truncate">{b.clientPhone}</span>

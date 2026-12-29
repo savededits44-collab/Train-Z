@@ -13,6 +13,7 @@ class FirestoreCollections {
   static const String bookings = 'bookings';
   static const String bookingRequests = 'booking_requests';
   static const String fixedBroadcasts = 'fixed_broadcasts';
+  static const String directRequests = 'direct_requests';
   static const String payments = 'payments';
   static const String refunds = 'refunds';
   static const String sessionCredits = 'session_credits';

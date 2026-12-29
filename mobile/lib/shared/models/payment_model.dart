@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 enum PaymentStatus {
   initiated,
   pending,
+  payAfterSession,
   completed,
   success,
   failed,
@@ -15,6 +16,8 @@ enum PaymentStatus {
         return 'INITIATED';
       case PaymentStatus.pending:
         return 'PENDING';
+      case PaymentStatus.payAfterSession:
+        return 'PAY_AFTER_SESSION';
       case PaymentStatus.completed:
         return 'COMPLETED';
       case PaymentStatus.success:

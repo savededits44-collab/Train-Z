@@ -91,6 +91,22 @@ class ClientAddressService {
     return list.firstWhere((a) => a.isDefault, orElse: () => list.first);
   }
 
+  /// Returns a specific saved address by [addressId], or the default address.
+  Future<ClientAddressModel?> getAddressById(
+    String uid,
+    String addressId,
+  ) async {
+    final list = await getAddresses(uid);
+    if (list.isEmpty) return null;
+    final cleanId = addressId.trim();
+    if (cleanId.isNotEmpty) {
+      for (final item in list) {
+        if (item.id == cleanId) return item;
+      }
+    }
+    return list.firstWhere((a) => a.isDefault, orElse: () => list.first);
+  }
+
   /// Creates or updates an address while atomically guaranteeing only one default address.
   Future<ClientAddressModel> saveAddress({
     required String uid,

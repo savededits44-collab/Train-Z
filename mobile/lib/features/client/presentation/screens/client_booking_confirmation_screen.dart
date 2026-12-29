@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/config/auth_config.dart';
 import '../../../../services/booking_service.dart';
 import '../../../../services/credit_service.dart';
 import '../../../../services/firestore_service.dart';
@@ -161,9 +162,13 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
     return '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
   }
 
-  /// Opens Razorpay payment checkout screen
-  void _handleProceedToPayment() {
+  /// Opens Razorpay checkout or confirms Pay-After-Session when online payments are off
+  Future<void> _handleProceedToPayment() async {
     HapticFeedback.mediumImpact();
+    if (!AuthConfig.onlinePaymentsEnabled) {
+      await _handleConfirmPayAfterSession();
+      return;
+    }
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -177,6 +182,31 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
         ),
       ),
     );
+  }
+
+  Future<void> _handleConfirmPayAfterSession() async {
+    if (_isConfirmingWithCredit || _isCancelling) return;
+    setState(() {
+      _isConfirmingWithCredit = true;
+      _statusMessage = null;
+    });
+    try {
+      final confirmed = await BookingService.instance.confirmBookingPayAfterSession(
+        bookingId: _currentBooking.id,
+      );
+      if (!mounted) return;
+      _countdownTimer?.cancel();
+      setState(() {
+        _currentBooking = confirmed;
+        _isConfirmingWithCredit = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isConfirmingWithCredit = false;
+        _statusMessage = 'Could not confirm booking: $e';
+      });
+    }
   }
 
   /// Confirms the reserved slot immediately using an existing session credit
@@ -538,22 +568,24 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
                                           ),
                                   ),
                                 ),
-                                const SizedBox(height: 8),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: OutlinedButton(
-                                    onPressed: (_isCancelling || _isConfirmingWithCredit) ? null : _handleProceedToPayment,
-                                    style: OutlinedButton.styleFrom(
-                                      side: const BorderSide(color: Color(0xFFD1D5DB)),
-                                      padding: const EdgeInsets.symmetric(vertical: 12),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                    ),
-                                    child: Text(
-                                      'Pay ₹${effectivePlan.price} Online Instead',
-                                      style: const TextStyle(fontFamily: 'Outfit', fontSize: 13, fontWeight: FontWeight.w500, color: kDark),
+                                if (AuthConfig.onlinePaymentsEnabled) ...[
+                                  const SizedBox(height: 8),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: OutlinedButton(
+                                      onPressed: (_isCancelling || _isConfirmingWithCredit) ? null : _handleProceedToPayment,
+                                      style: OutlinedButton.styleFrom(
+                                        side: const BorderSide(color: Color(0xFFD1D5DB)),
+                                        padding: const EdgeInsets.symmetric(vertical: 12),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                      ),
+                                      child: Text(
+                                        'Pay ₹${effectivePlan.price} Online Instead',
+                                        style: const TextStyle(fontFamily: 'Outfit', fontSize: 13, fontWeight: FontWeight.w500, color: kDark),
+                                      ),
                                     ),
                                   ),
-                                ),
+                                ],
                               ] else ...[
                                 SizedBox(
                                   width: double.infinity,
@@ -566,22 +598,40 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                                       elevation: 0,
                                     ),
-                                    child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        const Icon(Iconsax.card_tick, size: 18, color: kLime),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          'Pay ₹${effectivePlan.price} & Confirm',
-                                          style: TextStyle(
-                                            fontFamily: 'Outfit',
-                                            fontSize: (14.5 * sf).clamp(13.0, 16.5),
-                                            fontWeight: FontWeight.w600,
-                                            color: kLime,
+                                    child: _isConfirmingWithCredit
+                                        ? const SizedBox(
+                                            width: 20,
+                                            height: 20,
+                                            child: CircularProgressIndicator(strokeWidth: 2, color: kLime),
+                                          )
+                                        : Row(
+                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                AuthConfig.onlinePaymentsEnabled
+                                                    ? Iconsax.card_tick
+                                                    : Iconsax.tick_circle,
+                                                size: 18,
+                                                color: kLime,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Flexible(
+                                                child: Text(
+                                                  AuthConfig.onlinePaymentsEnabled
+                                                      ? 'Pay ₹${effectivePlan.price} & Confirm'
+                                                      : 'Confirm Booking (Pay After Session)',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontFamily: 'Outfit',
+                                                    fontSize: (14.5 * sf).clamp(13.0, 16.5),
+                                                    fontWeight: FontWeight.w600,
+                                                    color: kLime,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ),
-                                        ),
-                                      ],
-                                    ),
                                   ),
                                 ),
                               ],
@@ -639,8 +689,12 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
           const SizedBox(height: 6),
           Text(
             _currentBooking.isAwaitingTrainerAssignment
-                ? 'Notified ${_currentBooking.notifiedCount != null && _currentBooking.notifiedCount! > 0 ? "${_currentBooking.notifiedCount} approved coaches" : "all approved coaches"} in your city. The first coach who accepts gets assigned automatically — you pay only after they accept.'
-                : 'Waiting for Coach ${effectiveTrainer.displayName} to accept your session request at ${_currentBooking.displayGymName}.\n\nOnce accepted, your 15-minute checkout hold begins. No payment has been charged yet.',
+                ? (AuthConfig.onlinePaymentsEnabled
+                    ? 'Notified ${_currentBooking.notifiedCount != null && _currentBooking.notifiedCount! > 0 ? "${_currentBooking.notifiedCount} approved coaches" : "all approved coaches"} in your city. The first coach who accepts gets assigned automatically — you pay only after they accept.'
+                    : 'Notified ${_currentBooking.notifiedCount != null && _currentBooking.notifiedCount! > 0 ? "${_currentBooking.notifiedCount} approved coaches" : "all approved coaches"} in your city. The first coach who accepts gets assigned automatically — confirm your slot once accepted and pay after your session.')
+                : (AuthConfig.onlinePaymentsEnabled
+                    ? 'Waiting for Coach ${effectiveTrainer.displayName} to accept your session request at ${_currentBooking.displayGymName}.\n\nOnce accepted, your 15-minute checkout hold begins. No payment has been charged yet.'
+                    : 'Waiting for Coach ${effectiveTrainer.displayName} to accept your session request at ${_currentBooking.displayGymName}.\n\nOnce accepted, confirm your booking in one tap and pay after your session.'),
             style: TextStyle(
               fontFamily: 'Outfit',
               fontSize: (11.5 * sf).clamp(10.5, 13.0),
@@ -734,7 +788,9 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
           ),
           const SizedBox(height: 4),
           Text(
-            'Payment verified. Your trainer is notified & scheduled.',
+            _currentBooking.paymentStatus == PaymentStatus.payAfterSession
+                ? 'Slot confirmed! Your coach is notified. Pay ₹${effectivePlan.price} directly after your session.'
+                : 'Payment verified. Your trainer is notified & scheduled.',
             style: TextStyle(
               fontFamily: 'Outfit',
               fontSize: (11.5 * sf).clamp(10.5, 13.0),
@@ -811,7 +867,9 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
           ),
           const SizedBox(height: 12),
           Text(
-            'Coach Accepted! Complete Payment',
+            AuthConfig.onlinePaymentsEnabled
+                ? 'Coach Accepted! Complete Payment'
+                : 'Coach Accepted! Confirm Slot',
             style: TextStyle(
               fontFamily: 'Outfit',
               fontSize: (17.0 * sf).clamp(15.0, 20.0),
@@ -821,7 +879,9 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
           ),
           const SizedBox(height: 4),
           Text(
-            'Your time slot is held for 15 minutes. Complete payment to confirm the appointment. If unpaid, the slot automatically releases.',
+            AuthConfig.onlinePaymentsEnabled
+                ? 'Your time slot is held for 15 minutes. Complete payment to confirm the appointment. If unpaid, the slot automatically releases.'
+                : 'Your time slot is held for 15 minutes. Tap below to confirm your booking and share your exact address — pay ₹${effectivePlan.price} directly after your session.',
             style: TextStyle(
               fontFamily: 'Outfit',
               fontSize: (11.0 * sf).clamp(10.0, 12.5),

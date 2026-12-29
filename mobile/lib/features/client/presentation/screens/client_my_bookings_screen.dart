@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/config/auth_config.dart';
 import '../../../../services/firestore_service.dart';
 import '../../../../services/location_service.dart';
 import '../../../../services/review_service.dart';
@@ -654,9 +655,11 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
                           color: kDark,
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: const Text(
-                          'PAY NOW',
-                          style: TextStyle(
+                        child: Text(
+                          AuthConfig.onlinePaymentsEnabled
+                              ? 'PAY NOW'
+                              : 'CONFIRM',
+                          style: const TextStyle(
                             fontFamily: 'Outfit',
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
