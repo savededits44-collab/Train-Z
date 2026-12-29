@@ -315,5 +315,52 @@ void main() {
         expect(model.publicAreaLabel, 'Kalyani Nagar, Pune');
       },
     );
+
+    test(
+      'streamBookingsForTrainer isolates claimed First Coach Wins booking to the winning coach only',
+      () async {
+        final created =
+            await BookingService.instance.createFixedPlanBroadcastBooking(
+          clientId: 'client_sync_1',
+          clientName: 'Riya Deshmukh',
+          clientPhone: '+919800000099',
+          clientGender: Gender.female,
+          packageId: 'plan_1_month',
+          packageName: '1 Month',
+          packagePrice: 10799,
+          sessionsCount: 26,
+          validityDays: 30,
+          sessionDate: DateTime.now().add(const Duration(days: 2)),
+          startTime: '07:00 AM',
+          endTime: '08:00 AM',
+          workoutLocation: const {
+            'addressId': 'addr_sync',
+            'label': 'Home',
+            'area': 'Kalyani Nagar',
+            'city': 'Pune',
+          },
+          cityId: 'city_pune',
+          localCandidateTrainerIds: const ['tr_win', 'tr_lose'],
+        );
+
+        await BookingService.instance.respondFixedPlanBroadcastBooking(
+          bookingId: created.id,
+          action: 'ACCEPT',
+          trainerId: 'tr_win',
+          trainerName: 'Coach Nisha',
+          trainerGender: Gender.female,
+        );
+
+        final winningTrainerBookings =
+            await BookingService.instance.streamBookingsForTrainer('tr_win').first;
+        final losingTrainerBookings =
+            await BookingService.instance.streamBookingsForTrainer('tr_lose').first;
+
+        expect(winningTrainerBookings.length, 1);
+        expect(winningTrainerBookings.first.id, created.id);
+        expect(winningTrainerBookings.first.status, BookingStatus.reserved);
+        expect(losingTrainerBookings, isEmpty);
+      },
+    );
   });
 }

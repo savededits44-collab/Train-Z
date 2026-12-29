@@ -32,6 +32,7 @@ class BookingService extends ChangeNotifier {
   }
   StreamSubscription<QuerySnapshot>? _clientSub;
   StreamSubscription<QuerySnapshot>? _trainerSub;
+  StreamSubscription<QuerySnapshot>? _trainerBroadcastSub;
   StreamSubscription<User?>? _authSub;
 
   final List<BookingModel> _bookings = [];
@@ -212,23 +213,94 @@ class BookingService extends ChangeNotifier {
     return list;
   }
 
-  /// Scoped live stream of bookings for a specific trainer
+  /// Scoped live stream of bookings for a specific trainer (merges `bookings` and claimed `fixed_broadcasts`)
   Stream<List<BookingModel>> streamBookingsForTrainer(String trainerId) {
     if (trainerId.isEmpty) return replayValueStream([]);
     final firestore = _firestore;
     if (firestore != null) {
-      final query = firestore
-          .collection(FirestoreCollections.bookings)
-          .where('trainerId', isEqualTo: trainerId);
-      return createReplayBroadcastStream(() {
-        return query.snapshots().map((snapshot) {
-          final list = snapshot.docs.map((doc) => BookingModel.fromDocument(doc)).toList();
-          list.sort((a, b) => a.sessionDate.compareTo(b.sessionDate));
-          return list;
-        }).handleError((err) {
-          debugPrint('Notice: Error streaming trainer bookings: $err');
-          return bookingsForTrainer(trainerId);
-        });
+      final listeners = <MultiStreamController<List<BookingModel>>>{};
+      List<BookingModel> primaryList = const [];
+      List<BookingModel> broadcastList = const [];
+      StreamSubscription<QuerySnapshot>? primarySub;
+      StreamSubscription<QuerySnapshot>? broadcastSub;
+      StreamSubscription<List<BookingModel>>? localSub;
+
+      List<BookingModel> merged() {
+        final byId = <String, BookingModel>{};
+        for (final b in primaryList) {
+          byId[b.id] = b;
+        }
+        for (final b in broadcastList) {
+          byId.putIfAbsent(b.id, () => b);
+        }
+        for (final b in bookingsForTrainer(trainerId)) {
+          byId.putIfAbsent(b.id, () => b);
+        }
+        final list = byId.values.toList()
+          ..sort((a, b) => a.sessionDate.compareTo(b.sessionDate));
+        return list;
+      }
+
+      void emit() {
+        final data = merged();
+        for (final c in listeners.toList()) {
+          if (!c.isClosed) c.add(data);
+        }
+      }
+
+      void ensureUpstream() {
+        localSub ??= _streamController.stream.listen((_) => emit());
+        primarySub ??= firestore
+            .collection(FirestoreCollections.bookings)
+            .where('trainerId', isEqualTo: trainerId)
+            .snapshots()
+            .listen(
+          (snap) {
+            primaryList = snap.docs.map((d) => BookingModel.fromDocument(d)).toList();
+            emit();
+          },
+          onError: (err) {
+            debugPrint('Notice: Error streaming trainer bookings: $err');
+            emit();
+          },
+        );
+        broadcastSub ??= firestore
+            .collection(FirestoreCollections.fixedBroadcasts)
+            .where('trainerId', isEqualTo: trainerId)
+            .snapshots()
+            .listen(
+          (snap) {
+            broadcastList = snap.docs.map((d) => BookingModel.fromDocument(d)).toList();
+            emit();
+          },
+          onError: (err) {
+            debugPrint('Notice: Error streaming trainer claimed broadcasts: $err');
+            emit();
+          },
+        );
+      }
+
+      Future<void> stopUpstreamIfIdle() async {
+        if (listeners.isNotEmpty) return;
+        final pSub = primarySub;
+        final bSub = broadcastSub;
+        final lSub = localSub;
+        primarySub = null;
+        broadcastSub = null;
+        localSub = null;
+        await pSub?.cancel();
+        await bSub?.cancel();
+        await lSub?.cancel();
+      }
+
+      return Stream<List<BookingModel>>.multi((controller) {
+        listeners.add(controller);
+        controller.add(merged());
+        ensureUpstream();
+        controller.onCancel = () async {
+          listeners.remove(controller);
+          await stopUpstreamIfIdle();
+        };
       });
     }
     return createReplayBroadcastStream(() async* {
@@ -331,6 +403,18 @@ class BookingService extends ChangeNotifier {
         _handleSnapshot,
         onError: (err) {
           debugPrint('Notice: BookingService trainer stream notice: $err');
+        },
+      );
+
+      // Scoped Trainer claimed Fixed-Plan broadcasts listener
+      _trainerBroadcastSub = _firestore!
+          .collection(FirestoreCollections.fixedBroadcasts)
+          .where('trainerId', isEqualTo: uid)
+          .snapshots()
+          .listen(
+        _handleSnapshot,
+        onError: (err) {
+          debugPrint('Notice: BookingService trainer broadcast stream notice: $err');
         },
       );
     } catch (e) {
@@ -446,6 +530,8 @@ class BookingService extends ChangeNotifier {
     _clientSub = null;
     _trainerSub?.cancel();
     _trainerSub = null;
+    _trainerBroadcastSub?.cancel();
+    _trainerBroadcastSub = null;
   }
 
   /// Clears in-memory bookings and active subscriptions on user sign-out to prevent data leaks
@@ -1244,7 +1330,11 @@ class BookingService extends ChangeNotifier {
       }
 
       final tCityId = (profileData?['cityId'] ?? '').toString().trim();
-      final tArea = (profileData?['serviceArea'] ?? '').toString().trim();
+      final rawAreas = profileData?['serviceAreas'];
+      final tArea = <String>[
+        if (rawAreas is List) ...rawAreas.map((e) => e.toString().trim()),
+        (profileData?['serviceArea'] ?? '').toString().trim(),
+      ].where((e) => e.isNotEmpty).join(', ');
       final nextKey = '$queryGenderFilter|$tCityId|$tArea';
       if (sparkSub != null && activeSparkQueryKey == nextKey) return;
 

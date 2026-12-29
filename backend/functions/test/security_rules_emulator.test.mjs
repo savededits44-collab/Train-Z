@@ -82,11 +82,31 @@ async function seedDoc(path, data) {
 
 async function storageUpload(objectPath, { token = null, contentType = 'image/png', body = 'png-bytes' } = {}) {
   const encoded = encodeURIComponent(objectPath);
-  const headers = { 'Content-Type': contentType };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return fetch(`${STORAGE_BASE}?uploadType=media&name=${encoded}`, {
+  const startHeaders = {
+    'X-Goog-Upload-Protocol': 'resumable',
+    'X-Goog-Upload-Command': 'start',
+    'X-Goog-Upload-Header-Content-Type': contentType,
+    'Content-Type': 'application/json',
+  };
+  if (token) startHeaders.Authorization = `Bearer ${token}`;
+
+  const startRes = await fetch(`${STORAGE_BASE}?name=${encoded}`, {
     method: 'POST',
-    headers,
+    headers: startHeaders,
+    body: JSON.stringify({ contentType }),
+  });
+  if (!startRes.ok) return startRes;
+
+  const uploadUrl = startRes.headers.get('x-goog-upload-url');
+  if (!uploadUrl) return startRes;
+
+  return fetch(uploadUrl, {
+    method: 'PUT',
+    headers: {
+      'X-Goog-Upload-Command': 'upload, finalize',
+      'X-Goog-Upload-Offset': '0',
+      'Content-Type': contentType,
+    },
     body,
   });
 }
@@ -319,9 +339,15 @@ async function main() {
   });
 
   await test('5b. Client cannot self-mark isEmailVerified=true on users', async () => {
+    await seedDoc('users/client_unverified', {
+      uid: 'client_unverified',
+      role: 'CLIENT',
+      status: 'ACTIVE',
+      isEmailVerified: false,
+    });
     expectDenied(
-      await fsRequest('PATCH', 'users/client1?updateMask.fieldPaths=isEmailVerified', {
-        token: tokClient,
+      await fsRequest('PATCH', 'users/client_unverified?updateMask.fieldPaths=isEmailVerified', {
+        token: makeFakeJwt('client_unverified'),
         data: { isEmailVerified: true },
       }),
       'update isEmailVerified'
@@ -622,6 +648,127 @@ async function main() {
         }
       ),
       'second coach overwrite blocked after first wins'
+    );
+  });
+
+  await test('10c. Coach selfie upload & Admin Web profile visibility sync rules hold', async () => {
+    const selfiePath = 'profile_pictures/trainer1/selfie.jpg';
+    expectAllowed(
+      await storageUpload(selfiePath, { token: tokTrainer, contentType: 'image/jpeg' }),
+      'trainer upload own selfie'
+    );
+    expectDenied(
+      await storageUpload(selfiePath, { token: tokTrainer2, contentType: 'image/jpeg' }),
+      'other trainer overwrite selfie blocked'
+    );
+    expectAllowed(await storageGet(selfiePath, { token: tokClient }), 'client read coach selfie');
+    expectAllowed(await storageGet(selfiePath, { token: tokRealAdmin }), 'admin read coach selfie');
+
+    await seedDoc('trainer_profiles/trainer_pending', {
+      uid: 'trainer_pending',
+      fullName: 'Coach New',
+      phoneNumber: '+919876500001',
+      bio: 'Functional & strength home workout specialist.',
+      serviceAreas: ['Kalyani Nagar, Pune'],
+      hourlyRate: 700,
+      verificationStatus: 'PENDING',
+      isActive: false,
+      gender: 'MALE',
+    });
+    expectDenied(
+      await fsRequest('GET', 'trainer_profiles/trainer_pending', { token: tokClient }),
+      'client cannot see pending trainer'
+    );
+    expectAllowed(
+      await fsRequest('GET', 'trainer_profiles/trainer_pending', { token: tokRealAdmin }),
+      'admin web reads pending trainer details'
+    );
+  });
+
+  await test('10d. Full First Coach Wins E2E lifecycle: client broadcast -> pass -> first claim -> client & trainer & admin read -> cancel', async () => {
+    const tokTrainer3 = makeFakeJwt('trainer3');
+    await seedDoc('users/trainer3', { uid: 'trainer3', role: 'TRAINER', status: 'ACTIVE' });
+    await seedDoc('trainer_profiles/trainer3', {
+      uid: 'trainer3',
+      displayName: 'Pending Coach Three',
+      verificationStatus: 'PENDING',
+      isActive: false,
+      gender: 'MALE',
+    });
+
+    // 1. Client creates privacy-safe Fixed Plan Broadcast
+    expectAllowed(
+      await fsRequest('PATCH', 'fixed_broadcasts/fb_e2e', {
+        token: tokClient,
+        data: {
+          clientId: 'client1',
+          trainerId: '',
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+          flowType: 'FIXED_PLAN_BROADCAST',
+          clientGender: 'MALE',
+          packageId: 'plan_1_month',
+          packageName: '1 Month',
+          packagePrice: 10799,
+          sessionsCount: 26,
+          validityDays: 30,
+          area: 'Kalyani Nagar',
+          city: 'Pune',
+          cityId: 'city_pune',
+          declinedTrainerIds: [],
+        },
+      }),
+      'client creates fixed_broadcast fb_e2e'
+    );
+
+    // 2. Unapproved trainer3 cannot read; Approved trainer1 & trainer2 can read
+    expectDenied(await fsRequest('GET', 'fixed_broadcasts/fb_e2e', { token: tokTrainer3 }), 'pending coach3 denied');
+    expectAllowed(await fsRequest('GET', 'fixed_broadcasts/fb_e2e', { token: tokTrainer }), 'approved coach1 reads');
+    expectAllowed(await fsRequest('GET', 'fixed_broadcasts/fb_e2e', { token: tokTrainer2 }), 'approved coach2 reads');
+
+    // 3. Coach2 passes without claiming
+    expectAllowed(
+      await fsRequest('PATCH', 'fixed_broadcasts/fb_e2e?updateMask.fieldPaths=declinedTrainerIds', {
+        token: tokTrainer2,
+        data: { declinedTrainerIds: ['trainer2'] },
+      }),
+      'coach2 passes open broadcast'
+    );
+
+    // 4. Coach1 claims atomically -> First Coach Wins
+    expectAllowed(
+      await fsRequest(
+        'PATCH',
+        'fixed_broadcasts/fb_e2e?updateMask.fieldPaths=status&updateMask.fieldPaths=trainerId&updateMask.fieldPaths=trainerName&updateMask.fieldPaths=paymentStatus',
+        {
+          token: tokTrainer,
+          data: {
+            status: 'RESERVED',
+            trainerId: 'trainer1',
+            trainerName: 'Coach One',
+            paymentStatus: 'PENDING',
+          },
+        }
+      ),
+      'coach1 wins claim'
+    );
+
+    // 5. After Coach1 wins, Coach2 cannot read or overwrite; Client, Coach1, and Admin CAN read
+    expectDenied(await fsRequest('GET', 'fixed_broadcasts/fb_e2e', { token: tokTrainer2 }), 'coach2 cannot read claimed broadcast');
+    expectAllowed(await fsRequest('GET', 'fixed_broadcasts/fb_e2e', { token: tokTrainer }), 'winning coach1 reads claimed broadcast');
+    expectAllowed(await fsRequest('GET', 'fixed_broadcasts/fb_e2e', { token: tokClient }), 'client reads assigned coach');
+    expectAllowed(await fsRequest('GET', 'fixed_broadcasts/fb_e2e', { token: tokRealAdmin }), 'admin web reads broadcast');
+
+    // 6. Client cancels unpaid reservation cleanly
+    expectAllowed(
+      await fsRequest('PATCH', 'fixed_broadcasts/fb_e2e?updateMask.fieldPaths=status&updateMask.fieldPaths=cancellationReason', {
+        token: tokClient,
+        data: {
+          status: 'CANCELLED',
+          cancellationReason: 'TEST_CLEANUP',
+        },
+      }),
+      'client cancels unpaid broadcast'
     );
   });
 
