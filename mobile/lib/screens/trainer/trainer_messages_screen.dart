@@ -15,10 +15,12 @@ const Color _kBorder = Color(0xFFE5E7EB);
 /// Dedicated Messages Screen for Trainers to manage all active 1-on-1 client conversations.
 class TrainerMessagesScreen extends StatefulWidget {
   final String? trainerId;
+  final bool showAppBar;
 
   const TrainerMessagesScreen({
     super.key,
     this.trainerId,
+    this.showAppBar = true,
   });
 
   @override
@@ -65,24 +67,26 @@ class _TrainerMessagesScreenState extends State<TrainerMessagesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _kBg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, color: _kDark, size: 20),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: const Text(
-          'Client Messages',
-          style: TextStyle(
-            fontFamily: 'Outfit',
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            color: _kDark,
-          ),
-        ),
-      ),
+      appBar: widget.showAppBar
+          ? AppBar(
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              leading: IconButton(
+                icon: const Icon(Icons.arrow_back_ios_new, color: _kDark, size: 20),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+              title: const Text(
+                'Messages',
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: _kDark,
+                ),
+              ),
+            )
+          : null,
       body: StreamBuilder<List<ConversationModel>>(
         stream: _chatService.streamTrainerConversations(_trainerId),
         builder: (context, snapshot) {
@@ -92,143 +96,195 @@ class _TrainerMessagesScreenState extends State<TrainerMessagesScreen> {
 
           final allConversations = snapshot.data ?? [];
           final filtered = _chatService.filterConversations(allConversations, query: _searchQuery);
-
-          // Unread message calculation
           final totalUnread = allConversations.fold<int>(0, (sum, c) => sum + c.trainerUnreadCount);
 
           return SafeArea(
+            top: !widget.showAppBar,
+            bottom: widget.showAppBar,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Top Search and Stats
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    border: Border(bottom: BorderSide(color: _kBorder)),
-                  ),
-                  child: Column(
-                    children: [
-                      // Stats Overview Row
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: _kCardSubBg,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: _kBorder),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Iconsax.messages_2, color: _kDark, size: 18),
-                                  const SizedBox(width: 8),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        'Conversations',
-                                        style: TextStyle(fontFamily: 'Outfit', fontSize: 10, color: _kGrey),
-                                      ),
-                                      Text(
-                                        '${allConversations.length}',
-                                        style: const TextStyle(
-                                          fontFamily: 'Outfit',
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w600,
-                                          color: _kDark,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: _kCardSubBg,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: totalUnread > 0 ? const Color(0xFFEF5350).withValues(alpha: 0.5) : _kBorder,
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Iconsax.message_notif,
-                                    color: totalUnread > 0 ? const Color(0xFFEF5350) : _kGrey,
-                                    size: 18,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        'Unread Messages',
-                                        style: TextStyle(fontFamily: 'Outfit', fontSize: 10, color: _kGrey),
-                                      ),
-                                      Text(
-                                        '$totalUnread',
-                                        style: TextStyle(
-                                          fontFamily: 'Outfit',
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w600,
-                                          color: totalUnread > 0 ? const Color(0xFFEF5350) : _kDark,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 12),
-
-                      // Search Box
-                      TextField(
-                        controller: _searchCtrl,
-                        onChanged: (val) => setState(() => _searchQuery = val),
-                        style: const TextStyle(color: _kDark, fontFamily: 'Outfit', fontSize: 13),
-                        decoration: InputDecoration(
-                          hintText: 'Search by athlete name or message...',
-                          hintStyle: TextStyle(color: _kGrey.withValues(alpha: 0.6), fontSize: 13),
-                          prefixIcon: const Icon(Iconsax.search_normal, color: _kGrey, size: 18),
-                          suffixIcon: _searchQuery.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear, color: _kGrey, size: 18),
-                                  onPressed: () {
-                                    _searchCtrl.clear();
-                                    setState(() => _searchQuery = '');
-                                  },
-                                )
-                              : null,
-                          filled: true,
-                          fillColor: _kCardSubBg,
-                          contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(color: _kBorder),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(color: _kBorder),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(color: _kDark),
+                if (!widget.showAppBar) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Messages',
+                          style: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: 22,
+                            fontWeight: FontWeight.w600,
+                            color: _kDark,
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _searchCtrl,
+                          onChanged: (val) => setState(() => _searchQuery = val),
+                          style: const TextStyle(color: _kDark, fontFamily: 'Outfit', fontSize: 13),
+                          decoration: InputDecoration(
+                            hintText: 'Search by athlete name or message...',
+                            hintStyle: TextStyle(color: _kGrey.withValues(alpha: 0.6), fontSize: 13),
+                            prefixIcon: const Icon(Iconsax.search_normal, color: _kGrey, size: 18),
+                            suffixIcon: _searchQuery.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear, color: _kGrey, size: 18),
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      setState(() => _searchQuery = '');
+                                    },
+                                  )
+                                : null,
+                            filled: true,
+                            fillColor: Colors.white,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: Color(0xFFEAECEF)),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: Color(0xFFEAECEF)),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(color: _kDark),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                ] else ...[
+                  // Top Search and Stats (standalone route only)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      border: Border(bottom: BorderSide(color: _kBorder)),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: _kCardSubBg,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: _kBorder),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(Iconsax.messages_2, color: _kDark, size: 18),
+                                    const SizedBox(width: 8),
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Conversations',
+                                          style: TextStyle(fontFamily: 'Outfit', fontSize: 10, color: _kGrey),
+                                        ),
+                                        Text(
+                                          '${allConversations.length}',
+                                          style: const TextStyle(
+                                            fontFamily: 'Outfit',
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w600,
+                                            color: _kDark,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: _kCardSubBg,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: totalUnread > 0 ? const Color(0xFFEF5350).withValues(alpha: 0.5) : _kBorder,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Iconsax.message_notif,
+                                      color: totalUnread > 0 ? const Color(0xFFEF5350) : _kGrey,
+                                      size: 18,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Unread Messages',
+                                          style: TextStyle(fontFamily: 'Outfit', fontSize: 10, color: _kGrey),
+                                        ),
+                                        Text(
+                                          '$totalUnread',
+                                          style: TextStyle(
+                                            fontFamily: 'Outfit',
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w600,
+                                            color: totalUnread > 0 ? const Color(0xFFEF5350) : _kDark,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _searchCtrl,
+                          onChanged: (val) => setState(() => _searchQuery = val),
+                          style: const TextStyle(color: _kDark, fontFamily: 'Outfit', fontSize: 13),
+                          decoration: InputDecoration(
+                            hintText: 'Search by athlete name or message...',
+                            hintStyle: TextStyle(color: _kGrey.withValues(alpha: 0.6), fontSize: 13),
+                            prefixIcon: const Icon(Iconsax.search_normal, color: _kGrey, size: 18),
+                            suffixIcon: _searchQuery.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear, color: _kGrey, size: 18),
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      setState(() => _searchQuery = '');
+                                    },
+                                  )
+                                : null,
+                            filled: true,
+                            fillColor: _kCardSubBg,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(color: _kBorder),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(color: _kBorder),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(color: _kDark),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
 
                 // Conversation List
                 Expanded(

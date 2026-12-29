@@ -138,42 +138,64 @@ class _TrainerClientsScreenState extends State<TrainerClientsScreen> {
 
           return SafeArea(
             top: !widget.showAppBar,
+            bottom: widget.showAppBar,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Top Search and Stats
+                // Top Search and Filters
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    widget.showAppBar ? 12 : 14,
+                    16,
+                    12,
+                  ),
                   decoration: const BoxDecoration(
                     color: Colors.white,
-                    border: Border(bottom: BorderSide(color: _kBorder)),
+                    border: Border(bottom: BorderSide(color: Color(0xFFEAECEF))),
                   ),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Stats Overview Row
-                      Row(
-                        children: [
-                          _buildStatCard(
-                            label: 'Total Athletes',
-                            value: '${allClients.length}',
-                            icon: Iconsax.people,
+                      if (!widget.showAppBar) ...[
+                        const Padding(
+                          padding: EdgeInsets.only(left: 4, bottom: 12),
+                          child: Text(
+                            'My Clients',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 22,
+                              fontWeight: FontWeight.w600,
+                              color: _kDark,
+                            ),
                           ),
-                          const SizedBox(width: 8),
-                          _buildStatCard(
-                            label: 'Active Athletes',
-                            value: '$activeCount',
-                            icon: Iconsax.user_tick,
-                            highlight: true,
-                          ),
-                          const SizedBox(width: 8),
-                          _buildStatCard(
-                            label: 'Sessions Done',
-                            value: '$totalCompletedSessions',
-                            icon: Iconsax.calendar_tick,
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 12),
+                        ),
+                      ] else ...[
+                        // Stats Overview Row (standalone route only)
+                        Row(
+                          children: [
+                            _buildStatCard(
+                              label: 'Total Athletes',
+                              value: '${allClients.length}',
+                              icon: Iconsax.people,
+                            ),
+                            const SizedBox(width: 8),
+                            _buildStatCard(
+                              label: 'Active Athletes',
+                              value: '$activeCount',
+                              icon: Iconsax.user_tick,
+                              highlight: true,
+                            ),
+                            const SizedBox(width: 8),
+                            _buildStatCard(
+                              label: 'Sessions Done',
+                              value: '$totalCompletedSessions',
+                              icon: Iconsax.calendar_tick,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                      ],
 
                       // Search Field
                       TextField(
@@ -194,18 +216,18 @@ class _TrainerClientsScreenState extends State<TrainerClientsScreen> {
                                 )
                               : null,
                           filled: true,
-                          fillColor: _kCardSubBg,
+                          fillColor: const Color(0xFFF5F6F8),
                           contentPadding: const EdgeInsets.symmetric(vertical: 10),
                           border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(color: _kBorder),
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(color: Color(0xFFEAECEF)),
                           ),
                           enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(color: _kBorder),
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(color: Color(0xFFEAECEF)),
                           ),
                           focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(14),
                             borderSide: const BorderSide(color: _kDark),
                           ),
                         ),

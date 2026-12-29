@@ -19,11 +19,13 @@ enum BookingFilterTab { upcoming, pending, completed, cancelled }
 class TrainerBookingsScreen extends StatefulWidget {
   final String? trainerId;
   final BookingFilterTab initialTab;
+  final bool showAppBar;
 
   const TrainerBookingsScreen({
     super.key,
     this.trainerId,
     this.initialTab = BookingFilterTab.upcoming,
+    this.showAppBar = true,
   });
 
   @override
@@ -95,143 +97,174 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _kBg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, color: _kDark, size: 18),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: const Text(
-          'My Scheduled Bookings',
-          style: TextStyle(
-            fontFamily: 'Outfit',
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: _kDark,
-          ),
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(110),
-          child: Column(
-            children: [
-              // Search input
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: TextField(
-                  controller: _searchCtrl,
-                  style: const TextStyle(fontFamily: 'Outfit', color: _kDark, fontSize: 13),
-                  onChanged: (val) => setState(() => _searchQuery = val),
-                  decoration: InputDecoration(
-                    hintText: 'Search by client, package, or booking ID...',
-                    hintStyle: const TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: 12.5,
-                      color: Color(0xFF9CA3AF),
-                    ),
-                    prefixIcon: const Icon(Iconsax.search_normal, color: _kDark, size: 18),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear, color: Color(0xFF9CA3AF), size: 16),
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                          )
-                        : null,
-                    filled: true,
-                    fillColor: _kCardSubBg,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: _kBorder),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: _kBorder),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: _kDark),
-                    ),
-                  ),
+  Widget _buildSearchAndTabHeader() {
+    return Container(
+      color: Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!widget.showAppBar)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 14, 20, 10),
+              child: Text(
+                'My Bookings',
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                  color: _kDark,
                 ),
               ),
-              // Segmented TabBar
-              TabBar(
-                controller: _tabController,
-                indicatorColor: _kDark,
-                indicatorWeight: 2.5,
-                labelColor: _kDark,
-                unselectedLabelColor: _kGrey,
-                labelStyle: const TextStyle(fontFamily: 'Outfit', fontSize: 12.5, fontWeight: FontWeight.w600),
-                unselectedLabelStyle: const TextStyle(fontFamily: 'Outfit', fontSize: 12.5, fontWeight: FontWeight.w500),
-                tabs: const [
-                  Tab(text: 'Upcoming'),
-                  Tab(text: 'Pending'),
-                  Tab(text: 'Completed'),
-                  Tab(text: 'Cancelled'),
-                ],
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: TextField(
+              controller: _searchCtrl,
+              style: const TextStyle(fontFamily: 'Outfit', color: _kDark, fontSize: 13),
+              onChanged: (val) => setState(() => _searchQuery = val),
+              decoration: InputDecoration(
+                hintText: 'Search by client, package, or booking ID...',
+                hintStyle: const TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 12.5,
+                  color: Color(0xFF9CA3AF),
+                ),
+                prefixIcon: const Icon(Iconsax.search_normal, color: _kDark, size: 18),
+                suffixIcon: _searchQuery.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear, color: Color(0xFF9CA3AF), size: 16),
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(() => _searchQuery = '');
+                        },
+                      )
+                    : null,
+                filled: true,
+                fillColor: const Color(0xFFF5F6F8),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: Color(0xFFEAECEF)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: Color(0xFFEAECEF)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: _kDark),
+                ),
               ),
+            ),
+          ),
+          TabBar(
+            controller: _tabController,
+            indicatorColor: _kDark,
+            indicatorWeight: 2.5,
+            labelColor: _kDark,
+            unselectedLabelColor: _kGrey,
+            labelStyle: const TextStyle(fontFamily: 'Outfit', fontSize: 12.5, fontWeight: FontWeight.w600),
+            unselectedLabelStyle: const TextStyle(fontFamily: 'Outfit', fontSize: 12.5, fontWeight: FontWeight.w500),
+            tabs: const [
+              Tab(text: 'Upcoming'),
+              Tab(text: 'Pending'),
+              Tab(text: 'Completed'),
+              Tab(text: 'Cancelled'),
             ],
           ),
-        ),
+        ],
       ),
-      body: SafeArea(
-        child: StreamBuilder<List<BookingModel>>(
-          stream: _bookingsStream,
-          builder: (context, snapshot) {
-            final startOfToday = DateTime(
-              DateTime.now().year,
-              DateTime.now().month,
-              DateTime.now().day,
-            );
-            final allTrainerBookings =
-                snapshot.data ?? _bookingService.bookingsForTrainer(_trainerId);
-            final upcoming = _applySearch(
-              allTrainerBookings
-                  .where((b) =>
-                      (b.status == BookingStatus.confirmed ||
-                          b.status == BookingStatus.rescheduled) &&
-                      !b.sessionDate.isBefore(startOfToday))
-                  .toList()
-                ..sort((a, b) => a.sessionDate.compareTo(b.sessionDate)),
-            );
-            final pending = _applySearch(
-              allTrainerBookings
-                  .where((b) =>
-                      b.status == BookingStatus.pending ||
-                      (b.status == BookingStatus.reserved && !b.isReservationExpired))
-                  .toList(),
-            );
-            final completed = _applySearch(
-              allTrainerBookings
-                  .where((b) => b.status == BookingStatus.completed)
-                  .toList()
-                ..sort((a, b) => b.sessionDate.compareTo(a.sessionDate)),
-            );
-            final cancelled = _applySearch(
-              allTrainerBookings.where((b) => b.isCancelled).toList()
-                ..sort((a, b) => b.sessionDate.compareTo(a.sessionDate)),
-            );
+    );
+  }
 
-            return TabBarView(
-              controller: _tabController,
-              children: [
-                _buildBookingsList(upcoming, 'No Upcoming Sessions', 'You have no confirmed sessions scheduled.'),
-                _buildPendingTabWithBroadcasts(pending),
-                _buildBookingsList(completed, 'No Completed Sessions', 'Completed sessions will appear here in your workout history.'),
-                _buildBookingsList(cancelled, 'No Cancelled Sessions', 'Cancelled sessions and refund audit records appear here.'),
-              ],
-            );
-          },
-        ),
-      ),
+  @override
+  Widget build(BuildContext context) {
+    final tabBody = StreamBuilder<List<BookingModel>>(
+      stream: _bookingsStream,
+      builder: (context, snapshot) {
+        final startOfToday = DateTime(
+          DateTime.now().year,
+          DateTime.now().month,
+          DateTime.now().day,
+        );
+        final allTrainerBookings =
+            snapshot.data ?? _bookingService.bookingsForTrainer(_trainerId);
+        final upcoming = _applySearch(
+          allTrainerBookings
+              .where((b) =>
+                  (b.status == BookingStatus.confirmed ||
+                      b.status == BookingStatus.rescheduled) &&
+                  !b.sessionDate.isBefore(startOfToday))
+              .toList()
+            ..sort((a, b) => a.sessionDate.compareTo(b.sessionDate)),
+        );
+        final pending = _applySearch(
+          allTrainerBookings
+              .where((b) =>
+                  b.status == BookingStatus.pending ||
+                  (b.status == BookingStatus.reserved && !b.isReservationExpired))
+              .toList(),
+        );
+        final completed = _applySearch(
+          allTrainerBookings
+              .where((b) => b.status == BookingStatus.completed)
+              .toList()
+            ..sort((a, b) => b.sessionDate.compareTo(a.sessionDate)),
+        );
+        final cancelled = _applySearch(
+          allTrainerBookings.where((b) => b.isCancelled).toList()
+            ..sort((a, b) => b.sessionDate.compareTo(a.sessionDate)),
+        );
+
+        return TabBarView(
+          controller: _tabController,
+          children: [
+            _buildBookingsList(upcoming, 'No Upcoming Sessions', 'You have no confirmed sessions scheduled.'),
+            _buildPendingTabWithBroadcasts(pending),
+            _buildBookingsList(completed, 'No Completed Sessions', 'Completed sessions will appear here in your workout history.'),
+            _buildBookingsList(cancelled, 'No Cancelled Sessions', 'Cancelled sessions and refund audit records appear here.'),
+          ],
+        );
+      },
+    );
+
+    return Scaffold(
+      backgroundColor: _kBg,
+      appBar: widget.showAppBar
+          ? AppBar(
+              backgroundColor: Colors.white,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              leading: IconButton(
+                icon: const Icon(Icons.arrow_back_ios_new, color: _kDark, size: 18),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+              title: const Text(
+                'My Bookings',
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: _kDark,
+                ),
+              ),
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(106),
+                child: _buildSearchAndTabHeader(),
+              ),
+            )
+          : null,
+      body: widget.showAppBar
+          ? SafeArea(child: tabBody)
+          : SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  _buildSearchAndTabHeader(),
+                  Expanded(child: tabBody),
+                ],
+              ),
+            ),
     );
   }
 
@@ -261,25 +294,24 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
           children: [
             if (broadcasts.isNotEmpty) ...[
               Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFFBEB),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFFDE68A)),
+                  color: const Color(0xFF121318),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Iconsax.flash_1, size: 15, color: Color(0xFFB45309)),
-                    const SizedBox(width: 6),
+                    const Icon(Iconsax.flash_1, size: 15, color: Color(0xFFD4F933)),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '${broadcasts.length} Open Fixed-Plan Request${broadcasts.length > 1 ? 's' : ''} · First Coach to Accept Wins',
+                        '${broadcasts.length} Open Request${broadcasts.length > 1 ? 's' : ''} · First Coach to Accept Wins',
                         style: const TextStyle(
                           fontFamily: 'Outfit',
                           fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF92400E),
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
                         ),
                       ),
                     ),
@@ -306,13 +338,13 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFF59E0B), width: 1.2),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFEAECEF), width: 1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            color: Colors.black.withValues(alpha: 0.035),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
       ),

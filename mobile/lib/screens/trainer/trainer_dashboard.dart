@@ -8,29 +8,28 @@ import '../../features/trainer/presentation/screens/trainer_rejected_screen.dart
 import '../../features/trainer/presentation/widgets/instant_booking_siren_overlay.dart';
 import '../../services/auth_service.dart';
 import '../../services/booking_service.dart';
+import '../../services/chat_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/trainer_profile_service.dart';
 import '../../shared/models/booking_model.dart';
+import '../../shared/models/conversation_model.dart';
 import '../../shared/models/notification_model.dart';
 import '../../shared/models/trainer_profile_model.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/apple_motion.dart';
+import '../../widgets/design_system.dart';
 import '../../widgets/logout_dialog.dart';
-import '../../widgets/notifications_bottom_sheet.dart';
 import '../../widgets/trainer_animations.dart';
 import 'trainer_availability_screen.dart';
-import 'trainer_booking_requests_screen.dart';
 import 'trainer_bookings_screen.dart';
 import 'trainer_certificates_screen.dart';
 import 'trainer_clients_screen.dart';
 import 'trainer_earnings_screen.dart';
+import 'trainer_help_support_screen.dart';
 import 'trainer_messages_screen.dart';
-import 'trainer_notification_preferences_screen.dart';
 import 'trainer_notifications_screen.dart';
 import 'trainer_package_management_screen.dart';
 import 'trainer_profile_setup_screen.dart';
-import 'trainer_reviews_screen.dart';
-import 'trainer_schedule_section.dart';
 import 'trainer_settings_screen.dart';
 
 class TrainerDashboard extends StatefulWidget {
@@ -49,6 +48,8 @@ class _TrainerDashboardState extends State<TrainerDashboard>
   late final AnimationController _tabAnimController;
   late final Animation<double> _tabFade;
   late final Animation<Offset> _tabSlide;
+  late String _uid;
+  late Stream<List<ConversationModel>> _conversationsStream;
 
   void _selectTab(int i) {
     final changed = _tab != i;
@@ -78,9 +79,10 @@ class _TrainerDashboardState extends State<TrainerDashboard>
       begin: const Offset(0, 0.012),
       end: Offset.zero,
     ).animate(tabCurve);
-    final uid = widget.trainerId ?? AuthService().currentUser?.uid;
-    if (uid != null && uid.isNotEmpty) {
-      TrainerProfileService.instance.loadProfile(uid);
+    _uid = widget.trainerId ?? AuthService().currentUser?.uid ?? '';
+    _conversationsStream = ChatService.instance.streamTrainerConversations(_uid);
+    if (_uid.isNotEmpty) {
+      TrainerProfileService.instance.loadProfile(_uid);
     }
     SystemChrome.setSystemUIOverlayStyle(
       const SystemUiOverlayStyle(
@@ -164,55 +166,80 @@ class _TrainerDashboardState extends State<TrainerDashboard>
             SystemNavigator.pop();
           },
           child: Scaffold(
-            backgroundColor: Colors.white,
+            backgroundColor: const Color(0xFFF9FAFB),
             body: FadeTransition(
               opacity: _tabFade,
               child: SlideTransition(
                 position: _tabSlide,
                 child: IndexedStack(
-              index: _tab,
-              children: [
-                if (_visitedTabs.contains(0))
-                  RepaintBoundary(
-                    child: _TrainerHomeTab(
-                      sf: sf,
-                      trainerId: uid,
-                      onLogout: _onLogout,
-                      onGoToSchedule: () => _selectTab(2),
-                      onGoToProfile: () => _selectTab(3),
-                      onGoToClients: () => _selectTab(1),
-                    ),
-                  )
-                else
-                  const SizedBox.shrink(),
-                if (_visitedTabs.contains(1))
-                  RepaintBoundary(
-                    child: _TrainerClientsTab(
-                      sf: sf,
-                      trainerId: uid,
-                      onGoToSchedule: () => _selectTab(2),
-                    ),
-                  )
-                else
-                  const SizedBox.shrink(),
-                if (_visitedTabs.contains(2))
-                  RepaintBoundary(child: _TrainerScheduleTab(sf: sf))
-                else
-                  const SizedBox.shrink(),
-                if (_visitedTabs.contains(3))
-                  RepaintBoundary(
-                    child: _TrainerProfileTab(sf: sf, trainerId: uid, onLogout: _onLogout),
-                  )
-                else
-                  const SizedBox.shrink(),
-              ],
-            ),
+                  index: _tab,
+                  children: [
+                    if (_visitedTabs.contains(0))
+                      RepaintBoundary(
+                        child: _TrainerHomeTab(
+                          sf: sf,
+                          trainerId: uid,
+                          onLogout: _onLogout,
+                          onGoToBookings: () => _selectTab(1),
+                          onGoToClients: () => _selectTab(2),
+                          onGoToProfile: () => _selectTab(4),
+                        ),
+                      )
+                    else
+                      const SizedBox.shrink(),
+                    if (_visitedTabs.contains(1))
+                      RepaintBoundary(
+                        child: TrainerBookingsScreen(
+                          trainerId: uid,
+                          showAppBar: false,
+                        ),
+                      )
+                    else
+                      const SizedBox.shrink(),
+                    if (_visitedTabs.contains(2))
+                      RepaintBoundary(
+                        child: TrainerClientsScreen(
+                          trainerId: uid,
+                          showAppBar: false,
+                        ),
+                      )
+                    else
+                      const SizedBox.shrink(),
+                    if (_visitedTabs.contains(3))
+                      RepaintBoundary(
+                        child: TrainerMessagesScreen(
+                          trainerId: uid,
+                          showAppBar: false,
+                        ),
+                      )
+                    else
+                      const SizedBox.shrink(),
+                    if (_visitedTabs.contains(4))
+                      RepaintBoundary(
+                        child: _TrainerProfileTab(
+                          sf: sf,
+                          trainerId: uid,
+                          onLogout: _onLogout,
+                        ),
+                      )
+                    else
+                      const SizedBox.shrink(),
+                  ],
+                ),
               ),
             ),
-            bottomNavigationBar: _TrainerBottomNav(
-              current: _tab,
-              onTap: _selectTab,
-              sf: sf,
+            bottomNavigationBar: StreamBuilder<List<ConversationModel>>(
+              stream: _conversationsStream,
+              builder: (context, convSnap) {
+                final unreadMessages = (convSnap.data ?? const <ConversationModel>[])
+                    .fold<int>(0, (sum, c) => sum + c.trainerUnreadCount);
+                return _TrainerBottomNav(
+                  current: _tab,
+                  onTap: _selectTab,
+                  sf: sf,
+                  unreadMessageCount: unreadMessages,
+                );
+              },
             ),
           ),
           ),
@@ -222,31 +249,116 @@ class _TrainerDashboardState extends State<TrainerDashboard>
   }
 }
 
+String _trainerGreeting() {
+  final h = DateTime.now().hour;
+  if (h < 12) return 'Good morning';
+  if (h < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+Widget _buildCoachAvatar(
+  TrainerProfileService profileService,
+  String trainerName,
+  double radius,
+) {
+  final photoUrl = profileService.photoUrl;
+  final photoPath = profileService.photoPath;
+  if ((photoUrl == null || photoUrl.trim().isEmpty) &&
+      photoPath != null &&
+      photoPath.isNotEmpty &&
+      File(photoPath).existsSync()) {
+    return ClipOval(
+      child: Image.file(
+        File(photoPath),
+        width: radius * 2,
+        height: radius * 2,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => AppCachedAvatar(
+          imageUrl: null,
+          fallbackText: trainerName,
+          radius: radius,
+        ),
+      ),
+    );
+  }
+  return AppCachedAvatar(
+    imageUrl: photoUrl,
+    fallbackText: trainerName,
+    radius: radius,
+  );
+}
+
+class _TrainerSectionHeader extends StatelessWidget {
+  final String title;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final double sf;
+
+  const _TrainerSectionHeader({
+    required this.title,
+    this.actionLabel,
+    this.onAction,
+    required this.sf,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontFamily: 'Outfit',
+            fontSize: (11.0 * sf).clamp(10.0, 12.5),
+            fontWeight: FontWeight.w700,
+            color: const Color(0xFF71717A),
+            letterSpacing: 1.2,
+          ),
+        ),
+        if (actionLabel != null && onAction != null)
+          GestureDetector(
+            onTap: onAction,
+            child: Text(
+              actionLabel!,
+              style: TextStyle(
+                fontFamily: 'Outfit',
+                fontSize: (12.0 * sf).clamp(11.0, 13.5),
+                fontWeight: FontWeight.w600,
+                color: kDark,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 // ── Trainer Home Tab ──────────────────────────────────────────────────────────
 class _TrainerHomeTab extends StatelessWidget {
   final double sf;
   final String? trainerId;
   final VoidCallback? onLogout;
-  final VoidCallback onGoToSchedule;
-  final VoidCallback onGoToProfile;
+  final VoidCallback onGoToBookings;
   final VoidCallback onGoToClients;
+  final VoidCallback onGoToProfile;
 
   const _TrainerHomeTab({
     required this.sf,
     this.trainerId,
     this.onLogout,
-    required this.onGoToSchedule,
-    required this.onGoToProfile,
+    required this.onGoToBookings,
     required this.onGoToClients,
+    required this.onGoToProfile,
   });
 
   @override
   Widget build(BuildContext context) {
-    final h = MediaQuery.of(context).size.height;
     final w = MediaQuery.of(context).size.width;
-    final hPad = (w * 0.072).clamp(18.0, 32.0);
+    final hPad = (w * 0.065).clamp(18.0, 28.0);
 
     return SafeArea(
+      bottom: false,
       child: ListenableBuilder(
         listenable: Listenable.merge([
           TrainerProfileService.instance,
@@ -258,18 +370,12 @@ class _TrainerHomeTab extends StatelessWidget {
           final bService = BookingService.instance;
           final nService = NotificationService.instance;
 
-          final effectiveUid = trainerId ??
-              AuthService().currentUser?.uid ??
-              '';
-
+          final effectiveUid = trainerId ?? AuthService().currentUser?.uid ?? '';
           final isAdvanced = profileService.isAdvancedTrainer;
-          final isApproved = profileService.isApproved;
-          final isProfileDone = profileService.isProfileCompleted;
-          final completionScore = profileService.profileCompletionScore;
-          final trainerName = profileService.fullName ?? 'Trainer';
-          final photoUrl = profileService.photoUrl;
+          final trainerName = (profileService.fullName?.trim().isNotEmpty == true)
+              ? profileService.fullName!.trim()
+              : 'Coach';
 
-          // Requirement 2: Summary Cards from actual Firebase records (NO sample data)
           final upcoming = effectiveUid.isNotEmpty
               ? bService.upcomingBookingsForTrainer(effectiveUid)
               : bService.confirmedBookings;
@@ -278,7 +384,9 @@ class _TrainerHomeTab extends StatelessWidget {
               : bService.todayConfirmedBookings;
           final completed = effectiveUid.isNotEmpty
               ? bService.completedBookingsForTrainer(effectiveUid)
-              : bService.historyBookings.where((b) => b.status == BookingStatus.completed).toList();
+              : bService.historyBookings
+                  .where((b) => b.status == BookingStatus.completed)
+                  .toList();
           final activeClientsCount = effectiveUid.isNotEmpty
               ? bService.activeClientsCountForTrainer(effectiveUid)
               : bService.confirmedBookings.map((b) => b.displayClientName).toSet().length;
@@ -290,393 +398,267 @@ class _TrainerHomeTab extends StatelessWidget {
               : bService.pendingBookings;
 
           return SingleChildScrollView(
-            padding: EdgeInsets.symmetric(horizontal: hPad),
+            padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 14),
+            physics: const BouncingScrollPhysics(),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(height: (h * 0.025).clamp(14, 24)),
-
-                // ── 1. Top Header Bar ─────────────────────────────────────────
-                TrainerFadeSlide(
-                  delayMs: 30,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      AppLogo(fontSize: (14.0 * sf).clamp(12, 18)),
-                      Row(
+                // ── 1. Welcome & Greeting Header (Client Mirror) ──
+                Row(
+                  children: [
+                    GestureDetector(
+                      onTap: onGoToProfile,
+                      child: Stack(
                         children: [
-                          // Trainer Category Badge
-                          Container(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: (10.0 * sf).clamp(8, 14),
-                              vertical: (5.0 * sf).clamp(4, 8),
+                          _buildCoachAvatar(
+                            profileService,
+                            trainerName,
+                            (26.0 * sf).clamp(22.0, 30.0),
+                          ),
+                          Positioned(
+                            bottom: 0,
+                            right: 0,
+                            child: Container(
+                              padding: const EdgeInsets.all(2.5),
+                              decoration: const BoxDecoration(
+                                color: kDark,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.circle, size: 7, color: kLime),
                             ),
-                            decoration: BoxDecoration(
-                              color: isAdvanced ? const Color(0xFFFFF8E1) : kLime,
-                              borderRadius: BorderRadius.circular((8.0 * sf).clamp(6, 10)),
-                              border: isAdvanced
-                                  ? Border.all(color: const Color(0xFFFFB300), width: 1.2)
-                                  : null,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${_trainerGreeting()},',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: (11.5 * sf).clamp(10.5, 13.0),
+                              color: const Color(0xFF71717A),
+                              fontWeight: FontWeight.w500,
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  isAdvanced ? Iconsax.star : Iconsax.verify,
-                                  size: (12.0 * sf).clamp(10, 14),
-                                  color: isAdvanced ? const Color(0xFFE65100) : kDark,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  isAdvanced ? 'Advanced Trainer' : 'Trainer',
+                          ),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  trainerName,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontFamily: 'Outfit',
-                                    fontSize: (11.0 * sf).clamp(9, 13),
+                                    fontSize: (20.0 * sf).clamp(17.0, 24.0),
                                     fontWeight: FontWeight.w700,
-                                    color: isAdvanced ? const Color(0xFFE65100) : kDark,
+                                    color: kDark,
+                                    letterSpacing: -0.3,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(
+                                Icons.verified_rounded,
+                                size: 16,
+                                color: Color(0xFF15803D),
+                              ),
+                              if (isAdvanced) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: kDark,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: const Text(
+                                    'PRO',
+                                    style: TextStyle(
+                                      fontFamily: 'Outfit',
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w700,
+                                      color: kLime,
+                                      letterSpacing: 0.6,
+                                    ),
                                   ),
                                 ),
                               ],
-                            ),
+                            ],
                           ),
-                          SizedBox(width: (8.0 * sf).clamp(6, 10)),
-
-                          // Flexible Booking Requests Inbox
-                          TrainerPressScale(
-                            onTap: () {
-                              Navigator.of(context).push(
-                                appleRoute(
-                                  TrainerBookingRequestsScreen(
-                                    trainerId: effectiveUid,
-                                  ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    StreamBuilder<List<NotificationModel>>(
+                      stream: nService.streamNotificationsForTrainer(effectiveUid),
+                      builder: (context, notifSnap) {
+                        final unreadCount = notifSnap.data != null
+                            ? notifSnap.data!.where((n) => !n.isRead).length
+                            : nService.unreadCount;
+                        return TrainerPressScale(
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => TrainerNotificationsScreen(
+                                  trainerId: effectiveUid,
                                 ),
-                              );
-                            },
-                            child: Container(
-                              width: (36.0 * sf).clamp(30, 44),
-                              height: (36.0 * sf).clamp(30, 44),
-                              decoration: const BoxDecoration(
-                                color: kField,
-                                shape: BoxShape.circle,
                               ),
-                              child: Icon(
-                                Icons.inbox_rounded,
-                                size: (18.0 * sf).clamp(14, 22),
-                                color: kDark,
+                            );
+                          },
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: const Color(0xFFEAECEF),
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Iconsax.notification,
+                                  size: 19,
+                                  color: kDark,
+                                ),
                               ),
-                            ),
-                          ),
-                          SizedBox(width: (8.0 * sf).clamp(6, 10)),
-
-                          // Notifications Bell with Live Counter Badge
-                          TrainerPressScale(
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => TrainerNotificationsScreen(
-                                    trainerId: effectiveUid,
-                                  ),
-                                ),
-                              );
-                            },
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Container(
-                                  width: (36.0 * sf).clamp(30, 44),
-                                  height: (36.0 * sf).clamp(30, 44),
-                                  decoration: const BoxDecoration(
-                                    color: kField,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    Iconsax.notification,
-                                    size: (18.0 * sf).clamp(14, 22),
-                                    color: kDark,
-                                  ),
-                                ),
-                                if (nService.unreadCount > 0)
-                                  Positioned(
-                                    top: -2,
-                                    right: -2,
-                                    child: Container(
-                                      padding: const EdgeInsets.all(4),
-                                      decoration: const BoxDecoration(
-                                        color: Color(0xFFDC2626),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                                      child: Center(
-                                        child: Text(
-                                          '${nService.unreadCount}',
-                                          style: const TextStyle(
-                                            fontFamily: 'Outfit',
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.w600,
-                                            color: Colors.white,
-                                          ),
+                              if (unreadCount > 0)
+                                Positioned(
+                                  top: -2,
+                                  right: -2,
+                                  child: Container(
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFFDC2626),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 16,
+                                      minHeight: 16,
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        '$unreadCount',
+                                        style: const TextStyle(
+                                          fontFamily: 'Outfit',
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.white,
                                         ),
                                       ),
                                     ),
                                   ),
-                              ],
-                            ),
-                          ),
-                          SizedBox(width: (8.0 * sf).clamp(6, 10)),
-
-                          // Trainer Profile Photo Avatar (Tappable -> Profile Tab)
-                          TrainerPressScale(
-                            onTap: onGoToProfile,
-                            child: Container(
-                              width: (36.0 * sf).clamp(30, 44),
-                              height: (36.0 * sf).clamp(30, 44),
-                              decoration: BoxDecoration(
-                                color: kDark,
-                                shape: BoxShape.circle,
-                                border: Border.all(color: kLime, width: 1.5),
-                              ),
-                              child: ClipOval(
-                                child: photoUrl != null && photoUrl.isNotEmpty
-                                    ? (photoUrl.startsWith('http')
-                                        ? Image.network(photoUrl, fit: BoxFit.cover, errorBuilder: (_, _, _) => _avatarFallback(trainerName))
-                                        : (File(photoUrl).existsSync()
-                                            ? Image.file(File(photoUrl), fit: BoxFit.cover)
-                                            : _avatarFallback(trainerName)))
-                                    : _avatarFallback(trainerName),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-
-                SizedBox(height: (h * 0.025).clamp(14, 24)),
-
-                // ── 2. Welcome Banner & Identity ──────────────────────────────
-                TrainerFadeSlide(
-                  delayMs: 60,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            'Welcome back,',
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: (13.0 * sf).clamp(11, 15),
-                              color: kGrey,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          // Account Status Pill
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: isApproved ? const Color(0xFFE8F5E9) : const Color(0xFFFFF8E1),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  isApproved ? Icons.check_circle_rounded : Iconsax.clock,
-                                  size: 11,
-                                  color: isApproved ? const Color(0xFF2E7D32) : const Color(0xFFE65100),
                                 ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  isApproved ? 'Approved & Active' : 'Under Review',
-                                  style: TextStyle(
-                                    fontFamily: 'Outfit',
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: isApproved ? const Color(0xFF2E7D32) : const Color(0xFFE65100),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: (4.0 * sf).clamp(2, 6)),
-                      Text(
-                        trainerName,
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (26.0 * sf).clamp(20, 32),
-                          fontWeight: FontWeight.w600,
-                          color: kDark,
-                          height: 1.15,
-                        ),
-                      ),
-                      SizedBox(height: (8.0 * sf).clamp(6, 10)),
-
-                      // Verification & Profile Status Row
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          // Profile Completion Status
-                          _StatusChip(
-                            icon: Iconsax.profile_tick,
-                            label: isProfileDone ? 'Profile 100% Complete' : '$completionScore% Complete',
-                            color: isProfileDone ? const Color(0xFF2E7D32) : const Color(0xFFE65100),
-                            backgroundColor: isProfileDone ? const Color(0xFFE8F5E9) : const Color(0xFFFFF8E1),
-                            sf: sf,
-                          ),
-                          // Qualification Status
-                          if (isAdvanced)
-                            _StatusChip(
-                              icon: Iconsax.award,
-                              label: 'Qualifications Verified (3.5+ Yrs Exp)',
-                              color: const Color(0xFF7B1FA2),
-                              backgroundColor: const Color(0xFFF3E5F5),
-                              sf: sf,
-                            )
-                          else
-                            _StatusChip(
-                              icon: Iconsax.shield_tick,
-                              label: 'Platform Verified Coach',
-                              color: const Color(0xFF1565C0),
-                              backgroundColor: const Color(0xFFE3F2FD),
-                              sf: sf,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      // Active Location & Travel Radius Bar
-                      InkWell(
-                        onTap: () => _showActiveLocationSheet(context, profileService, sf),
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFE5E7EB)),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Iconsax.routing, size: 16, color: Color(0xFF15803D)),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Active Location: ${profileService.effectiveLocationName} (${profileService.travelRadiusKm.toInt()} km radius)',
-                                  style: TextStyle(
-                                    fontFamily: 'Outfit',
-                                    fontSize: (11.5 * sf).clamp(10.5, 13.0),
-                                    fontWeight: FontWeight.w600,
-                                    color: kDark,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF3F4F6),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  'Update',
-                                  style: TextStyle(
-                                    fontFamily: 'Outfit',
-                                    fontSize: (10.0 * sf).clamp(9.0, 11.5),
-                                    fontWeight: FontWeight.w600,
-                                    color: kDark,
-                                  ),
-                                ),
-                              ),
                             ],
                           ),
-                        ),
-                      ),
-                    ],
-                  ),
+                        );
+                      },
+                    ),
+                  ],
                 ),
 
-                // ── Open Fixed-Plan Broadcast Requests (First Coach to Accept Wins) ──
+                // ── 2. Live Open Client Requests ("First Coach Wins") ──
                 if (effectiveUid.isNotEmpty)
                   StreamBuilder<List<BroadcastBookingRequestModel>>(
                     stream: bService.streamTrainerFixedBroadcastRequests(effectiveUid),
                     builder: (context, broadcastSnap) {
-                      final broadcasts = broadcastSnap.data ?? const <BroadcastBookingRequestModel>[];
+                      final broadcasts =
+                          broadcastSnap.data ?? const <BroadcastBookingRequestModel>[];
                       if (broadcasts.isEmpty) return const SizedBox.shrink();
                       return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          SizedBox(height: (h * 0.02).clamp(12, 18)),
-                          TrainerFadeSlide(
-                            delayMs: 70,
-                            child: Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: const Color(0xFFF59E0B), width: 1.2),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Expanded(
-                                        child: Row(
-                                          children: [
-                                            const Icon(Iconsax.flash_1, size: 16, color: Color(0xFFB45309)),
-                                            const SizedBox(width: 6),
-                                            Flexible(
-                                              child: Text(
-                                                'Open Client Requests (${broadcasts.length}) · First Wins',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontFamily: 'Outfit',
-                                                  fontSize: (13.0 * sf).clamp(12.0, 15.0),
-                                                  fontWeight: FontWeight.w700,
-                                                  color: kDark,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
+                          const SizedBox(height: 18),
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: const Color(0xFFEAECEF)),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.04),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
                                       ),
-                                      InkWell(
-                                        onTap: () => Navigator.of(context).push(
-                                          MaterialPageRoute(
-                                            builder: (_) => TrainerBookingsScreen(
-                                              trainerId: effectiveUid,
-                                              initialTab: BookingFilterTab.pending,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF121318),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Iconsax.flash_1,
+                                            size: 11,
+                                            color: kLime,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'OPEN REQUESTS (${broadcasts.length}) · FIRST WINS',
+                                            style: const TextStyle(
+                                              fontFamily: 'Outfit',
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: kLime,
+                                              letterSpacing: 0.6,
                                             ),
                                           ),
-                                        ),
-                                        child: const Text(
-                                          'View All',
-                                          style: TextStyle(
-                                            fontFamily: 'Outfit',
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: Color(0xFFB45309),
+                                        ],
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    GestureDetector(
+                                      onTap: () => Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => TrainerBookingsScreen(
+                                            trainerId: effectiveUid,
+                                            initialTab: BookingFilterTab.pending,
                                           ),
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  ...broadcasts.take(2).map(
-                                        (req) => _buildDashboardBroadcastTile(
-                                          context,
-                                          req,
-                                          bService,
-                                          effectiveUid,
+                                      child: const Text(
+                                        'View All',
+                                        style: TextStyle(
+                                          fontFamily: 'Outfit',
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: kDark,
                                         ),
                                       ),
-                                ],
-                              ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                ...broadcasts.take(2).map(
+                                      (req) => _buildDashboardBroadcastTile(
+                                        context,
+                                        req,
+                                        bService,
+                                        effectiveUid,
+                                      ),
+                                    ),
+                              ],
                             ),
                           ),
                         ],
@@ -684,413 +666,323 @@ class _TrainerHomeTab extends StatelessWidget {
                     },
                   ),
 
-                // ── Pending Session Requests Banner ──
+                // ── Direct Pending Session Requests ──
                 if (pendingBookings.isNotEmpty) ...[
-                  SizedBox(height: (h * 0.02).clamp(12, 18)),
-                  TrainerFadeSlide(
-                    delayMs: 80,
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFFBEB),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFFFDE68A)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(Iconsax.clock, size: 16, color: Color(0xFFB45309)),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'Pending Session Requests (${pendingBookings.length})',
-                                    style: TextStyle(
-                                      fontFamily: 'Outfit',
-                                      fontSize: (13.0 * sf).clamp(12.0, 15.0),
-                                      fontWeight: FontWeight.w700,
-                                      color: const Color(0xFF92400E),
-                                    ),
-                                  ),
-                                ],
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFFEAECEF)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.035),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'PENDING REQUESTS (${pendingBookings.length})',
+                              style: const TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF71717A),
+                                letterSpacing: 1.0,
                               ),
-                              InkWell(
-                                onTap: onGoToSchedule,
-                                child: const Text(
-                                  'View All',
-                                  style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFFB45309)),
+                            ),
+                            GestureDetector(
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => TrainerBookingsScreen(
+                                    trainerId: effectiveUid,
+                                    initialTab: BookingFilterTab.pending,
+                                  ),
                                 ),
                               ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          ...pendingBookings.take(2).map((b) => _buildPendingRequestTile(context, b, bService, sf)),
-                        ],
-                      ),
+                              child: const Text(
+                                'View All',
+                                style: TextStyle(
+                                  fontFamily: 'Outfit',
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: kDark,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        ...pendingBookings.take(2).map(
+                              (b) => _buildPendingRequestTile(
+                                context,
+                                b,
+                                bService,
+                                sf,
+                              ),
+                            ),
+                      ],
                     ),
                   ),
                 ],
 
-                SizedBox(height: (h * 0.025).clamp(16, 24)),
+                const SizedBox(height: 18),
 
-                // ── 3. Dashboard Overview (The 5 Summary Cards from Actual Firebase Records) ──
+                // ── 3. Editorial Luxury Coach Hero Card (Client Mirror) ──
                 TrainerFadeSlide(
-                  delayMs: 100,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Overview',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (15.0 * sf).clamp(13, 18),
-                          fontWeight: FontWeight.w700,
-                          color: kDark,
-                        ),
+                  delayMs: 40,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF121318), Color(0xFF1B1D24)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
-                      SizedBox(height: (10.0 * sf).clamp(8, 14)),
-
-                      // 4 Summary Metrics (2x2 Grid)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _TStatCard(
-                              label: 'Upcoming Bookings',
-                              value: '${upcoming.length}',
-                              icon: Iconsax.calendar_1,
-                              sf: sf,
-                              onTap: onGoToSchedule,
-                            ),
-                          ),
-                          SizedBox(width: (10.0 * sf).clamp(8, 14)),
-                          Expanded(
-                            child: _TStatCard(
-                              label: "Today's Sessions",
-                              value: '${todaySessions.length}',
-                              icon: Iconsax.clock,
-                              sf: sf,
-                              accent: todaySessions.isNotEmpty,
-                              onTap: onGoToSchedule,
-                            ),
-                          ),
-                        ],
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        width: 1,
                       ),
-                      SizedBox(height: (10.0 * sf).clamp(8, 14)),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _TStatCard(
-                              label: 'Completed Sessions',
-                              value: '${completed.length}',
-                              icon: Iconsax.tick_circle,
-                              sf: sf,
-                              onTap: () => _showCompletedSessionsSheet(context, completed, sf),
-                            ),
-                          ),
-                          SizedBox(width: (10.0 * sf).clamp(8, 14)),
-                          Expanded(
-                            child: _TStatCard(
-                              label: 'Active Clients',
-                              value: '$activeClientsCount',
-                              icon: Iconsax.people,
-                              sf: sf,
-                              onTap: onGoToClients,
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      SizedBox(height: (12.0 * sf).clamp(10, 16)),
-
-                      // 5th Card: Current Earnings Box (Real-time computed revenue from bookings)
-                      _TrainerTodaysIncomeCard(
-                        sf: sf,
-                        trainerId: effectiveUid,
-                        onGoToSchedule: onGoToSchedule,
-                        onOpenEarnings: () => _showEarningsDetailSheet(
-                          context,
-                          sf,
-                          totalEarnings,
-                          completed,
-                          upcoming,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                SizedBox(height: (h * 0.025).clamp(16, 24)),
-
-                // ── 4. Trainer Category-Based Features ────────────────────────
-                TrainerFadeSlide(
-                  delayMs: 140,
-                  child: isAdvanced
-                      ? _AdvancedTrainerCard(sf: sf, trainerId: effectiveUid)
-                      : _StandardTrainerPackageModelCard(sf: sf, trainerId: effectiveUid),
-                ),
-
-                SizedBox(height: (h * 0.025).clamp(16, 24)),
-
-                // ── 5. Quick Actions ──────────────────────────────────────────
-                TrainerFadeSlide(
-                  delayMs: 180,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Quick Actions',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (15.0 * sf).clamp(13, 18),
-                          fontWeight: FontWeight.w700,
-                          color: kDark,
-                        ),
-                      ),
-                      SizedBox(height: (10.0 * sf).clamp(8, 14)),
-                      Wrap(
-                        spacing: (10.0 * sf).clamp(8, 14),
-                        runSpacing: (10.0 * sf).clamp(8, 14),
-                        children: [
-                          _QuickActionButton(
-                            icon: Iconsax.user,
-                            title: 'My Profile',
-                            subtitle: 'Edit details & photo',
-                            sf: sf,
-                            onTap: onGoToProfile,
-                          ),
-                          _QuickActionButton(
-                            icon: Iconsax.calendar_edit,
-                            title: 'My Availability',
-                            subtitle: 'Working days & hours',
-                            sf: sf,
-                            onTap: () => _showAvailabilitySheet(context, effectiveUid, sf),
-                          ),
-                          _QuickActionButton(
-                            icon: Iconsax.calendar_tick,
-                            title: 'My Bookings',
-                            subtitle: 'Scheduled sessions',
-                            sf: sf,
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => TrainerBookingsScreen(
-                                    trainerId: effectiveUid,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          _QuickActionButton(
-                            icon: Iconsax.message,
-                            title: 'Messages',
-                            subtitle: 'Booked client chats',
-                            sf: sf,
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => TrainerMessagesScreen(
-                                    trainerId: effectiveUid,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          _QuickActionButton(
-                            icon: Iconsax.wallet_money,
-                            title: 'Earnings',
-                            subtitle: 'Session payouts',
-                            sf: sf,
-                            onTap: () => _showEarningsDetailSheet(
-                              context,
-                              sf,
-                              totalEarnings,
-                              completed,
-                              upcoming,
-                            ),
-                          ),
-                          _QuickActionButton(
-                            icon: Iconsax.award,
-                            title: 'My Qualifications',
-                            subtitle: 'Certificates & status',
-                            sf: sf,
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => TrainerCertificatesScreen(
-                                    trainerId: effectiveUid,
-                                    category: profileService.category,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          _QuickActionButton(
-                            icon: Iconsax.box_1,
-                            title: 'Training Packages',
-                            subtitle: isAdvanced ? 'Custom plans & rates' : 'Platform fixed plans',
-                            sf: sf,
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => TrainerPackageManagementScreen(
-                                    trainerId: effectiveUid,
-                                    isAdvanced: isAdvanced,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          _QuickActionButton(
-                            icon: Iconsax.star,
-                            title: 'Client Reviews',
-                            subtitle: 'Ratings & feedback',
-                            sf: sf,
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => TrainerReviewsScreen(
-                                    trainerId: effectiveUid,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          _QuickActionButton(
-                            icon: Iconsax.people,
-                            title: 'My Clients',
-                            subtitle: 'Profiles & training notes',
-                            sf: sf,
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => TrainerClientsScreen(
-                                    trainerId: effectiveUid,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-
-                SizedBox(height: (h * 0.025).clamp(16, 24)),
-
-                // ── 6. Upcoming Confirmed Sessions ────────────────────────────
-                TrainerFadeSlide(
-                  delayMs: 220,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Upcoming Sessions',
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: (15.0 * sf).clamp(13, 18),
-                              fontWeight: FontWeight.w700,
-                              color: kDark,
-                            ),
-                          ),
-                          if (upcoming.isNotEmpty)
-                            TrainerPressScale(
-                              onTap: onGoToSchedule,
-                              child: Text(
-                                'View Schedule',
-                                style: TextStyle(
-                                  fontFamily: 'Outfit',
-                                  fontSize: (11.5 * sf).clamp(10, 13),
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF1565C0),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      SizedBox(height: (10.0 * sf).clamp(8, 14)),
-                      if (upcoming.isNotEmpty) ...[
-                        ...upcoming.take(4).map(
-                              (b) => _UpcomingSessionCard(
-                                booking: b,
-                                sf: sf,
-                                onTap: () => _showBookingDetailSheet(context, b, sf),
-                              ),
-                            ),
-                      ] else ...[
-                        _EmptyStateCard(
-                          icon: Iconsax.calendar_remove,
-                          title: 'No upcoming sessions yet',
-                          subtitle: 'Confirmed client training sessions will appear here.',
-                          sf: sf,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.14),
+                          blurRadius: 22,
+                          offset: const Offset(0, 10),
                         ),
                       ],
-                    ],
-                  ),
-                ),
-
-                SizedBox(height: (h * 0.025).clamp(16, 24)),
-
-                // ── 7. Notifications & Updates ────────────────────────────────
-                TrainerFadeSlide(
-                  delayMs: 260,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Recent Updates',
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: (15.0 * sf).clamp(13, 18),
-                              fontWeight: FontWeight.w700,
-                              color: kDark,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: const BoxDecoration(
+                                color: kLime,
+                                shape: BoxShape.circle,
+                              ),
                             ),
-                          ),
-                          TrainerPressScale(
-                            onTap: () => NotificationsBottomSheet.show(context),
-                            child: Text(
-                              'View All',
+                            const SizedBox(width: 7),
+                            Text(
+                              '1-ON-1 PRIVATE COACHING',
                               style: TextStyle(
                                 fontFamily: 'Outfit',
-                                fontSize: (11.5 * sf).clamp(10, 13),
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF1565C0),
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white.withValues(alpha: 0.72),
+                                letterSpacing: 1.2,
                               ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Coach with clarity,\ngrow every session.',
+                          style: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: (23.0 * sf).clamp(20.0, 27.0),
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                            height: 1.15,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        Text(
+                          'Claim live broadcast requests first, manage your weekly hours, and track verified payouts.',
+                          style: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: (12.0 * sf).clamp(11.0, 13.5),
+                            color: Colors.white.withValues(alpha: 0.68),
+                            height: 1.45,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.08),
                             ),
                           ),
-                        ],
-                      ),
-                      SizedBox(height: (10.0 * sf).clamp(8, 14)),
-                      if (nService.notifications.isNotEmpty) ...[
-                        ...nService.notifications.take(3).map(
-                              (n) => _NotificationTile(
-                                notification: n,
-                                sf: sf,
-                                onTap: () => NotificationsBottomSheet.show(context),
+                          child: Row(
+                            children: [
+                              _HeroStatPill(
+                                value: '${todaySessions.length}',
+                                label: 'Today',
+                                onTap: onGoToBookings,
                               ),
-                            ),
-                      ] else ...[
-                        _EmptyStateCard(
-                          icon: Iconsax.notification,
-                          title: 'No recent updates',
-                          subtitle: 'Updates for booking requests, confirmations, client messages, and certificate reviews will appear here.',
-                          sf: sf,
+                              Container(
+                                width: 1,
+                                height: 22,
+                                color: Colors.white.withValues(alpha: 0.12),
+                              ),
+                              _HeroStatPill(
+                                value: '${upcoming.length}',
+                                label: 'Upcoming',
+                                onTap: onGoToBookings,
+                              ),
+                              Container(
+                                width: 1,
+                                height: 22,
+                                color: Colors.white.withValues(alpha: 0.12),
+                              ),
+                              _HeroStatPill(
+                                value: '$activeClientsCount',
+                                label: 'Clients',
+                                onTap: onGoToClients,
+                              ),
+                            ],
+                          ),
                         ),
                       ],
-                    ],
+                    ),
                   ),
                 ),
 
-                SizedBox(height: (h * 0.04).clamp(24, 40)),
+                const SizedBox(height: 22),
+
+                // ── 4. Earnings & Essentials ──
+                _TrainerSectionHeader(
+                  title: 'OVERVIEW',
+                  actionLabel: 'Earnings',
+                  sf: sf,
+                  onAction: () => _showEarningsDetailSheet(
+                    context,
+                    sf,
+                    totalEarnings,
+                    completed,
+                    upcoming,
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                _TrainerTodaysIncomeCard(
+                  sf: sf,
+                  trainerId: effectiveUid,
+                  onGoToSchedule: onGoToBookings,
+                  onOpenEarnings: () => _showEarningsDetailSheet(
+                    context,
+                    sf,
+                    totalEarnings,
+                    completed,
+                    upcoming,
+                  ),
+                ),
+
+                const SizedBox(height: 14),
+
+                Row(
+                  children: [
+                    Expanded(
+                      child: _LuxuryActionTile(
+                        icon: Iconsax.calendar_edit,
+                        title: 'Availability',
+                        subtitle: 'Days & time slots',
+                        sf: sf,
+                        onTap: () => _showAvailabilitySheet(context, effectiveUid, sf),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _LuxuryActionTile(
+                        icon: Iconsax.calendar_tick,
+                        title: 'Bookings',
+                        subtitle: 'Requests & sessions',
+                        sf: sf,
+                        onTap: onGoToBookings,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _LuxuryActionTile(
+                        icon: Iconsax.box_1,
+                        title: 'Packages',
+                        subtitle: isAdvanced ? 'Custom plans' : 'Fixed tiers',
+                        sf: sf,
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => TrainerPackageManagementScreen(
+                                trainerId: effectiveUid,
+                                isAdvanced: isAdvanced,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _LuxuryActionTile(
+                        icon: Iconsax.wallet_money,
+                        title: 'Earnings',
+                        subtitle: 'Session payouts',
+                        sf: sf,
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => TrainerEarningsScreen(
+                                trainerId: effectiveUid,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 24),
+
+                // ── 5. Upcoming Sessions ──
+                _TrainerSectionHeader(
+                  title: 'UPCOMING SESSIONS',
+                  actionLabel: upcoming.isNotEmpty ? 'View All' : null,
+                  sf: sf,
+                  onAction: upcoming.isNotEmpty ? onGoToBookings : null,
+                ),
+                const SizedBox(height: 12),
+                if (upcoming.isNotEmpty) ...[
+                  ...upcoming.take(3).map(
+                        (b) => _UpcomingSessionCard(
+                          booking: b,
+                          sf: sf,
+                          onTap: () => _showBookingDetailSheet(context, b, sf),
+                        ),
+                      ),
+                ] else ...[
+                  _EmptyStateCard(
+                    icon: Iconsax.calendar_remove,
+                    title: 'No upcoming sessions yet',
+                    subtitle: 'Accepted client training sessions will appear here.',
+                    sf: sf,
+                  ),
+                ],
+
+                const SizedBox(height: 28),
               ],
             ),
           );
@@ -1098,19 +990,49 @@ class _TrainerHomeTab extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _avatarFallback(String name) {
-    final initial = name.trim().isNotEmpty ? name.trim()[0].toUpperCase() : 'T';
-    return Container(
-      color: kDark,
-      child: Center(
-        child: Text(
-          initial,
-          style: const TextStyle(
-            fontFamily: 'Outfit',
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: kLime,
+class _HeroStatPill extends StatelessWidget {
+  final String value;
+  final String label;
+  final VoidCallback onTap;
+
+  const _HeroStatPill({
+    required this.value,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Column(
+            children: [
+              Text(
+                value,
+                style: const TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: kLime,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white.withValues(alpha: 0.72),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1118,80 +1040,78 @@ class _TrainerHomeTab extends StatelessWidget {
   }
 }
 
-class _TStatCard extends StatelessWidget {
-  final String label;
-  final String value;
+class _LuxuryActionTile extends StatelessWidget {
   final IconData icon;
+  final String title;
+  final String subtitle;
   final double sf;
-  final bool accent;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
 
-  const _TStatCard({
-    required this.label,
-    required this.value,
+  const _LuxuryActionTile({
     required this.icon,
+    required this.title,
+    required this.subtitle,
     required this.sf,
-    this.accent = false,
-    this.onTap,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final numValue = num.tryParse(value);
-
     return TrainerPressScale(
       onTap: onTap,
       child: Container(
-        padding: EdgeInsets.all((14.0 * sf).clamp(10, 18)),
+        padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
-          color: accent ? kLime : kField,
-          borderRadius: BorderRadius.circular((14.0 * sf).clamp(10, 18)),
-          boxShadow: accent
-              ? [
-                  BoxShadow(
-                    color: kLime.withValues(alpha: 0.35),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ]
-              : null,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              icon,
-              size: (18.0 * sf).clamp(14, 22),
-              color: kDark,
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFEAECEF)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.03),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
             ),
-            SizedBox(height: (6.0 * sf).clamp(4, 10)),
-            if (numValue != null)
-              TrainerCountUp(
-                value: numValue,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (20.0 * sf).clamp(16, 26),
-                  fontWeight: FontWeight.w600,
-                  color: kDark,
-                ),
-              )
-            else
-              Text(
-                value,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: (20.0 * sf).clamp(16, 26),
-                  fontWeight: FontWeight.w600,
-                  color: kDark,
-                ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: kDark,
+                borderRadius: BorderRadius.circular(11),
               ),
-            SizedBox(height: (2.0 * sf).clamp(1, 4)),
-            Text(
-              label,
-              style: TextStyle(
-                fontFamily: 'Outfit',
-                fontSize: (10.0 * sf).clamp(9, 12),
-                color: accent ? kDark.withValues(alpha: 0.7) : kGrey,
+              child: Icon(icon, size: 18, color: kLime),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: (13.0 * sf).clamp(12.0, 14.5),
+                      fontWeight: FontWeight.w700,
+                      color: kDark,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: 10.5,
+                      color: Color(0xFF71717A),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -1238,26 +1158,20 @@ class _TrainerTodaysIncomeCard extends StatelessWidget {
 
         return TrainerPressScale(
           onTap: onOpenEarnings ?? onGoToSchedule,
-          child: TrainerBreathingGlow(
-            glowColor: kLime.withValues(alpha: 0.35),
-            active: true,
-            minBlur: 4,
-            maxBlur: 14,
-            borderRadius: (18.0 * sf).clamp(14.0, 22.0),
-            child: Container(
+          child: Container(
               width: double.infinity,
               padding: EdgeInsets.all((18.0 * sf).clamp(14.0, 22.0)),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular((18.0 * sf).clamp(14.0, 22.0)),
+                borderRadius: BorderRadius.circular(20),
                 border: Border.all(
-                  color: const Color(0xFFE5E7EB),
-                  width: 1.2,
+                  color: const Color(0xFFEAECEF),
+                  width: 1,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 16,
+                    color: Colors.black.withValues(alpha: 0.035),
+                    blurRadius: 18,
                     offset: const Offset(0, 6),
                   ),
                 ],
@@ -1448,503 +1362,8 @@ class _TrainerTodaysIncomeCard extends StatelessWidget {
                 ],
               ),
             ),
-          ),
         );
       },
-    );
-  }
-}
-
-// ── Category Model Cards & Dashboard Sub-Components ──────────────────────────
-class _StatusChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final Color backgroundColor;
-  final double sf;
-
-  const _StatusChip({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.backgroundColor,
-    required this.sf,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: (10.0 * sf).clamp(8, 12),
-        vertical: (4.0 * sf).clamp(3, 6),
-      ),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: (11.0 * sf).clamp(9, 13), color: color),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: (10.5 * sf).clamp(9, 12),
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StandardTrainerPackageModelCard extends StatelessWidget {
-  final double sf;
-  final String? trainerId;
-  const _StandardTrainerPackageModelCard({required this.sf, this.trainerId});
-
-  @override
-  Widget build(BuildContext context) {
-    const packages = [
-      ('1 Day', '₹500', '1 session', '1 day'),
-      ('3 Days', '₹1,399', '3 sessions', '3 days'),
-      ('1 Week', '₹2,799', '6 sessions', '7 days'),
-      ('1 Month', '₹10,799', '26 sessions', '30 days'),
-      ('3 Months', '₹29,999', '78 sessions', '90 days'),
-      ('6-Month Transformation', '₹52,999', '150 sessions', '180 days'),
-    ];
-
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all((16.0 * sf).clamp(14, 20)),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: kLime,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Text(
-                  'STANDARD TRAINER',
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w600,
-                    color: kDark,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              const Icon(Iconsax.shield_tick, size: 16, color: Color(0xFF15803D)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'TRAIN Z Platform Packages',
-            style: TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: (16.0 * sf).clamp(14, 18),
-              fontWeight: FontWeight.w600,
-              color: kDark,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Standard Trainers deliver coaching using the 6 predefined TRAIN Z packages. Pricing, session counts and validity are standardized platform-wide. Custom packages cannot be created.',
-            style: TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: (11.0 * sf).clamp(9.5, 12),
-              color: const Color(0xFF6B7280),
-              height: 1.35,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF9FAFB),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
-            ),
-            child: Column(
-              children: packages
-                  .map(
-                    (p) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            p.$1,
-                            style: const TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: kDark,
-                            ),
-                          ),
-                          Text(
-                            '${p.$2} • ${p.$3} (${p.$4})',
-                            style: const TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: 10.5,
-                              color: Color(0xFF15803D),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                  .toList(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: kDark,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => TrainerPackageManagementScreen(
-                    trainerId: trainerId,
-                    isAdvanced: false,
-                  ),
-                ),
-              );
-            },
-            icon: const Icon(Iconsax.eye, size: 14, color: Colors.white),
-            label: const Text(
-              'View Package Details',
-              style: TextStyle(
-                fontFamily: 'Outfit',
-                fontSize: 11.5,
-                fontWeight: FontWeight.w500,
-                color: Colors.white,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AdvancedTrainerCard extends StatelessWidget {
-  final double sf;
-  final String? trainerId;
-  const _AdvancedTrainerCard({required this.sf, this.trainerId});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all((16.0 * sf).clamp(14, 20)),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFFDF5),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFFFB300), width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFFFFB300).withValues(alpha: 0.08),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF8E1),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFFFFB300)),
-                ),
-                child: const Text(
-                  'ADVANCED TRAINER',
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFFE65100),
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              Icon(Iconsax.star, size: 16, color: const Color(0xFFE65100)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Custom Training Plans Eligible',
-            style: TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: (16.0 * sf).clamp(14, 18),
-              fontWeight: FontWeight.w600,
-              color: kDark,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'As an approved Advanced Trainer with verified qualifications (3.5+ years experience), you can create custom training plans and set independent pricing.',
-            style: TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: (11.5 * sf).clamp(10, 12.5),
-              color: const Color(0xFF5D4037),
-              height: 1.35,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF3E0),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFFFCC80)),
-            ),
-            child: Row(
-              children: const [
-                Icon(Iconsax.info_circle, size: 14, color: Color(0xFFE65100)),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Policy Requirement: Every custom training plan requires separate Admin approval before publication.',
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFFE65100),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: () => _showAdvancedCustomPlanSheet(context, sf, trainerId: trainerId),
-            icon: const Icon(Iconsax.add_circle, size: 15, color: kDark),
-            label: const Text(
-              'Manage Custom Plans',
-              style: TextStyle(
-                fontFamily: 'Outfit',
-                fontSize: 11.5,
-                fontWeight: FontWeight.w500,
-                color: kDark,
-              ),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: kLime,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-void _showAdvancedCustomPlanSheet(BuildContext context, double sf, {String? trainerId}) {
-  showModalBottomSheet(
-    context: context,
-    backgroundColor: Colors.transparent,
-    builder: (ctx) => Container(
-      padding: const EdgeInsets.all(22),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(color: const Color(0xFFDDDDDD), borderRadius: BorderRadius.circular(2)),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFF8E1),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFFFB300)),
-                  ),
-                  child: const Icon(Iconsax.star, color: Color(0xFFE65100)),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Custom Training Plans',
-                        style: TextStyle(fontFamily: 'Outfit', fontSize: 16, fontWeight: FontWeight.w600, color: kDark),
-                      ),
-                      Text(
-                        'Advanced Trainer Privileges',
-                        style: TextStyle(fontFamily: 'Outfit', fontSize: 12, color: kGrey),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'As an approved Advanced Trainer, you have the privilege to create tailored training plans with custom session counts and pricing.\n\nMandatory Platform Policy:\nEvery custom training plan requires separate TRAIN Z Admin verification and approval before it can be published to clients. Unpublished, draft, or pending plans will remain private to your account.',
-              style: TextStyle(fontFamily: 'Outfit', fontSize: 12.5, color: Color(0xFF4E342E), height: 1.45),
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: const Text('Got It', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w500, color: kDark)),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => TrainerPackageManagementScreen(
-                            trainerId: trainerId,
-                            isAdvanced: true,
-                          ),
-                        ),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: kDark,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: const Text('Open Manager', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w500, color: Colors.white)),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-class _QuickActionButton extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final double sf;
-  final VoidCallback onTap;
-
-  const _QuickActionButton({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.sf,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final w = MediaQuery.of(context).size.width;
-    final itemWidth = (w - (sf * 48)) / 2 - 8;
-
-    return TrainerPressScale(
-      onTap: onTap,
-      child: Container(
-        width: itemWidth.clamp(140.0, 200.0),
-        padding: EdgeInsets.all((12.0 * sf).clamp(10, 16)),
-        decoration: BoxDecoration(
-          color: kField,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: kBorder),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: (32.0 * sf).clamp(28, 38),
-              height: (32.0 * sf).clamp(28, 38),
-              decoration: BoxDecoration(
-                color: kDark,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(icon, size: (16.0 * sf).clamp(14, 20), color: kLime),
-            ),
-            SizedBox(height: (8.0 * sf).clamp(6, 10)),
-            Text(
-              title,
-              style: TextStyle(
-                fontFamily: 'Outfit',
-                fontSize: (12.5 * sf).clamp(11, 14),
-                fontWeight: FontWeight.w700,
-                color: kDark,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              style: TextStyle(
-                fontFamily: 'Outfit',
-                fontSize: (10.0 * sf).clamp(9, 11),
-                color: kGrey,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -1983,22 +1402,10 @@ class _UpcomingSessionCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: const BoxDecoration(
-                color: kDark,
-                shape: BoxShape.circle,
-              ),
-              child: ClipOval(
-                child: b.clientPhotoUrl != null && b.clientPhotoUrl!.isNotEmpty
-                    ? Image.network(
-                        b.clientPhotoUrl!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => _initialsWidget(b.displayClientName),
-                      )
-                    : _initialsWidget(b.displayClientName),
-              ),
+            AppCachedAvatar(
+              imageUrl: b.clientPhotoUrl,
+              fallbackText: b.displayClientName,
+              radius: 22,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -2084,109 +1491,6 @@ class _UpcomingSessionCard extends StatelessWidget {
                 ),
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _NotificationTile extends StatelessWidget {
-  final NotificationModel notification;
-  final double sf;
-  final VoidCallback onTap;
-
-  const _NotificationTile({
-    required this.notification,
-    required this.sf,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final n = notification;
-    IconData icon = Iconsax.notification;
-    Color iconColor = kDark;
-    Color iconBg = kField;
-
-    if (n.type.contains('BOOKING')) {
-      icon = Iconsax.calendar_tick;
-      iconColor = const Color(0xFF2E7D32);
-      iconBg = const Color(0xFFE8F5E9);
-    } else if (n.type.contains('CHAT')) {
-      icon = Iconsax.message;
-      iconColor = const Color(0xFF1565C0);
-      iconBg = const Color(0xFFE3F2FD);
-    } else if (n.type.contains('CERTIFICATE') || n.type.contains('PACKAGE')) {
-      icon = Iconsax.award;
-      iconColor = const Color(0xFFE65100);
-      iconBg = const Color(0xFFFFF3E0);
-    }
-
-    return TrainerPressScale(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: EdgeInsets.all((12.0 * sf).clamp(10, 16)),
-        decoration: BoxDecoration(
-          color: n.isRead ? Colors.white : const Color(0xFFF9FAFB),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: n.isRead ? kBorder : kLime.withValues(alpha: 0.8),
-            width: n.isRead ? 1 : 1.2,
-          ),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: iconBg,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, size: 18, color: iconColor),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    n.title,
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: (12.0 * sf).clamp(10.5, 13.5),
-                      fontWeight: n.isRead ? FontWeight.w600 : FontWeight.w600,
-                      color: kDark,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    n.body,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: (11.0 * sf).clamp(9.5, 12.0),
-                      color: kGrey,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (!n.isRead) ...[
-              const SizedBox(width: 6),
-              Container(
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFDC2626),
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ],
           ],
         ),
       ),
@@ -2405,9 +1709,7 @@ void _showBookingDetailSheet(BuildContext context, BookingModel booking, double 
             _DetailInfoRow(
               icon: Iconsax.location,
               label: 'Training Location',
-              value: (booking.status == BookingStatus.confirmed)
-                  ? (booking.meetingLocation ?? 'Commercial Partner Gym')
-                  : 'Gym address confirmed upon booking acceptance',
+              value: booking.trainerVisibleLocation,
             ),
             _DetailInfoRow(
               icon: Iconsax.box,
@@ -2683,189 +1985,14 @@ void _showEarningsDetailSheet(BuildContext context, double sf, int totalEarnings
   );
 }
 
-void _showActiveLocationSheet(BuildContext context, TrainerProfileService profileService, double sf) {
-  final nameCtrl = TextEditingController(text: profileService.activeLocationName ?? '');
-  final addrCtrl = TextEditingController(text: profileService.activeLocationAddress ?? '');
-  double radius = profileService.travelRadiusKm;
-
-  showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (ctx) => StatefulBuilder(
-      builder: (modalContext, setModalState) => Container(
-        padding: EdgeInsets.fromLTRB(22, 22, 22, MediaQuery.of(modalContext).viewInsets.bottom + 22),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(color: const Color(0xFFDDDDDD), borderRadius: BorderRadius.circular(2)),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                const Row(
-                  children: [
-                    Icon(Iconsax.routing, size: 20, color: kDark),
-                    SizedBox(width: 8),
-                    Text(
-                      'Active Location & Travel Radius',
-                      style: TextStyle(fontFamily: 'Outfit', fontSize: 17, fontWeight: FontWeight.w700, color: kDark),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Update where you are currently coaching clients without overwriting your primary home gym.',
-                  style: TextStyle(fontFamily: 'Outfit', fontSize: 12, color: kGrey),
-                ),
-                const SizedBox(height: 16),
-
-                // Primary Gym Info Box
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF9FAFB),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE5E7EB)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Iconsax.building, size: 16, color: kDark),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Primary Home Gym (Default)', style: TextStyle(fontFamily: 'Outfit', fontSize: 10.5, color: kGrey)),
-                            Text(
-                              profileService.primaryGymName ?? 'Gold\'s Gym Kalyani Nagar, Pune',
-                              style: const TextStyle(fontFamily: 'Outfit', fontSize: 12, fontWeight: FontWeight.w600, color: kDark),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // Active Location Name
-                const Text('Active Operating Area / City', style: TextStyle(fontFamily: 'Outfit', fontSize: 12, fontWeight: FontWeight.w600, color: kDark)),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: nameCtrl,
-                  style: const TextStyle(fontFamily: 'Outfit', fontSize: 13, color: kDark),
-                  decoration: InputDecoration(
-                    hintText: 'e.g. Koregaon Park, Baner, Viman Nagar',
-                    filled: true,
-                    fillColor: const Color(0xFFF9FAFB),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE5E7EB))),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE5E7EB))),
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // Travel Radius Slider
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Travel Radius', style: TextStyle(fontFamily: 'Outfit', fontSize: 12, fontWeight: FontWeight.w600, color: kDark)),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(color: kDark, borderRadius: BorderRadius.circular(6)),
-                      child: Text(
-                        '${radius.toInt()} km',
-                        style: const TextStyle(fontFamily: 'Outfit', fontSize: 11, fontWeight: FontWeight.w700, color: kLime),
-                      ),
-                    ),
-                  ],
-                ),
-                Slider(
-                  value: radius,
-                  min: 5.0,
-                  max: 50.0,
-                  divisions: 9,
-                  activeColor: kDark,
-                  inactiveColor: const Color(0xFFE5E7EB),
-                  onChanged: (val) => setModalState(() => radius = val),
-                ),
-                const SizedBox(height: 16),
-
-                // Action buttons
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          HapticFeedback.lightImpact();
-                          await profileService.resetActiveLocationToPrimary();
-                          if (ctx.mounted) Navigator.pop(ctx);
-                        },
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: Color(0xFFE5E7EB)),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        child: const Text('Reset to Primary', style: TextStyle(fontFamily: 'Outfit', fontSize: 12.5, fontWeight: FontWeight.w500, color: kDark)),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: ElevatedButton(
-                        onPressed: () async {
-                          HapticFeedback.mediumImpact();
-                          final area = nameCtrl.text.trim();
-                          if (area.isNotEmpty) {
-                            await profileService.updateActiveLocation(
-                              locationName: area,
-                              locationAddress: addrCtrl.text.trim().isNotEmpty ? addrCtrl.text.trim() : area,
-                            );
-                          }
-                          await profileService.updateTravelRadius(radius);
-                          if (ctx.mounted) Navigator.pop(ctx);
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: kDark,
-                          foregroundColor: kLime,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          elevation: 0,
-                        ),
-                        child: const Text('Save Active Location', style: TextStyle(fontFamily: 'Outfit', fontSize: 13, fontWeight: FontWeight.w600, color: kLime)),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 Widget _buildPendingRequestTile(BuildContext context, BookingModel b, BookingService bService, double sf) {
   return Container(
-    margin: const EdgeInsets.only(bottom: 8),
-    padding: const EdgeInsets.all(12),
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: const Color(0xFFFDE68A)),
+      color: const Color(0xFFF9FAFB),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFFEAECEF)),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2878,14 +2005,14 @@ Widget _buildPendingRequestTile(BuildContext context, BookingModel b, BookingSer
               style: const TextStyle(fontFamily: 'Outfit', fontSize: 13.5, fontWeight: FontWeight.w700, color: kDark),
             ),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
               decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
-                borderRadius: BorderRadius.circular(4),
+                color: kDark,
+                borderRadius: BorderRadius.circular(6),
               ),
               child: const Text(
                 '15m Hold on Accept',
-                style: TextStyle(fontFamily: 'Outfit', fontSize: 9.5, fontWeight: FontWeight.w600, color: Color(0xFFB45309)),
+                style: TextStyle(fontFamily: 'Outfit', fontSize: 9.5, fontWeight: FontWeight.w600, color: kLime),
               ),
             ),
           ],
@@ -2898,11 +2025,11 @@ Widget _buildPendingRequestTile(BuildContext context, BookingModel b, BookingSer
         const SizedBox(height: 4),
         Row(
           children: [
-            const Icon(Iconsax.building, size: 12, color: Color(0xFF15803D)),
+            const Icon(Iconsax.location, size: 12, color: Color(0xFF15803D)),
             const SizedBox(width: 4),
             Expanded(
               child: Text(
-                '${b.displayGymName}${b.trainerTravelDistanceKm != null ? " (${b.trainerTravelDistanceKm!.toStringAsFixed(1)} km)" : ""}',
+                '${b.trainerVisibleLocation}${b.trainerTravelDistanceKm != null ? " (${b.trainerTravelDistanceKm!.toStringAsFixed(1)} km)" : ""}',
                 style: const TextStyle(fontFamily: 'Outfit', fontSize: 11.5, fontWeight: FontWeight.w600, color: kDark),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -2971,11 +2098,11 @@ Widget _buildDashboardBroadcastTile(
   final dateStr = '${req.sessionDate.day}/${req.sessionDate.month}';
   return Container(
     margin: const EdgeInsets.only(bottom: 10),
-    padding: const EdgeInsets.all(12),
+    padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      color: const Color(0xFFFFFBEB),
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: const Color(0xFFFDE68A)),
+      color: const Color(0xFFF9FAFB),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFFEAECEF)),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3103,75 +2230,6 @@ Widget _buildDashboardBroadcastTile(
   );
 }
 
-void _showCompletedSessionsSheet(BuildContext context, List<BookingModel> completed, double sf) {
-  showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (ctx) => Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
-      padding: const EdgeInsets.all(22),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(color: const Color(0xFFDDDDDD), borderRadius: BorderRadius.circular(2)),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              'Completed Sessions (${completed.length})',
-              style: const TextStyle(fontFamily: 'Outfit', fontSize: 17, fontWeight: FontWeight.w600, color: kDark),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Verified sessions delivered to your clients.',
-              style: TextStyle(fontFamily: 'Outfit', fontSize: 12, color: kGrey),
-            ),
-            const SizedBox(height: 16),
-            if (completed.isEmpty)
-              const Expanded(
-                child: Center(
-                  child: Text(
-                    'No sessions completed yet.',
-                    style: TextStyle(fontFamily: 'Outfit', color: kGrey),
-                  ),
-                ),
-              )
-            else
-              Expanded(
-                child: ListView.builder(
-                  itemCount: completed.length,
-                  itemBuilder: (context, index) {
-                    final b = completed[index];
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const CircleAvatar(
-                        backgroundColor: Color(0xFFE8F5E9),
-                        child: Icon(Icons.check_rounded, color: Color(0xFF2E7D32)),
-                      ),
-                      title: Text(b.displayClientName, style: const TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700)),
-                      subtitle: Text('${_formatSessionDate(b.sessionDate)} • ${b.startTime} • ${b.resolvedPackageName}', style: const TextStyle(fontFamily: 'Outfit', fontSize: 11, color: kGrey)),
-                    );
-                  },
-                ),
-              ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
 String _formatSessionDate(DateTime dt) {
   final now = DateTime.now();
   if (dt.year == now.year && dt.month == now.month && dt.day == now.day) {
@@ -3202,20 +2260,6 @@ Widget _initialsWidget(String name) {
   );
 }
 
-// ── Trainer Schedule & Live Session Requests Tab ─────────────────────────────
-class _TrainerScheduleTab extends StatelessWidget {
-  final double sf;
-  const _TrainerScheduleTab({required this.sf});
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: TrainerScheduleSection(sf: sf),
-    );
-  }
-}
-
-// ── Trainer Profile Tab with Log Out ──────────────────────────────────────────
 class _TrainerProfileTab extends StatelessWidget {
   final double sf;
   final String? trainerId;
@@ -3230,376 +2274,59 @@ class _TrainerProfileTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final w = MediaQuery.of(context).size.width;
-    final hPad = (w * 0.072).clamp(18.0, 32.0);
+    final hPad = (w * 0.065).clamp(18.0, 28.0);
 
     return SafeArea(
+      bottom: false,
       child: ListenableBuilder(
         listenable: TrainerProfileService.instance,
         builder: (context, _) {
           final service = TrainerProfileService.instance;
-          final isPending = service.isPendingApproval;
-          final isApproved = service.isApproved;
-          final isRejected = service.isRejected;
-          final photoPath = service.photoPath;
-          final hasPhoto = photoPath != null && File(photoPath).existsSync();
-
-          final badgeColor = isApproved
-              ? kLime
-              : isPending
-                  ? const Color(0xFFFFECB3)
-                  : isRejected
-                      ? const Color(0xFFFFCDD2)
-                      : const Color(0xFFFFECB3);
-
-          final badgeText = isApproved
-              ? 'Verified Coach'
-              : isPending
-                  ? 'Application In Process'
-                  : isRejected
-                      ? 'Application Rejected'
-                      : 'Setup Pending';
-
-          final badgeTextColor = isRejected ? const Color(0xFFB71C1C) : kDark;
+          final effectiveUid = trainerId ?? AuthService().currentUser?.uid ?? '';
+          final displayName = (service.fullName?.trim().isNotEmpty == true)
+              ? service.fullName!.trim()
+              : 'Coach Profile';
 
           return SingleChildScrollView(
-            padding: EdgeInsets.symmetric(horizontal: hPad),
-            child: TrainerFadeSlide(
-              delayMs: 30,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 24),
-
-                // Top Header Row
+            padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 14),
+            physics: const BouncingScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Top Header Row (Client Profile Mirror)
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Expanded(
                       child: Text(
-                        'Coach Profile',
+                        'My Profile',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontFamily: 'Outfit',
-                          fontSize: (24.0 * sf).clamp(20.0, 30.0),
+                          fontSize: (22.0 * sf).clamp(18.0, 26.0),
                           fontWeight: FontWeight.w600,
                           color: kDark,
                         ),
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Settings & Account',
-                      icon: Icon(
-                        Iconsax.setting_2,
-                        color: kDark,
-                        size: (22.0 * sf).clamp(18.0, 26.0),
-                      ),
-                      onPressed: () {
-                        final effectiveUid = trainerId ?? AuthService().currentUser?.uid;
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => TrainerSettingsScreen(trainerId: effectiveUid),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(width: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: badgeColor,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        badgeText,
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: badgeTextColor,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 20),
-
-                // ── Main Profile Header Card (Live Photo + Name + Phone) ──
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: kField,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: kBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      // Avatar / Live Photo
-                      GestureDetector(
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const TrainerProfileSetupScreen(),
-                            ),
-                          );
-                        },
-                        child: Stack(
-                          children: [
-                            Container(
-                              width: 64,
-                              height: 64,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: kDark,
-                                border: Border.all(
-                                  color: hasPhoto ? kLime : Colors.transparent,
-                                  width: 2.5,
-                                ),
-                              ),
-                              child: ClipOval(
-                                child: hasPhoto
-                                    ? Image.file(
-                                        File(photoPath),
-                                        fit: BoxFit.cover,
-                                        width: 64,
-                                        height: 64,
-                                        errorBuilder: (context, error, stackTrace) =>
-                                            const Icon(Iconsax.user, color: kLime, size: 30),
-                                      )
-                                    : const Icon(Iconsax.user, color: kLime, size: 30),
-                              ),
-                            ),
-                            Positioned(
-                              bottom: 0,
-                              right: 0,
-                              child: Container(
-                                padding: const EdgeInsets.all(4),
-                                decoration: BoxDecoration(
-                                  color: kDark,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: Colors.white, width: 1.5),
-                                ),
-                                child: const Icon(Iconsax.camera, color: kLime, size: 12),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              service.fullName ?? 'Coach Profile',
-                              style: TextStyle(
-                                fontFamily: 'Outfit',
-                                fontSize: (16.0 * sf).clamp(14.0, 18.0),
-                                fontWeight: FontWeight.w700,
-                                color: kDark,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              service.mobileNumber ?? 'Mobile number not added',
-                              style: TextStyle(
-                                fontFamily: 'Outfit',
-                                fontSize: (12.0 * sf).clamp(10.5, 13.0),
-                                color: kGrey,
-                              ),
-                            ),
-                            if (service.gymName != null && service.gymName!.isNotEmpty) ...[
-                              const SizedBox(height: 3),
-                              Row(
-                                children: [
-                                  const Icon(Iconsax.building, size: 13, color: kDark),
-                                  const SizedBox(width: 4),
-                                  Expanded(
-                                    child: Text(
-                                      service.gymName!,
-                                      style: TextStyle(
-                                        fontFamily: 'Outfit',
-                                        fontSize: (11.5 * sf).clamp(10.0, 12.5),
-                                        fontWeight: FontWeight.w500,
-                                        color: kDark,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Iconsax.edit_2, size: 18, color: kDark),
-                        onPressed: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const TrainerProfileSetupScreen(),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 20),
-
-                // ── Coaching Details & Credentials ──
-                Text(
-                  'Coaching Identity',
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: (14.0 * sf).clamp(12.5, 16.0),
-                    fontWeight: FontWeight.w700,
-                    color: kDark,
-                  ),
-                ),
-                const SizedBox(height: 10),
-
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: kBorder),
-                  ),
-                  child: Column(
-                    children: [
-                      _DetailRow(
-                        icon: Iconsax.building,
-                        title: 'Gym / Fitness Studio',
-                        value: service.gymName ?? 'Not specified yet',
-                        sf: sf,
-                      ),
-                      const Divider(height: 20, color: kBorder),
-                      _DetailRow(
-                        icon: Iconsax.user,
-                        title: 'Age',
-                        value: service.age != null && service.age!.isNotEmpty
-                            ? '${service.age} Years Old'
-                            : 'Not set',
-                        sf: sf,
-                      ),
-                      const Divider(height: 20, color: kBorder),
-                      _DetailRow(
-                        icon: Iconsax.clock,
-                        title: 'Working Since',
-                        value: service.sinceWhen ?? 'Not specified',
-                        sf: sf,
-                      ),
-                      const Divider(height: 20, color: kBorder),
-                      _DetailRow(
-                        icon: Iconsax.award,
-                        title: 'Experience',
-                        value: service.experience,
-                        sf: sf,
-                      ),
-                      const Divider(height: 20, color: kBorder),
-                      _DetailRow(
-                        icon: Iconsax.verify,
-                        title: 'Category',
-                        value: service.category.displayName,
-                        sf: sf,
-                      ),
-                      const Divider(height: 20, color: kBorder),
-                      _DetailRow(
-                        icon: Iconsax.call,
-                        title: 'Contact Phone',
-                        value: service.mobileNumber ?? 'Not added',
-                        sf: sf,
-                      ),
-                      const Divider(height: 20, color: kBorder),
-                      _DetailRow(
-                        icon: Iconsax.document_text,
-                        title: 'Certification',
-                        value: service.certificatePath != null && service.certificatePath!.isNotEmpty
-                            ? 'Uploaded (Document Attached)'
-                            : 'Not uploaded (Optional)',
-                        sf: sf,
-                      ),
-                      const Divider(height: 20, color: kBorder),
-                      _DetailRow(
-                        icon: Icons.shield_rounded,
-                        title: 'Verification Status',
-                        value: isApproved
-                            ? 'Approved & Eligible on TrainZ'
-                            : isPending
-                                ? 'Application In Process'
-                                : isRejected
-                                    ? 'Rejected by Admin'
-                                    : 'Profile Incomplete',
-                        sf: sf,
-                      ),
-                    ],
-                  ),
-                ),
-
-                if (service.certificatePath != null &&
-                    File(service.certificatePath!).existsSync()) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: kField,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: kBorder),
-                    ),
-                    child: Row(
+                    const SizedBox(width: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: Image.file(
-                            File(service.certificatePath!),
-                            width: 52,
-                            height: 52,
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) =>
-                                const Icon(Iconsax.award, color: kDark, size: 28),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(Icons.verified_rounded, size: 14, color: Color(0xFF2E7D32)),
-                                  const SizedBox(width: 4),
-                                  Expanded(
-                                    child: Text(
-                                      'Coaching Credential Attached',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontFamily: 'Outfit',
-                                        fontSize: (12.0 * sf).clamp(11.0, 13.0),
-                                        fontWeight: FontWeight.w700,
-                                        color: kDark,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                        IconButton(
+                          icon: const Icon(Iconsax.setting_2, size: 20, color: kDark),
+                          tooltip: 'Settings',
+                          onPressed: () {
+                            HapticFeedback.lightImpact();
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => TrainerSettingsScreen(trainerId: effectiveUid),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                service.certificatePath!.split('/').last,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontFamily: 'Outfit',
-                                  fontSize: 11,
-                                  color: kGrey,
-                                ),
-                              ),
-                            ],
-                          ),
+                            );
+                          },
                         ),
-                        TextButton(
+                        const SizedBox(width: 4),
+                        OutlinedButton.icon(
                           onPressed: () {
                             Navigator.of(context).push(
                               MaterialPageRoute(
@@ -3607,7 +2334,8 @@ class _TrainerProfileTab extends StatelessWidget {
                               ),
                             );
                           },
-                          child: const Text(
+                          icon: const Icon(Iconsax.edit_2, size: 14, color: kDark),
+                          label: const Text(
                             'Edit',
                             style: TextStyle(
                               fontFamily: 'Outfit',
@@ -3616,352 +2344,357 @@ class _TrainerProfileTab extends StatelessWidget {
                               fontSize: 12,
                             ),
                           ),
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: Color(0xFFCCCCCC)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-
-                const SizedBox(height: 20),
-
-                // ── Specialties ──
-                Text(
-                  'Specialties',
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: (14.0 * sf).clamp(12.5, 16.0),
-                    fontWeight: FontWeight.w700,
-                    color: kDark,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: service.specialties.map((spec) {
-                    return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: kDark,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.check_circle_rounded, color: kLime, size: 14),
-                          const SizedBox(width: 6),
-                          Text(
-                            spec,
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: (11.5 * sf).clamp(10.0, 12.5),
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }).toList(),
+                  ],
                 ),
 
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
 
-                // ── Training Philosophy ──
-                Text(
-                  'Training Philosophy',
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: (14.0 * sf).clamp(12.5, 16.0),
-                    fontWeight: FontWeight.w700,
-                    color: kDark,
-                  ),
-                ),
-                const SizedBox(height: 8),
+                // Coach Identity Card
                 Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: kField,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: kBorder),
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFEAECEF)),
                   ),
                   child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Iconsax.quote_down, size: 18, color: kDark),
-                      const SizedBox(width: 10),
+                      GestureDetector(
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const TrainerProfileSetupScreen(),
+                            ),
+                          );
+                        },
+                        child: _buildCoachAvatar(service, displayName, 30),
+                      ),
+                      const SizedBox(width: 14),
                       Expanded(
-                        child: Text(
-                          service.philosophy,
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: (12.5 * sf).clamp(11.0, 13.5),
-                            fontStyle: FontStyle.italic,
-                            color: kDark,
-                            height: 1.4,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    displayName,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontFamily: 'Outfit',
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                      color: kDark,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                const Icon(Icons.verified_rounded, size: 15, color: Color(0xFF15803D)),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              service.isAdvancedTrainer
+                                  ? 'Advanced Coach · ${service.experience}'
+                                  : 'Verified Coach · ${service.experience}',
+                              style: const TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: 11.5,
+                                color: kGrey,
+                              ),
+                            ),
+                            if (service.mobileNumber != null &&
+                                service.mobileNumber!.trim().isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                service.mobileNumber!,
+                                style: const TextStyle(
+                                  fontFamily: 'Outfit',
+                                  fontSize: 11,
+                                  color: Color(0xFF666666),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
 
-                const SizedBox(height: 28),
+                const SizedBox(height: 14),
 
-                // ── Coach Settings ──
-                Text(
-                  'Coach Settings',
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: (14.0 * sf).clamp(12.5, 16.0),
-                    fontWeight: FontWeight.w700,
-                    color: kDark,
+                // Coaching Focus & Specialties Card (No Gym Clutter)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFFEAECEF)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Coaching Focus',
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          color: kDark,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: service.specialties.map((spec) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF5F6F8),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              spec,
+                              style: const TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                color: kDark,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                _CoachProfileTile(
-                  icon: Iconsax.setting_2,
-                  label: 'Settings & Account Management',
-                  sf: sf,
-                  onTap: () {
-                    final effectiveUid = trainerId ?? AuthService().currentUser?.uid;
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => TrainerSettingsScreen(trainerId: effectiveUid),
+
+                const SizedBox(height: 14),
+
+                // Grouped Account & Coaching Tools (Client Profile Mirror)
+                Material(
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: const BorderSide(color: Color(0xFFEAECEF)),
+                  ),
+                  child: Column(
+                    children: [
+                      _ProfileMenuTile(
+                        icon: Iconsax.calendar_edit,
+                        title: 'Availability & Hours',
+                        subtitle: 'Working days & daily session slots',
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => TrainerAvailabilityScreen(trainerId: effectiveUid),
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                ),
-                _CoachProfileTile(
-                  icon: Iconsax.user_edit,
-                  label: 'Edit Coach Profile & Photo',
-                  sf: sf,
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const TrainerProfileSetupScreen(),
+                      const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF3F4F6)),
+                      _ProfileMenuTile(
+                        icon: Iconsax.wallet_money,
+                        title: 'Earnings & Payouts',
+                        subtitle: 'Verified session ledger & bank payouts',
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => TrainerEarningsScreen(trainerId: effectiveUid),
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                ),
-                _CoachProfileTile(
-                  icon: Iconsax.card,
-                  label: 'Payout & Earnings',
-                  sf: sf,
-                  onTap: () {
-                    final effectiveUid = trainerId ?? AuthService().currentUser?.uid;
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => TrainerEarningsScreen(trainerId: effectiveUid),
+                      const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF3F4F6)),
+                      _ProfileMenuTile(
+                        icon: Iconsax.box_1,
+                        title: 'Training Packages',
+                        subtitle: service.isAdvancedTrainer
+                            ? 'Manage custom packages & rates'
+                            : 'Platform fixed plans & earnings tiers',
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => TrainerPackageManagementScreen(
+                                trainerId: effectiveUid,
+                                isAdvanced: service.isAdvancedTrainer,
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                ),
-                _CoachProfileTile(
-                  icon: Iconsax.calendar_edit,
-                  label: 'Availability & Slots',
-                  sf: sf,
-                  onTap: () {
-                    final effectiveUid = trainerId ?? AuthService().currentUser?.uid;
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => TrainerAvailabilityScreen(trainerId: effectiveUid),
+                      const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF3F4F6)),
+                      _ProfileMenuTile(
+                        icon: Iconsax.award,
+                        title: 'Qualifications & Certificates',
+                        subtitle: 'Credentials & verification status',
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => TrainerCertificatesScreen(
+                                trainerId: effectiveUid,
+                                category: service.category,
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                ),
-                _CoachProfileTile(
-                  icon: Iconsax.notification,
-                  label: 'Notification Settings',
-                  sf: sf,
-                  onTap: () {
-                    final effectiveUid = trainerId ?? AuthService().currentUser?.uid;
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => TrainerNotificationPreferencesScreen(trainerId: effectiveUid),
+                      const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF3F4F6)),
+                      _ProfileMenuTile(
+                        icon: Iconsax.info_circle,
+                        title: 'Help & Support Center',
+                        subtitle: 'FAQs, payout cycle & cancellation policy',
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const TrainerHelpSupportScreen(),
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                ),
-                _CoachProfileTile(
-                  icon: Iconsax.shield_tick,
-                  label: 'Security & Certifications',
-                  sf: sf,
-                  onTap: () {
-                    final effectiveUid = trainerId ?? AuthService().currentUser?.uid;
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => TrainerCertificatesScreen(trainerId: effectiveUid),
-                      ),
-                    );
-                  },
+                    ],
+                  ),
                 ),
 
-                const SizedBox(height: 28),
+                const SizedBox(height: 24),
 
-                // Prominent Log Out Button
+                // Clean Log Out Button
                 SizedBox(
                   width: double.infinity,
-                  height: (50.0 * sf).clamp(44.0, 56.0),
-                  child: ElevatedButton.icon(
+                  height: (48.0 * sf).clamp(44.0, 54.0),
+                  child: OutlinedButton.icon(
                     onPressed: onLogout,
-                    icon: const Icon(Iconsax.logout, size: 18, color: Color(0xFFE53935)),
+                    icon: const Icon(Iconsax.logout, size: 18, color: Color(0xFFDC2626)),
                     label: const Text(
                       'Log Out',
                       style: TextStyle(
                         fontFamily: 'Outfit',
                         fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: Color(0xFFE53935),
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFDC2626),
                       ),
                     ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFFEBEE),
-                      elevation: 0,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xFFFECACA)),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 32),
+                const SizedBox(height: 28),
               ],
             ),
-          ),
-        );
-      },
-    ),
-  );
-}
-}
-
-class _DetailRow extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String value;
-  final double sf;
-
-  const _DetailRow({
-    required this.icon,
-    required this.title,
-    required this.value,
-    required this.sf,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, size: 16, color: kDark),
-        const SizedBox(width: 10),
-        Text(
-          title,
-          style: TextStyle(
-            fontFamily: 'Outfit',
-            fontSize: (12.0 * sf).clamp(10.5, 13.0),
-            color: kGrey,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            value,
-            textAlign: TextAlign.end,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: (12.5 * sf).clamp(11.0, 13.5),
-              fontWeight: FontWeight.w600,
-              color: kDark,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _CoachProfileTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final double sf;
-  final VoidCallback? onTap;
-
-  const _CoachProfileTile({
-    required this.icon,
-    required this.label,
-    required this.sf,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: kBorder),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, size: 18, color: kDark),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: (13.0 * sf).clamp(11.0, 14.0),
-                    fontWeight: FontWeight.w500,
-                    color: kDark,
-                  ),
-                ),
-              ),
-              const Icon(Icons.chevron_right, size: 18, color: Color(0xFFBBBBBB)),
-            ],
-          ),
-        ),
+          );
+        },
       ),
     );
   }
 }
 
-// ── Bottom Nav ────────────────────────────────────────────────────────────────
+class _ProfileMenuTile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _ProfileMenuTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF9FAFB),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, size: 20, color: kDark),
+      ),
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontFamily: 'Outfit',
+          fontWeight: FontWeight.w700,
+          fontSize: 13,
+          color: kDark,
+        ),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: const TextStyle(
+          fontFamily: 'Outfit',
+          fontSize: 11,
+          color: Color(0xFF6B7280),
+        ),
+      ),
+      trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Color(0xFF9CA3AF)),
+      onTap: () {
+        HapticFeedback.lightImpact();
+        onTap();
+      },
+    );
+  }
+}
+
+// ── Bottom Nav (Exact Client Pill Design) ────────────────────────────────────
 class _TrainerBottomNav extends StatelessWidget {
   final int current;
   final ValueChanged<int> onTap;
   final double sf;
+  final int unreadMessageCount;
 
   const _TrainerBottomNav({
     required this.current,
     required this.onTap,
     required this.sf,
+    this.unreadMessageCount = 0,
   });
 
-  static final _items = [
-    (Iconsax.home_2, Iconsax.home_2, 'Home'),
+  static const _items = [
+    (Iconsax.home, Iconsax.home_1, 'Home'),
+    (Iconsax.calendar_1, Iconsax.calendar, 'Bookings'),
     (Iconsax.people, Iconsax.people, 'Clients'),
-    (Iconsax.calendar, Iconsax.calendar_tick, 'Schedule'),
-    (Iconsax.profile_circle, Iconsax.profile_circle, 'Profile'),
+    (Iconsax.message, Iconsax.message_text, 'Messages'),
+    (Iconsax.user, Iconsax.profile_circle, 'Profile'),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final iconSz  = (22.0 * sf).clamp(18.0, 26.0);
-    final labelSz = (10.0 * sf).clamp(9.0, 12.0);
+    final screenW = MediaQuery.sizeOf(context).width;
+    final isCompact = screenW < 360;
+    final hPad = (screenW * 0.025).clamp(6.0, 16.0);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     return Container(
-      decoration: const BoxDecoration(
+      width: double.infinity,
+      decoration: BoxDecoration(
         color: Colors.white,
-        border: Border(top: BorderSide(color: kBorder, width: 1)),
+        border: const Border(top: BorderSide(color: Color(0xFFEEEEEE), width: 0.9)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 16,
+            offset: const Offset(0, -4),
+          ),
+        ],
       ),
       child: SafeArea(
         top: false,
@@ -3973,103 +2706,120 @@ class _TrainerBottomNav extends StatelessWidget {
           alignment: Alignment.center,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
-            child: Row(
-          children: List.generate(_items.length, (i) {
-            final selected = i == current;
-            final item = _items[i];
-            return Expanded(
-              child: TrainerPressScale(
-                scaleDown: 0.92,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onTap(i);
-                },
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                      vertical: (10.0 * sf).clamp(8, 14)),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AnimatedScale(
-                        scale: selected ? 1.15 : 1.0,
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOutBack,
-                        child: Icon(
-                          selected ? item.$2 : item.$1,
-                          size: iconSz,
-                          color: selected ? kDark : const Color(0xFFBBBBBB),
-                        ),
-                      ),
-                      SizedBox(height: (3.0 * sf).clamp(2, 4)),
-                      AnimatedDefaultTextStyle(
-                        duration: const Duration(milliseconds: 180),
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: labelSz,
-                          fontWeight: selected
-                              ? FontWeight.w500
-                              : FontWeight.w400,
-                          color: selected ? kDark : const Color(0xFFBBBBBB),
-                        ),
-                        child: Text(
-                          item.$3,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          softWrap: false,
-                        ),
-                      ),
-                      SizedBox(height: (3.0 * sf).clamp(2, 4)),
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 240),
-                        curve: Curves.easeOutCubic,
-                        height: 3,
-                        width: selected ? (22.0 * sf).clamp(16, 26) : 0,
-                        decoration: BoxDecoration(
-                          color: kLime,
-                          borderRadius: BorderRadius.circular(2),
-                          boxShadow: selected
-                              ? [
-                                  BoxShadow(
-                                    color: kLime.withValues(alpha: 0.6),
-                                    blurRadius: 4,
-                                    spreadRadius: 0.5,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 8),
+              child: Row(
+                children: List.generate(_items.length, (index) {
+                  final item = _items[index];
+                  final isSelected = current == index;
+
+                  return Flexible(
+                    flex: isSelected ? 2 : 1,
+                    child: Center(
+                      heightFactor: 1.0,
+                      child: ApplePressScale(
+                        scaleDown: 0.92,
+                        pressedOpacity: 0.9,
+                        child: InkWell(
+                          onTap: () {
+                            if (current != index) {
+                              HapticFeedback.selectionClick();
+                              onTap(index);
+                            }
+                          },
+                          borderRadius: BorderRadius.circular(16),
+                          child: AnimatedContainer(
+                            duration: reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 240),
+                            curve: kAppleCurve,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isSelected
+                                  ? (isCompact ? 10 : 12)
+                                  : (isCompact ? 6 : 8),
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isSelected ? kDark : Colors.transparent,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Icon(
+                                      isSelected ? item.$2 : item.$1,
+                                      size: (20.0 * sf).clamp(17.0, 23.0),
+                                      color: isSelected
+                                          ? kLime
+                                          : const Color(0xFF888888),
+                                    ),
+                                    if (index == 3 && unreadMessageCount > 0)
+                                      Positioned(
+                                        top: -4,
+                                        right: -5,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 4,
+                                            vertical: 1,
+                                          ),
+                                          decoration: const BoxDecoration(
+                                            color: Color(0xFFEF4444),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          constraints: const BoxConstraints(
+                                            minWidth: 14,
+                                            minHeight: 14,
+                                          ),
+                                          child: Center(
+                                            child: Text(
+                                              unreadMessageCount > 9
+                                                  ? '9+'
+                                                  : '$unreadMessageCount',
+                                              style: const TextStyle(
+                                                fontFamily: 'Outfit',
+                                                fontSize: 8.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                if (isSelected) ...[
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      item.$3,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      softWrap: false,
+                                      style: TextStyle(
+                                        fontFamily: 'Outfit',
+                                        fontSize: (11.5 * sf).clamp(10.0, 13.0),
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.white,
+                                      ),
+                                    ),
                                   ),
-                                ]
-                              : null,
+                                ],
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
+                    ),
+                  );
+                }),
               ),
-            );
-          }),
             ),
           ),
         ),
       ),
-    );
-  }
-}
-
-// ── Trainer My Clients Tab (Live Accepted Bookings) ───────────────────────────
-class _TrainerClientsTab extends StatelessWidget {
-  final double sf;
-  final String? trainerId;
-  final VoidCallback onGoToSchedule;
-
-  const _TrainerClientsTab({
-    required this.sf,
-    this.trainerId,
-    required this.onGoToSchedule,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final effectiveUid = trainerId ?? AuthService().currentUser?.uid ?? '';
-    return TrainerClientsScreen(
-      trainerId: effectiveUid,
-      showAppBar: false,
     );
   }
 }
