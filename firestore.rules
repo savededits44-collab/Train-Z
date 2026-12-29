@@ -68,6 +68,26 @@ service cloud.firestore {
         ];
     }
 
+    function isApprovedActiveTrainerForGender(requiredGender) {
+      let profPath = /databases/$(database)/documents/trainer_profiles/$(request.auth.uid);
+      let usrPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return isActiveCaller() &&
+        exists(profPath) &&
+        get(profPath).data.verificationStatus == 'APPROVED' &&
+        get(profPath).data.isActive == true &&
+        (
+          ('trainsGenderPreference' in get(profPath).data && (
+            get(profPath).data.trainsGenderPreference == 'ANYONE' ||
+            (get(profPath).data.trainsGenderPreference == 'MEN' && requiredGender == 'MALE') ||
+            (get(profPath).data.trainsGenderPreference == 'WOMEN' && requiredGender == 'FEMALE')
+          )) ||
+          (!('trainsGenderPreference' in get(profPath).data) && (
+            ('gender' in get(profPath).data && get(profPath).data.gender == requiredGender) ||
+            (!('gender' in get(profPath).data) && exists(usrPath) && get(usrPath).data.gender == requiredGender)
+          ))
+        );
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // 1. users Collection (Step 1.1, 1.3, 1.5, 1.6)
     // ─────────────────────────────────────────────────────────────────────────
@@ -344,6 +364,101 @@ service cloud.firestore {
         )
       );
       allow write: if false;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // 6C. fixed_broadcasts Collection (Spark-free First-Coach-Wins Broadcasts)
+    //     Privacy-safe (zero client PII or exact address pre-payment).
+    //     Claiming is strictly atomic (PENDING + empty trainerId -> RESERVED).
+    // ─────────────────────────────────────────────────────────────────────────
+    match /fixed_broadcasts/{broadcastId} {
+      allow read: if isAdmin() || (
+        isActiveCaller() && (
+          resource.data.clientId == request.auth.uid ||
+          resource.data.trainerId == request.auth.uid ||
+          (
+            resource.data.status == 'PENDING' &&
+            resource.data.trainerId == '' &&
+            isApprovedActiveTrainerForGender(resource.data.clientGender)
+          )
+        )
+      );
+
+      allow create: if isAdmin() || (
+        isActiveCaller() &&
+        isClient() &&
+        request.resource.data.clientId == request.auth.uid &&
+        request.resource.data.trainerId == '' &&
+        request.resource.data.status == 'PENDING' &&
+        request.resource.data.paymentStatus == 'PENDING' &&
+        request.resource.data.flowType == 'FIXED_PLAN_BROADCAST' &&
+        request.resource.data.clientGender in ['MALE', 'FEMALE'] &&
+        request.resource.data.packageId is string &&
+        request.resource.data.packageId.size() > 0 &&
+        request.resource.data.packagePrice is int &&
+        request.resource.data.packagePrice > 0 &&
+        request.resource.data.sessionsCount is int &&
+        request.resource.data.sessionsCount > 0 &&
+        request.resource.data.validityDays is int &&
+        request.resource.data.validityDays > 0 &&
+        !('clientPhone' in request.resource.data) &&
+        !('clientName' in request.resource.data) &&
+        !('clientEmail' in request.resource.data) &&
+        !('exactAddress' in request.resource.data)
+      );
+
+      allow update: if isAdmin() || (
+        isActiveCaller() && (
+          // 1) First Coach Wins: atomic claim of an open broadcast by approved matching coach
+          (
+            resource.data.status == 'PENDING' &&
+            resource.data.trainerId == '' &&
+            isApprovedActiveTrainerForGender(resource.data.clientGender) &&
+            request.resource.data.status == 'RESERVED' &&
+            request.resource.data.trainerId == request.auth.uid &&
+            request.resource.data.paymentStatus == 'PENDING' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status',
+              'trainerId',
+              'trainerName',
+              'trainerPhotoUrl',
+              'trainerGender',
+              'reservedAt',
+              'expiresAt',
+              'updatedAt'
+            ])
+          ) ||
+          // 2) Coach Pass: coach hides the open request for themselves without claiming
+          (
+            resource.data.status == 'PENDING' &&
+            resource.data.trainerId == '' &&
+            isApprovedActiveTrainerForGender(resource.data.clientGender) &&
+            request.resource.data.status == 'PENDING' &&
+            request.resource.data.trainerId == '' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'declinedTrainerIds',
+              'updatedAt'
+            ]) &&
+            request.resource.data.declinedTrainerIds is list &&
+            request.resource.data.declinedTrainerIds.hasAll(resource.data.get('declinedTrainerIds', [])) &&
+            request.resource.data.declinedTrainerIds.hasAny([request.auth.uid])
+          ) ||
+          // 3) Client cancellation of their own open/reserved unpaid broadcast
+          (
+            resource.data.clientId == request.auth.uid &&
+            resource.data.status in ['PENDING', 'RESERVED'] &&
+            request.resource.data.status == 'CANCELLED' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status',
+              'cancellationReason',
+              'cancelledAt',
+              'updatedAt'
+            ])
+          )
+        )
+      );
+
+      allow delete: if isAdmin();
     }
 
     // ─────────────────────────────────────────────────────────────────────────

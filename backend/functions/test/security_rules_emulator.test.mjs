@@ -517,6 +517,114 @@ async function main() {
     expectDenied(await fsRequest('GET', 'review_reports/rr_ok', { token: tokOtherClient }), 'other user read report');
   });
 
+  // ── 10. Spark-free Fixed-Plan First-Coach-Wins Broadcasts ─────────────────
+  await test('10a. fixed_broadcasts rejects PII on create and validates client/status invariants', async () => {
+    expectDenied(
+      await fsRequest('PATCH', 'fixed_broadcasts/fb_pii', {
+        token: tokClient,
+        data: {
+          clientId: 'client1',
+          trainerId: '',
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+          flowType: 'FIXED_PLAN_BROADCAST',
+          clientGender: 'MALE',
+          packageId: 'pkg_7d',
+          packagePrice: 2999,
+          sessionsCount: 7,
+          validityDays: 10,
+          clientPhone: '+919876543210',
+        },
+      }),
+      'clientPhone PII disallowed in fixed_broadcasts'
+    );
+    expectAllowed(
+      await fsRequest('PATCH', 'fixed_broadcasts/fb_ok', {
+        token: tokClient,
+        data: {
+          clientId: 'client1',
+          trainerId: '',
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+          flowType: 'FIXED_PLAN_BROADCAST',
+          clientGender: 'MALE',
+          packageId: 'pkg_7d',
+          packagePrice: 2999,
+          sessionsCount: 7,
+          validityDays: 10,
+          area: 'Baner',
+          city: 'Pune',
+        },
+      }),
+      'privacy-safe client create fixed_broadcast'
+    );
+  });
+
+  await test('10b. fixed_broadcasts allows first approved coach claim and blocks second coach or unapproved coach', async () => {
+    await seedDoc('trainer_profiles/trainer1', {
+      uid: 'trainer1',
+      displayName: 'Coach One',
+      verificationStatus: 'APPROVED',
+      isActive: true,
+      gender: 'MALE',
+    });
+    await seedDoc('trainer_profiles/trainer2', {
+      uid: 'trainer2',
+      displayName: 'Coach Two',
+      verificationStatus: 'PENDING',
+      isActive: true,
+      gender: 'MALE',
+    });
+
+    // Unapproved trainer2 cannot read or claim
+    expectDenied(
+      await fsRequest('GET', 'fixed_broadcasts/fb_ok', { token: tokTrainer2 }),
+      'pending trainer cannot read open broadcast'
+    );
+    // Approved trainer1 claims atomically
+    expectAllowed(
+      await fsRequest(
+        'PATCH',
+        'fixed_broadcasts/fb_ok?updateMask.fieldPaths=status&updateMask.fieldPaths=trainerId&updateMask.fieldPaths=trainerName&updateMask.fieldPaths=paymentStatus',
+        {
+          token: tokTrainer,
+          data: {
+            status: 'RESERVED',
+            trainerId: 'trainer1',
+            trainerName: 'Coach One',
+            paymentStatus: 'PENDING',
+          },
+        }
+      ),
+      'approved coach1 claim'
+    );
+
+    // Promote trainer2 to approved, verify trainer2 CANNOT overwrite claimed booking
+    await seedDoc('trainer_profiles/trainer2', {
+      uid: 'trainer2',
+      displayName: 'Coach Two',
+      verificationStatus: 'APPROVED',
+      isActive: true,
+      gender: 'MALE',
+    });
+    expectDenied(
+      await fsRequest(
+        'PATCH',
+        'fixed_broadcasts/fb_ok?updateMask.fieldPaths=status&updateMask.fieldPaths=trainerId&updateMask.fieldPaths=trainerName&updateMask.fieldPaths=paymentStatus',
+        {
+          token: tokTrainer2,
+          data: {
+            status: 'RESERVED',
+            trainerId: 'trainer2',
+            trainerName: 'Coach Two',
+            paymentStatus: 'PENDING',
+          },
+        }
+      ),
+      'second coach overwrite blocked after first wins'
+    );
+  });
+
   console.log(`\nALL ${passed} STEP 1 SECURITY EMULATOR TESTS PASSED!`);
 }
 

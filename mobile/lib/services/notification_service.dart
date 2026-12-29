@@ -5,8 +5,10 @@ import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/utils/firestore_id_generator.dart';
 import '../core/utils/stream_helpers.dart';
+import '../shared/models/booking_model.dart';
 import '../shared/models/notification_model.dart';
 import '../shared/models/notification_preferences_model.dart';
+import 'booking_service.dart';
 
 /// Real-time in-app notification service for Train-Z.
 /// Synchronizes notifications between clients and trainers via Cloud Firestore.
@@ -35,6 +37,8 @@ class NotificationService extends ChangeNotifier {
 
   // Deduplication cache: key = "$userId:$type:$relatedId", value = timestamp
   final Map<String, DateTime> _recentNotificationCache = {};
+  final Set<String> _locallyReadSparkNotifIds = {};
+  final StreamController<void> _sparkReadSignal = StreamController<void>.broadcast();
 
   // Notification category preferences per user
   final Map<String, NotificationPreferencesModel> _userPreferences = {};
@@ -54,6 +58,7 @@ class NotificationService extends ChangeNotifier {
     _notifications.clear();
     _userPreferences.clear();
     _recentNotificationCache.clear();
+    _locallyReadSparkNotifIds.clear();
     _notify();
   }
 
@@ -70,6 +75,7 @@ class NotificationService extends ChangeNotifier {
     _isTestMode = true;
     _testNotifications.clear();
     _recentNotificationCache.clear();
+    _locallyReadSparkNotifIds.clear();
   }
 
   @visibleForTesting
@@ -111,19 +117,80 @@ class NotificationService extends ChangeNotifier {
         return;
       }
 
-      yield* _firestore!
-          .collection(FirestoreCollections.notifications)
-          .where('userId', isEqualTo: trainerId)
-          .snapshots()
-          .map((snap) {
-        final items = snap.docs.map((d) => NotificationModel.fromDocument(d)).toList();
-        items.sort((a, b) {
+      List<NotificationModel> remoteNotifs = const [];
+      List<BroadcastBookingRequestModel> openBroadcasts = const [];
+      final controller = StreamController<List<NotificationModel>>();
+
+      void emitCombined() {
+        if (controller.isClosed) return;
+        final existingRelated = remoteNotifs
+            .where((n) => n.type.toUpperCase() == 'BOOKING_BROADCAST_NEW')
+            .map((n) => n.bookingId ?? '')
+            .where((id) => id.isNotEmpty)
+            .toSet();
+        final combined = <NotificationModel>[
+          ...remoteNotifs,
+          for (final req in openBroadcasts)
+            if (!existingRelated.contains(req.bookingId))
+              NotificationModel(
+                id: 'spark_broadcast_${req.bookingId}',
+                userId: trainerId,
+                title: 'New ${req.packageName} Request ⚡',
+                body:
+                    '${req.startTime} - ${req.endTime} in ${req.publicAreaLabel}. First coach to accept wins!',
+                type: 'BOOKING_BROADCAST_NEW',
+                isRead: _locallyReadSparkNotifIds
+                    .contains('spark_broadcast_${req.bookingId}'),
+                data: {
+                  'bookingId': req.bookingId,
+                  'relatedId': req.bookingId,
+                  'packageName': req.packageName,
+                  'area': req.area,
+                  'city': req.city,
+                },
+                createdAt: req.createdAt ?? DateTime.now(),
+              ),
+        ];
+        combined.sort((a, b) {
           final aTime = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
           final bTime = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
           return bTime.compareTo(aTime);
         });
-        return items;
-      });
+        controller.add(combined);
+      }
+
+      final notifSub = _firestore!
+          .collection(FirestoreCollections.notifications)
+          .where('userId', isEqualTo: trainerId)
+          .snapshots()
+          .listen(
+        (snap) {
+          remoteNotifs = snap.docs.map((d) => NotificationModel.fromDocument(d)).toList();
+          emitCombined();
+        },
+        onError: (_) => emitCombined(),
+      );
+
+      final broadcastSub = BookingService.instance
+          .streamTrainerFixedBroadcastRequests(trainerId)
+          .listen(
+        (reqs) {
+          openBroadcasts = reqs;
+          emitCombined();
+        },
+        onError: (_) => emitCombined(),
+      );
+
+      final readSignalSub = _sparkReadSignal.stream.listen((_) => emitCombined());
+
+      try {
+        yield* controller.stream;
+      } finally {
+        await notifSub.cancel();
+        await broadcastSub.cancel();
+        await readSignalSub.cancel();
+        await controller.close();
+      }
     });
   }
 
@@ -273,6 +340,12 @@ class NotificationService extends ChangeNotifier {
 
   /// Marks a specific notification as read
   Future<void> markAsRead(String notificationId) async {
+    if (notificationId.startsWith('spark_')) {
+      _locallyReadSparkNotifIds.add(notificationId);
+      _sparkReadSignal.add(null);
+      return;
+    }
+
     if (_isTestMode) {
       final idx = _testNotifications.indexWhere((n) => n.id == notificationId);
       if (idx >= 0) {
@@ -321,6 +394,7 @@ class NotificationService extends ChangeNotifier {
     }
 
     final unread = _notifications.where((n) => !n.isRead).toList();
+    // Note: any synthetic Spark broadcast alerts currently displayed will refresh cleanly
     for (int i = 0; i < _notifications.length; i++) {
       final current = _notifications[i];
       if (!current.isRead) {
@@ -364,6 +438,7 @@ class NotificationService extends ChangeNotifier {
     _authSub?.cancel();
     _firestoreSub?.cancel();
     _streamController.close();
+    _sparkReadSignal.close();
     super.dispose();
   }
 }

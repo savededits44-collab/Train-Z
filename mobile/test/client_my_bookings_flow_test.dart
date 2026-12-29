@@ -288,5 +288,32 @@ void main() {
         expect(savedBookings.first.isAwaitingTrainerAssignment, isTrue);
       },
     );
+
+    test(
+      'BroadcastBookingRequestModel.fromMap falls back bookingId to doc id for Spark fixed_broadcasts docs',
+      () {
+        final model = BroadcastBookingRequestModel.fromMap(
+          {
+            'clientId': 'client_spark_1',
+            'trainerId': '',
+            'status': 'PENDING',
+            'packageId': 'pkg_7d',
+            'packageName': '7 Days Transformation',
+            'packagePrice': 2999,
+            'sessionsCount': 7,
+            'validityDays': 10,
+            'startTime': '07:00 AM',
+            'endTime': '08:00 AM',
+            'area': 'Kalyani Nagar',
+            'city': 'Pune',
+          },
+          id: 'book_spark_123',
+        );
+
+        expect(model.id, 'book_spark_123');
+        expect(model.bookingId, 'book_spark_123');
+        expect(model.publicAreaLabel, 'Kalyani Nagar, Pune');
+      },
+    );
   });
 }

@@ -954,9 +954,10 @@ class BroadcastBookingRequestModel {
       return null;
     }
 
+    final rawBookingId = (map['bookingId'] ?? '').toString().trim();
     return BroadcastBookingRequestModel(
       id: id,
-      bookingId: (map['bookingId'] ?? '').toString(),
+      bookingId: rawBookingId.isNotEmpty ? rawBookingId : id,
       trainerId: (map['trainerId'] ?? '').toString(),
       clientId: (map['clientId'] ?? '').toString(),
       status: (map['status'] ?? 'PENDING').toString().trim().toUpperCase(),

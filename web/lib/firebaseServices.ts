@@ -887,80 +887,88 @@ export const saveBookingToFirestore = async (booking: Booking) => {
 
 export const deleteBookingFromFirestore = async (id: string) => {
   if (!db || !isFirebaseConfigured()) return;
-  const docRef = doc(db, COLLECTIONS.BOOKINGS, id);
-  await deleteDoc(docRef);
+  await Promise.allSettled([
+    deleteDoc(doc(db, COLLECTIONS.BOOKINGS, id)),
+    deleteDoc(doc(db, 'fixed_broadcasts', id)),
+  ]);
 };
+
+function mapFirestoreBookingDoc(docId: string, d: Record<string, unknown>, isBroadcastDoc: boolean): Booking {
+  const createdAtMs = toEpochMs(d.createdAt || d.reservedAt || d.updatedAt || d.sessionDate);
+  const updatedAtMs = toEpochMs(d.updatedAt || d.createdAt || d.sessionDate);
+  const dateVal = formatFirestoreTimestamp(d.sessionDate || d.date || d.createdAt);
+  const rawTime = typeof d.time === 'string' ? d.time : '';
+  const rawStart = String(d.startTime || rawTime.split('-')[0]?.trim() || '10:00 AM');
+  const rawEnd = String(d.endTime || rawTime.split('-')[1]?.trim() || '11:00 AM');
+  const startTime = formatTime12h(rawStart);
+  const endTime = formatTime12h(rawEnd);
+  const priceVal = Number(d.planPrice ?? d.packagePrice ?? d.amount ?? d.price) || 0;
+  const wl = (d.workoutLocation && typeof d.workoutLocation === 'object')
+    ? (d.workoutLocation as Record<string, unknown>)
+    : undefined;
+  const wlFull = wl ? String(wl.fullAddress || '').trim() : '';
+  const wlAreaCity = wl
+    ? [wl.area, wl.city].map((v) => String(v || '').trim()).filter(Boolean).join(', ')
+    : '';
+  const resolvedLocation = String(
+    d.exactAddress ||
+      wlFull ||
+      wlAreaCity ||
+      d.locationReference ||
+      d.meetingLocation ||
+      d.location ||
+      'Client Workout Location'
+  );
+  const rawStatus = String(d.status || d.webStatus || 'CONFIRMED').trim().toUpperCase();
+  const paymentStatus = String(d.paymentStatus || (rawStatus === 'CONFIRMED' || rawStatus === 'COMPLETED' ? 'COMPLETED' : 'PENDING')).trim().toUpperCase();
+
+  return {
+    id: String(d.id || docId),
+    clientId: String(d.clientId || ''),
+    clientName: String(d.clientName || (isBroadcastDoc ? 'Broadcast Client' : 'Unnamed Client')),
+    clientAvatar: String(d.clientAvatar || d.clientPhotoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200'),
+    clientEmail: String(d.clientEmail || ''),
+    clientPhone: optStr(d.clientPhone),
+    trainerId: String(d.trainerId || ''),
+    trainerName: String(d.trainerName || 'Unassigned Coach'),
+    trainerAvatar: String(d.trainerAvatar || d.trainerPhotoUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200'),
+    planId: String(d.planId || d.packageId || ''),
+    planName: String(d.planName || d.packageName || d.plan || 'Personal Training Session'),
+    planPrice: priceVal,
+    amount: priceVal,
+    sessionsCount: Number(d.sessionsCount ?? d.totalSessions) > 0 ? Number(d.sessionsCount ?? d.totalSessions) : undefined,
+    validityDays: Number(d.validityDays ?? d.totalPackageDays) > 0 ? Number(d.validityDays ?? d.totalPackageDays) : undefined,
+    fitnessGoal: optStr(d.fitnessGoal),
+    sessionType: String(d.sessionType || d.workoutType || '1-on-1 Personal Training'),
+    date: dateVal,
+    startTime,
+    endTime,
+    time: `${startTime} – ${endTime}`,
+    status: mapBookingStatusToWeb(d.webStatus || d.status),
+    rawStatus,
+    paymentStatus,
+    duration: String(d.duration || '60 mins'),
+    location: resolvedLocation,
+    notes: String(d.notes || ''),
+    createdAt: formatFirestoreTimestamp(d.createdAt || d.reservedAt || d.updatedAt),
+    updatedAt: formatFirestoreTimestamp(d.updatedAt || d.createdAt),
+    createdAtMs,
+    updatedAtMs,
+    createdTimeLabel: formatFirestoreDateTime(d.createdAt || d.reservedAt || d.updatedAt || d.sessionDate),
+  };
+}
 
 export const subscribeToBookings = (callback: (bookings: Booking[]) => void): Unsubscribe | null => {
   if (!db || !isFirebaseConfigured()) return null;
-  const colRef = collection(db, COLLECTIONS.BOOKINGS);
-  return onSnapshot(colRef, (snapshot) => {
-    const list: Booking[] = [];
-    snapshot.forEach((docSnap) => {
-      const d = docSnap.data() as Record<string, unknown>;
-      const createdAtMs = toEpochMs(d.createdAt || d.reservedAt || d.updatedAt || d.sessionDate);
-      const updatedAtMs = toEpochMs(d.updatedAt || d.createdAt || d.sessionDate);
-      const dateVal = formatFirestoreTimestamp(d.sessionDate || d.date || d.createdAt);
-      const rawTime = typeof d.time === 'string' ? d.time : '';
-      const rawStart = String(d.startTime || rawTime.split('-')[0]?.trim() || '10:00 AM');
-      const rawEnd = String(d.endTime || rawTime.split('-')[1]?.trim() || '11:00 AM');
-      const startTime = formatTime12h(rawStart);
-      const endTime = formatTime12h(rawEnd);
-      const priceVal = Number(d.planPrice ?? d.packagePrice ?? d.amount ?? d.price) || 0;
-      const wl = (d.workoutLocation && typeof d.workoutLocation === 'object')
-        ? (d.workoutLocation as Record<string, unknown>)
-        : undefined;
-      const wlFull = wl ? String(wl.fullAddress || '').trim() : '';
-      const wlAreaCity = wl
-        ? [wl.area, wl.city].map((v) => String(v || '').trim()).filter(Boolean).join(', ')
-        : '';
-      const resolvedLocation = String(
-        d.exactAddress ||
-          wlFull ||
-          wlAreaCity ||
-          d.locationReference ||
-          d.meetingLocation ||
-          d.location ||
-          'Client Workout Location'
-      );
-      const rawStatus = String(d.status || d.webStatus || 'CONFIRMED').trim().toUpperCase();
-      const paymentStatus = String(d.paymentStatus || (rawStatus === 'CONFIRMED' || rawStatus === 'COMPLETED' ? 'COMPLETED' : 'PENDING')).trim().toUpperCase();
+  let primaryBookings: Record<string, Booking> = {};
+  let broadcastBookings: Record<string, Booking> = {};
 
-      list.push({
-        id: String(d.id || docSnap.id),
-        clientId: String(d.clientId || ''),
-        clientName: String(d.clientName || 'Unnamed Client'),
-        clientAvatar: String(d.clientAvatar || d.clientPhotoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200'),
-        clientEmail: String(d.clientEmail || ''),
-        clientPhone: optStr(d.clientPhone),
-        trainerId: String(d.trainerId || ''),
-        trainerName: String(d.trainerName || 'Unassigned Coach'),
-        trainerAvatar: String(d.trainerAvatar || d.trainerPhotoUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200'),
-        planId: String(d.planId || d.packageId || ''),
-        planName: String(d.planName || d.packageName || d.plan || 'Personal Training Session'),
-        planPrice: priceVal,
-        amount: priceVal,
-        sessionsCount: Number(d.sessionsCount ?? d.totalSessions) > 0 ? Number(d.sessionsCount ?? d.totalSessions) : undefined,
-        validityDays: Number(d.validityDays ?? d.totalPackageDays) > 0 ? Number(d.validityDays ?? d.totalPackageDays) : undefined,
-        fitnessGoal: optStr(d.fitnessGoal),
-        sessionType: String(d.sessionType || d.workoutType || '1-on-1 Personal Training'),
-        date: dateVal,
-        startTime,
-        endTime,
-        time: `${startTime} – ${endTime}`,
-        status: mapBookingStatusToWeb(d.webStatus || d.status),
-        rawStatus,
-        paymentStatus,
-        duration: String(d.duration || '60 mins'),
-        location: resolvedLocation,
-        notes: String(d.notes || ''),
-        createdAt: formatFirestoreTimestamp(d.createdAt || d.reservedAt || d.updatedAt),
-        updatedAt: formatFirestoreTimestamp(d.updatedAt || d.createdAt),
-        createdAtMs,
-        updatedAtMs,
-        createdTimeLabel: formatFirestoreDateTime(d.createdAt || d.reservedAt || d.updatedAt || d.sessionDate),
-      });
-    });
+  const emitMerged = () => {
+    const mergedById: Record<string, Booking> = {
+      ...broadcastBookings,
+      ...primaryBookings,
+    };
+    const list = Object.values(mergedById);
     // Fixed newest-first order: newest bookings on top, older below
     list.sort((a, b) => {
       const aTime = a.createdAtMs || a.updatedAtMs || 0;
@@ -969,9 +977,44 @@ export const subscribeToBookings = (callback: (bookings: Booking[]) => void): Un
       return b.id.localeCompare(a.id);
     });
     callback(list);
-  }, (err) => {
-    console.error('Firestore bookings listener error:', err);
-  });
+  };
+
+  const unsubPrimary = onSnapshot(
+    collection(db, COLLECTIONS.BOOKINGS),
+    (snapshot) => {
+      const next: Record<string, Booking> = {};
+      snapshot.forEach((docSnap) => {
+        const mapped = mapFirestoreBookingDoc(docSnap.id, docSnap.data() as Record<string, unknown>, false);
+        next[mapped.id] = mapped;
+      });
+      primaryBookings = next;
+      emitMerged();
+    },
+    (err) => {
+      console.error('Firestore bookings listener error:', err);
+    }
+  );
+
+  const unsubBroadcasts = onSnapshot(
+    collection(db, 'fixed_broadcasts'),
+    (snapshot) => {
+      const next: Record<string, Booking> = {};
+      snapshot.forEach((docSnap) => {
+        const mapped = mapFirestoreBookingDoc(docSnap.id, docSnap.data() as Record<string, unknown>, true);
+        next[mapped.id] = mapped;
+      });
+      broadcastBookings = next;
+      emitMerged();
+    },
+    (err) => {
+      console.warn('Firestore fixed_broadcasts listener notice:', err);
+    }
+  );
+
+  return () => {
+    unsubPrimary();
+    unsubBroadcasts();
+  };
 };
 
 function toEpochMs(ts: unknown): number {

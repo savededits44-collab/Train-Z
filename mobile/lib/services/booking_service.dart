@@ -11,6 +11,7 @@ import '../core/utils/stream_helpers.dart';
 import '../shared/models/booking_model.dart';
 import '../shared/models/user_model.dart';
 import 'client_package_service.dart';
+import 'location_service.dart';
 import 'notification_service.dart';
 import 'trainer_profile_service.dart';
 
@@ -63,6 +64,67 @@ class BookingService extends ChangeNotifier {
 
   Stream<List<BookingModel>> get stream => _streamController.stream;
   Stream<List<BookingModel>> get streamBookings => _streamController.stream;
+
+  String? get _currentAuthUid {
+    try {
+      return FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool _isMissingCloudFunction(FirebaseFunctionsException e) {
+    final code = e.code.trim().toLowerCase();
+    final msg = (e.message ?? '').trim().toLowerCase();
+    if (code == 'unavailable' || code == 'unimplemented') return true;
+    if (code == 'not-found' &&
+        !msg.contains('client account') &&
+        !msg.contains('package') &&
+        !msg.contains('trainer profile') &&
+        !msg.contains('booking')) {
+      return true;
+    }
+    return false;
+  }
+
+  bool _matchesBroadcastCity({
+    required String trainerCityId,
+    required String trainerServiceArea,
+    required String broadcastCityId,
+    required String broadcastCityName,
+  }) {
+    final tCityId = trainerCityId.trim().toLowerCase();
+    final tCityName = tCityId.isNotEmpty
+        ? LocationService.instance.getCityName(trainerCityId.trim()).trim().toLowerCase()
+        : '';
+    final tArea = trainerServiceArea.trim().toLowerCase();
+    final bCityId = broadcastCityId.trim().toLowerCase();
+    final bCityName = broadcastCityName.trim().toLowerCase();
+    final bResolvedName = bCityId.isNotEmpty
+        ? LocationService.instance.getCityName(broadcastCityId.trim()).trim().toLowerCase()
+        : '';
+
+    if (tCityId.isEmpty && tArea.isEmpty) return true;
+    if (bCityId.isEmpty && bCityName.isEmpty) return true;
+
+    final tTokens = <String>{
+      if (tCityId.isNotEmpty) tCityId,
+      if (tCityName.isNotEmpty) tCityName,
+      if (tArea.isNotEmpty) tArea,
+    };
+    final bTokens = <String>{
+      if (bCityId.isNotEmpty) bCityId,
+      if (bCityName.isNotEmpty) bCityName,
+      if (bResolvedName.isNotEmpty) bResolvedName,
+    };
+
+    for (final t in tTokens) {
+      for (final b in bTokens) {
+        if (t == b || t.contains(b) || b.contains(t)) return true;
+      }
+    }
+    return false;
+  }
   List<BookingModel> get allBookings => List.unmodifiable(_bookings);
 
   List<BookingModel> get pendingBookings => _bookings.where((b) {
@@ -716,24 +778,69 @@ class BookingService extends ChangeNotifier {
         return booking;
       }
     } on FirebaseFunctionsException catch (e) {
-      final msg = (e.message ?? '').toLowerCase();
-      final isDomainNotFound = e.code == 'not-found' &&
-          (msg.contains('client account') ||
-              msg.contains('package'));
-      final isValidationError = e.code == 'invalid-argument' ||
-          e.code == 'failed-precondition' ||
-          e.code == 'permission-denied' ||
-          e.code == 'unauthenticated' ||
-          isDomainNotFound;
-      if (isValidationError) {
+      if (!_isMissingCloudFunction(e)) {
         _bookings.removeWhere((b) => b.id == tempId);
         _notify();
         await _persistClientBookings(booking.clientId);
         throw AuthException(e.message ?? 'Could not send booking request.');
       }
-      debugPrint('createFixedPlanBroadcastBooking CF unavailable (${e.code}): $e');
+      debugPrint('createFixedPlanBroadcastBooking CF unavailable (${e.code}): using Spark broadcast');
     } catch (e) {
       debugPrint('createFixedPlanBroadcastBooking CF notice: $e');
+    }
+
+    // Spark-plan free live sync: publish a privacy-safe document in `fixed_broadcasts`
+    // (zero client PII / exact address pre-payment; atomic transaction claim by 1st trainer).
+    final fs = _firestore;
+    final authUid = _currentAuthUid;
+    if (fs != null && authUid != null && authUid == clientId) {
+      try {
+        await fs
+            .collection(FirestoreCollections.fixedBroadcasts)
+            .doc(booking.id)
+            .set(<String, dynamic>{
+          'id': booking.id,
+          'clientId': clientId,
+          'trainerId': '',
+          'clientGender': clientGender.toFirestore(),
+          'trainerGender': clientGender.toFirestore(),
+          'packageId': packageId,
+          'planId': packageId,
+          'packageName': packageName,
+          'packagePrice': packagePrice,
+          'sessionsCount': sessionsCount,
+          'totalSessions': sessionsCount,
+          'validityDays': validityDays,
+          'totalPackageDays': validityDays,
+          'sessionDate': Timestamp.fromDate(sessionDate),
+          'startTime': startTime,
+          'endTime': endTime,
+          'status': 'PENDING',
+          'paymentStatus': 'PENDING',
+          'workoutType': packageName,
+          'area': area,
+          'city': city,
+          if (cityId != null && cityId.trim().isNotEmpty) 'cityId': cityId.trim(),
+          'meetingLocation': effectiveLocation,
+          'locationReference': effectiveLocation,
+          'workoutLocation': <String, dynamic>{
+            'addressId': addressId,
+            'label': 'Workout Area',
+            'area': area,
+            'city': city,
+            'isExactShared': false,
+          },
+          'flowType': 'FIXED_PLAN_BROADCAST',
+          'declinedTrainerIds': <String>[],
+          if (localCandidateTrainerIds.isNotEmpty)
+            'notifiedCount': localCandidateTrainerIds.length,
+          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      } catch (e) {
+        debugPrint('Spark fixed_broadcasts write notice: $e');
+      }
     }
 
     // Populate in-memory trainer broadcast requests when Cloud Function isn't reachable (offline/test mode)
@@ -849,16 +956,141 @@ class BookingService extends ChangeNotifier {
           e.message ?? 'Another coach already accepted this booking.',
         );
       }
-      if (e.code == 'permission-denied' ||
-          e.code == 'failed-precondition' ||
-          e.code == 'invalid-argument' ||
-          e.code == 'unauthenticated') {
+      if (!_isMissingCloudFunction(e)) {
         throw AuthException(e.message ?? 'Could not respond to booking request.');
       }
-      debugPrint('respondFixedPlanBroadcastBooking CF unavailable (${e.code}): $e');
+      debugPrint('respondFixedPlanBroadcastBooking CF unavailable (${e.code}): using Spark transaction');
     } catch (e) {
       if (e is AuthException) rethrow;
       debugPrint('respondFixedPlanBroadcastBooking CF notice: $e');
+    }
+
+    // Spark-plan free live sync: atomic transaction claim or decline on `fixed_broadcasts`
+    final fs = _firestore;
+    final authUid = _currentAuthUid;
+    if (fs != null &&
+        effectiveTrainerId.isNotEmpty &&
+        authUid == effectiveTrainerId) {
+      final docRef = fs
+          .collection(FirestoreCollections.fixedBroadcasts)
+          .doc(bookingId);
+      try {
+        final preSnap = await docRef.get();
+        if (preSnap.exists) {
+          if (upperAction == 'DECLINE') {
+            await docRef.update({
+              'declinedTrainerIds': FieldValue.arrayUnion([effectiveTrainerId]),
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+            _localBroadcastRequests.removeWhere(
+              (r) =>
+                  r.bookingId == bookingId &&
+                  r.trainerId == effectiveTrainerId,
+            );
+            _broadcastStreamController.add(
+              List.unmodifiable(_localBroadcastRequests),
+            );
+            return {
+              'success': true,
+              'bookingId': bookingId,
+              'status': 'DECLINED',
+            };
+          }
+
+          String resolvedName = (trainerName ?? '').trim();
+          String? resolvedPhoto = trainerPhotoUrl?.trim();
+          Gender resolvedGender =
+              trainerGender ?? TrainerProfileService.instance.gender ?? Gender.male;
+          if (resolvedName.isEmpty) {
+            final tProfile = TrainerProfileService.instance;
+            final tFullName = (tProfile.fullName ?? '').trim();
+            if (tFullName.isNotEmpty) {
+              resolvedName = tFullName;
+              resolvedPhoto ??= tProfile.photoUrl;
+            } else {
+              final profSnap = await fs
+                  .collection(FirestoreCollections.trainerProfiles)
+                  .doc(effectiveTrainerId)
+                  .get();
+              final pData = profSnap.data() ?? const <String, dynamic>{};
+              resolvedName = (pData['fullName'] ?? pData['displayName'] ?? 'Personal Coach')
+                  .toString()
+                  .trim();
+              final rawPhoto = (pData['photoUrl'] ?? pData['selfieUrl'] ?? '').toString().trim();
+              if (rawPhoto.isNotEmpty) resolvedPhoto = rawPhoto;
+              resolvedGender =
+                  Gender.fromFirestore(pData['gender']) ?? resolvedGender;
+            }
+          }
+          if (resolvedName.isEmpty) resolvedName = 'Personal Coach';
+
+          final now = DateTime.now();
+          final expiresAt = now.add(const Duration(minutes: 15));
+          await fs.runTransaction((tx) async {
+            final snap = await tx.get(docRef);
+            if (!snap.exists) {
+              throw const AuthException('This booking request is no longer available.');
+            }
+            final data = snap.data() ?? const <String, dynamic>{};
+            final currentStatus = (data['status'] ?? '').toString().trim().toUpperCase();
+            final currentTrainer = (data['trainerId'] ?? '').toString().trim();
+            if (currentStatus != 'PENDING' || currentTrainer.isNotEmpty) {
+              throw const AuthException('Another coach already accepted this booking.');
+            }
+            tx.update(docRef, {
+              'status': 'RESERVED',
+              'trainerId': effectiveTrainerId,
+              'trainerName': resolvedName,
+              if (resolvedPhoto != null && resolvedPhoto.isNotEmpty)
+                'trainerPhotoUrl': resolvedPhoto,
+              'trainerGender': resolvedGender.toFirestore(),
+              'reservedAt': FieldValue.serverTimestamp(),
+              'expiresAt': Timestamp.fromDate(expiresAt),
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+          });
+
+          _localBroadcastRequests.removeWhere((r) => r.bookingId == bookingId);
+          _broadcastStreamController.add(
+            List.unmodifiable(_localBroadcastRequests),
+          );
+          final idx = _bookings.indexWhere((b) => b.id == bookingId);
+          if (idx >= 0) {
+            _bookings[idx] = _bookings[idx].copyWith(
+              trainerId: effectiveTrainerId,
+              trainerName: resolvedName,
+              trainerPhotoUrl: resolvedPhoto,
+              trainerGender: resolvedGender,
+              status: BookingStatus.reserved,
+              paymentStatus: PaymentStatus.pending,
+              reservedAt: now,
+              expiresAt: expiresAt,
+              updatedAt: now,
+            );
+            _notify();
+          }
+          return {
+            'success': true,
+            'bookingId': bookingId,
+            'trainerId': effectiveTrainerId,
+            'trainerName': resolvedName,
+            'status': 'RESERVED',
+          };
+        }
+      } on FirebaseException catch (e) {
+        if (e.code == 'permission-denied' ||
+            e.code == 'failed-precondition' ||
+            e.code == 'aborted') {
+          _localBroadcastRequests.removeWhere((r) => r.bookingId == bookingId);
+          _broadcastStreamController.add(
+            List.unmodifiable(_localBroadcastRequests),
+          );
+          throw const AuthException(
+            'Another coach already accepted this booking, or your coach profile is pending approval.',
+          );
+        }
+        rethrow;
+      }
     }
 
     // Local / offline first-to-accept fallback for tests or offline preview
@@ -938,13 +1170,20 @@ class BookingService extends ChangeNotifier {
 
     final listeners = <MultiStreamController<List<BroadcastBookingRequestModel>>>{};
     List<BroadcastBookingRequestModel> remotePending = const [];
+    List<BroadcastBookingRequestModel> sparkPending = const [];
     StreamSubscription<QuerySnapshot>? remoteSub;
+    StreamSubscription<DocumentSnapshot>? profileSub;
+    StreamSubscription<QuerySnapshot>? sparkSub;
     StreamSubscription<List<BroadcastBookingRequestModel>>? localSub;
+    String? activeSparkQueryKey;
 
     List<BroadcastBookingRequestModel> mergedRequests() {
       final byId = <String, BroadcastBookingRequestModel>{};
       for (final r in remotePending) {
         byId[r.bookingId.isNotEmpty ? r.bookingId : r.id] = r;
+      }
+      for (final s in sparkPending) {
+        byId.putIfAbsent(s.bookingId.isNotEmpty ? s.bookingId : s.id, () => s);
       }
       for (final l in _localBroadcastRequests) {
         if (l.trainerId == trainerId && l.status == 'PENDING') {
@@ -965,6 +1204,84 @@ class BookingService extends ChangeNotifier {
       for (final c in listeners.toList()) {
         if (!c.isClosed) c.add(data);
       }
+    }
+
+    Future<void> attachSparkForProfile(Map<String, dynamic>? profileData) async {
+      final fs = _firestore;
+      if (fs == null || listeners.isEmpty) return;
+
+      final status = (profileData?['verificationStatus'] ?? '').toString().trim().toUpperCase();
+      final isActive = profileData?['isActive'] == true;
+      if (status != 'APPROVED' || !isActive) {
+        await sparkSub?.cancel();
+        sparkSub = null;
+        activeSparkQueryKey = null;
+        if (sparkPending.isNotEmpty) {
+          sparkPending = const [];
+          emit();
+        }
+        return;
+      }
+
+      String pref = (profileData?['trainsGenderPreference'] ?? '').toString().trim().toUpperCase();
+      String genderStr = (profileData?['gender'] ?? '').toString().trim().toUpperCase();
+      if (pref.isEmpty && genderStr.isEmpty) {
+        try {
+          final uDoc = await fs.collection(FirestoreCollections.users).doc(trainerId).get();
+          genderStr = (uDoc.data()?['gender'] ?? '').toString().trim().toUpperCase();
+        } catch (_) {}
+      }
+
+      String? queryGenderFilter;
+      if (pref == 'ANYONE') {
+        queryGenderFilter = null;
+      } else if (pref == 'MEN' || (pref.isEmpty && genderStr == 'MALE')) {
+        queryGenderFilter = 'MALE';
+      } else if (pref == 'WOMEN' || (pref.isEmpty && genderStr == 'FEMALE')) {
+        queryGenderFilter = 'FEMALE';
+      } else {
+        return;
+      }
+
+      final tCityId = (profileData?['cityId'] ?? '').toString().trim();
+      final tArea = (profileData?['serviceArea'] ?? '').toString().trim();
+      final nextKey = '$queryGenderFilter|$tCityId|$tArea';
+      if (sparkSub != null && activeSparkQueryKey == nextKey) return;
+
+      await sparkSub?.cancel();
+      sparkSub = null;
+      activeSparkQueryKey = nextKey;
+
+      Query<Map<String, dynamic>> sparkQuery = fs
+          .collection(FirestoreCollections.fixedBroadcasts)
+          .where('status', isEqualTo: 'PENDING')
+          .where('trainerId', isEqualTo: '');
+      if (queryGenderFilter != null) {
+        sparkQuery = sparkQuery.where('clientGender', isEqualTo: queryGenderFilter);
+      }
+
+      sparkSub = sparkQuery.snapshots().listen(
+        (snap) {
+          sparkPending = snap.docs
+              .where((d) {
+                final m = d.data();
+                final declined = m['declinedTrainerIds'];
+                if (declined is List && declined.contains(trainerId)) {
+                  return false;
+                }
+                return _matchesBroadcastCity(
+                  trainerCityId: tCityId,
+                  trainerServiceArea: tArea,
+                  broadcastCityId: (m['cityId'] ?? '').toString(),
+                  broadcastCityName: (m['city'] ?? '').toString(),
+                );
+              })
+              .map(BroadcastBookingRequestModel.fromDocument)
+              .toList();
+          emit();
+        },
+        onError: (_) => emit(),
+      );
     }
 
     void ensureUpstream() {
@@ -990,15 +1307,34 @@ class BookingService extends ChangeNotifier {
           onError: (_) => emit(),
         );
       }
+      if (fs != null && profileSub == null && _currentAuthUid == trainerId) {
+        profileSub = fs
+            .collection(FirestoreCollections.trainerProfiles)
+            .doc(trainerId)
+            .snapshots()
+            .listen(
+          (profSnap) {
+            attachSparkForProfile(profSnap.data());
+          },
+          onError: (_) {},
+        );
+      }
     }
 
     Future<void> stopUpstreamIfIdle() async {
       if (listeners.isNotEmpty) return;
       final rSub = remoteSub;
+      final pSub = profileSub;
+      final sSub = sparkSub;
       final lSub = localSub;
       remoteSub = null;
+      profileSub = null;
+      sparkSub = null;
       localSub = null;
+      activeSparkQueryKey = null;
       await rSub?.cancel();
+      await pSub?.cancel();
+      await sSub?.cancel();
       await lSub?.cancel();
     }
 
@@ -1204,6 +1540,27 @@ class BookingService extends ChangeNotifier {
       });
     } catch (e) {
       debugPrint('cancelBookingWithCredit Cloud Function notice: $e');
+      final fs = _firestore;
+      if (fs != null && !isTrainer) {
+        try {
+          final bRef = fs
+              .collection(FirestoreCollections.fixedBroadcasts)
+              .doc(bookingId);
+          final bSnap = await bRef.get();
+          if (bSnap.exists) {
+            await bRef.update({
+              'status': 'CANCELLED',
+              'cancellationReason': reason?.trim().isNotEmpty == true
+                  ? reason!.trim()
+                  : 'USER_CANCELLED',
+              'cancelledAt': FieldValue.serverTimestamp(),
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+          }
+        } catch (err) {
+          debugPrint('Spark fixed_broadcasts cancel notice: $err');
+        }
+      }
     }
   }
 

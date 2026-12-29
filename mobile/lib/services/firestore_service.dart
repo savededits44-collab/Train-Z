@@ -902,12 +902,14 @@ class FirestoreService {
 
     final listeners = <MultiStreamController<List<BookingModel>>>{};
     List<BookingModel> latestRemote = const <BookingModel>[];
+    List<BookingModel> latestBroadcasts = const <BookingModel>[];
     bool hasRemote = !_isFirebaseActive;
     StreamSubscription<QuerySnapshot>? remoteSub;
+    StreamSubscription<QuerySnapshot>? broadcastSub;
     StreamSubscription<List<BookingModel>>? localSub;
 
     List<BookingModel> currentMerged() => _mergeBookingLists(
-          latestRemote,
+          [...latestBroadcasts, ...latestRemote],
           BookingService.instance.bookingsForClient(clientId),
         );
 
@@ -937,15 +939,35 @@ class FirestoreService {
           },
         );
       }
+      if (_isFirebaseActive && broadcastSub == null) {
+        final bQuery = _firestore
+            .collection(FirestoreCollections.fixedBroadcasts)
+            .where('clientId', isEqualTo: clientId);
+        broadcastSub = bQuery.snapshots().listen(
+          (snap) {
+            latestBroadcasts =
+                snap.docs.map((d) => BookingModel.fromDocument(d)).toList();
+            hasRemote = true;
+            emitMerged();
+          },
+          onError: (_) {
+            hasRemote = true;
+            emitMerged();
+          },
+        );
+      }
     }
 
     Future<void> stopUpstreamIfIdle() async {
       if (listeners.isNotEmpty) return;
       final rSub = remoteSub;
+      final bSub = broadcastSub;
       final lSub = localSub;
       remoteSub = null;
+      broadcastSub = null;
       localSub = null;
       await rSub?.cancel();
+      await bSub?.cancel();
       await lSub?.cancel();
     }
 
@@ -987,11 +1009,13 @@ class FirestoreService {
 
     final listeners = <MultiStreamController<BookingModel?>>{};
     BookingModel? latestRemote;
+    BookingModel? latestBroadcast;
     bool hasRemote = !_isFirebaseActive;
     StreamSubscription<DocumentSnapshot>? remoteSub;
+    StreamSubscription<DocumentSnapshot>? broadcastSub;
     StreamSubscription<List<BookingModel>>? localSub;
 
-    BookingModel? currentValue() => latestRemote ?? findLocal();
+    BookingModel? currentValue() => latestRemote ?? latestBroadcast ?? findLocal();
 
     void emit() {
       final val = currentValue();
@@ -1031,15 +1055,46 @@ class FirestoreService {
           },
         );
       }
+      if (_isFirebaseActive && broadcastSub == null) {
+        final bDocRef = _firestore
+            .collection(FirestoreCollections.fixedBroadcasts)
+            .doc(bookingId);
+        broadcastSub = bDocRef.snapshots().listen(
+          (snap) {
+            hasRemote = true;
+            if (!snap.exists) {
+              latestBroadcast = null;
+            } else {
+              final booking = BookingModel.fromDocument(snap);
+              if (currentUid != null &&
+                  currentUid.isNotEmpty &&
+                  booking.clientId != currentUid &&
+                  booking.trainerId != currentUid) {
+                latestBroadcast = null;
+              } else {
+                latestBroadcast = booking;
+              }
+            }
+            emit();
+          },
+          onError: (_) {
+            hasRemote = true;
+            emit();
+          },
+        );
+      }
     }
 
     Future<void> stopUpstreamIfIdle() async {
       if (listeners.isNotEmpty) return;
       final rSub = remoteSub;
+      final bSub = broadcastSub;
       final lSub = localSub;
       remoteSub = null;
+      broadcastSub = null;
       localSub = null;
       await rSub?.cancel();
+      await bSub?.cancel();
       await lSub?.cancel();
     }
 
@@ -1063,7 +1118,13 @@ class FirestoreService {
     if (bookingId.trim().isEmpty) return null;
     final currentUid = _currentAuthUid;
     try {
-      final doc = await _firestore.collection(FirestoreCollections.bookings).doc(bookingId).get();
+      var doc = await _firestore.collection(FirestoreCollections.bookings).doc(bookingId).get();
+      if (!doc.exists) {
+        doc = await _firestore
+            .collection(FirestoreCollections.fixedBroadcasts)
+            .doc(bookingId)
+            .get();
+      }
       if (!doc.exists) {
         try {
           final b = BookingService.instance.allBookings.firstWhere((b) => b.id == bookingId);
@@ -1118,7 +1179,27 @@ class FirestoreService {
   }) async {
     final bookingDoc =
         await _firestore.collection(FirestoreCollections.bookings).doc(bookingId).get();
-    if (!bookingDoc.exists) return false;
+    if (!bookingDoc.exists) {
+      final broadcastRef =
+          _firestore.collection(FirestoreCollections.fixedBroadcasts).doc(bookingId);
+      final broadcastDoc = await broadcastRef.get();
+      if (!broadcastDoc.exists) return false;
+      final broadcast = BookingModel.fromDocument(broadcastDoc);
+      if (broadcast.isCancelled) return false;
+      await broadcastRef.update({
+        'status': 'CANCELLED',
+        'cancellationReason': 'USER_CANCELLED',
+        'cancelledAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      BookingService.instance.addOrUpdateBooking(
+        broadcast.copyWith(
+          status: BookingStatus.cancelledClientEarly,
+          updatedAt: DateTime.now(),
+        ),
+      );
+      return false;
+    }
 
     final booking = BookingModel.fromDocument(bookingDoc);
     if (booking.isCancelled) return false;
@@ -1193,12 +1274,14 @@ class FirestoreService {
 
     final listeners = <MultiStreamController<List<BookingModel>>>{};
     List<BookingModel> latestRemote = const <BookingModel>[];
+    List<BookingModel> latestBroadcasts = const <BookingModel>[];
     bool hasRemote = !_isFirebaseActive;
     StreamSubscription<QuerySnapshot>? remoteSub;
+    StreamSubscription<QuerySnapshot>? broadcastSub;
     StreamSubscription<List<BookingModel>>? localSub;
 
     List<BookingModel> currentMerged() => _mergeBookingLists(
-          latestRemote,
+          [...latestBroadcasts, ...latestRemote],
           BookingService.instance.bookingsForTrainer(trainerId),
         );
 
@@ -1228,15 +1311,35 @@ class FirestoreService {
           },
         );
       }
+      if (_isFirebaseActive && broadcastSub == null) {
+        final bQuery = _firestore
+            .collection(FirestoreCollections.fixedBroadcasts)
+            .where('trainerId', isEqualTo: trainerId);
+        broadcastSub = bQuery.snapshots().listen(
+          (snap) {
+            latestBroadcasts =
+                snap.docs.map((d) => BookingModel.fromDocument(d)).toList();
+            hasRemote = true;
+            emitMerged();
+          },
+          onError: (_) {
+            hasRemote = true;
+            emitMerged();
+          },
+        );
+      }
     }
 
     Future<void> stopUpstreamIfIdle() async {
       if (listeners.isNotEmpty) return;
       final rSub = remoteSub;
+      final bSub = broadcastSub;
       final lSub = localSub;
       remoteSub = null;
+      broadcastSub = null;
       localSub = null;
       await rSub?.cancel();
+      await bSub?.cancel();
       await lSub?.cancel();
     }
 
@@ -1353,12 +1456,28 @@ class FirestoreService {
     required String bookingId,
     String reason = 'USER_CANCELLED',
   }) async {
-    await FirebaseFunctions.instance
-        .httpsCallable('releaseBookingReservation')
-        .call({
-      'bookingId': bookingId,
-      'reason': reason,
-    });
+    try {
+      await FirebaseFunctions.instance
+          .httpsCallable('releaseBookingReservation')
+          .call({
+        'bookingId': bookingId,
+        'reason': reason,
+      });
+    } catch (_) {
+      final broadcastRef =
+          _firestore.collection(FirestoreCollections.fixedBroadcasts).doc(bookingId);
+      final bSnap = await broadcastRef.get();
+      if (!bSnap.exists) rethrow;
+      await broadcastRef.update({
+        'status': 'CANCELLED',
+        'cancellationReason': reason,
+        'cancelledAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      final updated = BookingModel.fromDocument(await broadcastRef.get());
+      BookingService.instance.addOrUpdateBooking(updated);
+      return;
+    }
     final updated = await getBooking(bookingId);
     if (updated != null) {
       BookingService.instance.addOrUpdateBooking(updated);
@@ -1504,26 +1623,126 @@ class FirestoreService {
   // Notifications
   // ───────────────────────────────────────────────────────────────────────────
 
-  /// Streams unread notifications for a user (single-field query sorted in memory).
+  static final Set<String> _locallyReadSparkNotifIds = {};
+  static final StreamController<void> _sparkNotifReadSignal =
+      StreamController<void>.broadcast();
+
+  /// Streams unread notifications for a user (single-field query sorted in memory),
+  /// merged with live Spark fixed-broadcast assignment alerts when Cloud Functions
+  /// notifications are unavailable.
   Stream<List<NotificationModel>> streamUserNotifications(String userId) {
     if (!_isFirebaseActive || userId.trim().isEmpty) {
       return replayValueStream(<NotificationModel>[]);
     }
-    final query = _firestore
-        .collection(FirestoreCollections.notifications)
-        .where('userId', isEqualTo: userId);
-    return createReplayBroadcastStream(() {
-      return query.snapshots().map((snap) {
-        final list = snap.docs.map((d) => NotificationModel.fromDocument(d)).toList()
-          ..sort((a, b) => (b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0))
-              .compareTo(a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0)));
-        return list;
-      });
+
+    final listeners = <MultiStreamController<List<NotificationModel>>>{};
+    List<NotificationModel> remoteNotifs = const [];
+    List<BookingModel> assignedBroadcasts = const [];
+    StreamSubscription<QuerySnapshot>? notifSub;
+    StreamSubscription<QuerySnapshot>? broadcastSub;
+    StreamSubscription<void>? readSub;
+
+    List<NotificationModel> combinedList() {
+      final existingAssigned = remoteNotifs
+          .where((n) => n.type.toUpperCase() == 'BOOKING_TRAINER_ASSIGNED')
+          .map((n) => n.bookingId ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      final combined = <NotificationModel>[
+        ...remoteNotifs,
+        for (final b in assignedBroadcasts)
+          if (b.status == BookingStatus.reserved &&
+              b.trainerId.trim().isNotEmpty &&
+              !existingAssigned.contains(b.id))
+            NotificationModel(
+              id: 'spark_assigned_${b.id}',
+              userId: userId,
+              title: 'Coach Assigned! ⚡',
+              body:
+                  '${b.displayTrainerName} accepted your ${b.resolvedPackageName} booking. Tap to pay and confirm!',
+              type: 'BOOKING_TRAINER_ASSIGNED',
+              isRead: _locallyReadSparkNotifIds.contains('spark_assigned_${b.id}'),
+              data: {
+                'bookingId': b.id,
+                'relatedId': b.id,
+                'trainerId': b.trainerId,
+                'trainerName': b.displayTrainerName,
+                'status': 'RESERVED',
+              },
+              createdAt: b.reservedAt ?? b.updatedAt ?? DateTime.now(),
+            ),
+      ];
+      combined.sort((a, b) => (b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+          .compareTo(a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0)));
+      return combined;
+    }
+
+    void emit() {
+      final data = combinedList();
+      for (final c in listeners.toList()) {
+        if (!c.isClosed) c.add(data);
+      }
+    }
+
+    void ensureUpstream() {
+      notifSub ??= _firestore
+          .collection(FirestoreCollections.notifications)
+          .where('userId', isEqualTo: userId)
+          .snapshots()
+          .listen(
+        (snap) {
+          remoteNotifs = snap.docs.map((d) => NotificationModel.fromDocument(d)).toList();
+          emit();
+        },
+        onError: (_) => emit(),
+      );
+      broadcastSub ??= _firestore
+          .collection(FirestoreCollections.fixedBroadcasts)
+          .where('clientId', isEqualTo: userId)
+          .snapshots()
+          .listen(
+        (snap) {
+          assignedBroadcasts =
+              snap.docs.map((d) => BookingModel.fromDocument(d)).toList();
+          emit();
+        },
+        onError: (_) => emit(),
+      );
+      readSub ??= _sparkNotifReadSignal.stream.listen((_) => emit());
+    }
+
+    Future<void> stopUpstreamIfIdle() async {
+      if (listeners.isNotEmpty) return;
+      final nSub = notifSub;
+      final bSub = broadcastSub;
+      final rSub = readSub;
+      notifSub = null;
+      broadcastSub = null;
+      readSub = null;
+      await nSub?.cancel();
+      await bSub?.cancel();
+      await rSub?.cancel();
+    }
+
+    return Stream<List<NotificationModel>>.multi((controller) {
+      listeners.add(controller);
+      controller.add(combinedList());
+      ensureUpstream();
+
+      controller.onCancel = () async {
+        listeners.remove(controller);
+        await stopUpstreamIfIdle();
+      };
     });
   }
 
   /// Marks notification as read
   Future<void> markNotificationRead(String notificationId) async {
+    if (notificationId.startsWith('spark_')) {
+      _locallyReadSparkNotifIds.add(notificationId);
+      _sparkNotifReadSignal.add(null);
+      return;
+    }
     await _firestore
         .collection(FirestoreCollections.notifications)
         .doc(notificationId)
