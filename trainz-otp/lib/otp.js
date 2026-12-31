@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
+import { SECURITY_DEFAULTS } from './config.js';
 
-export const OTP_LENGTH = 6;
-export const OTP_EXPIRY_SECONDS = 5 * 60; // 5 minutes
-export const RESEND_COOLDOWN_SECONDS = 60; // 60 seconds
-export const MAX_VERIFY_ATTEMPTS = 5;
+export const OTP_LENGTH = SECURITY_DEFAULTS.otp.length;
+export const OTP_EXPIRY_SECONDS = SECURITY_DEFAULTS.otp.expirySeconds; // 5 minutes
+export const RESEND_COOLDOWN_SECONDS = SECURITY_DEFAULTS.otp.resendCooldownSeconds; // 60 seconds
+export const MAX_VERIFY_ATTEMPTS = SECURITY_DEFAULTS.otp.maxVerifyAttempts;
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const OTP_REGEX = /^\d{6}$/;

@@ -1,5 +1,20 @@
+import {
+  checkAbuseBlock,
+  logSecurityEvent,
+  recordAbuseViolation,
+} from '../lib/abuse.js';
+import { verifyAppCheckRequest } from '../lib/app-check.js';
 import { getAuth, getDb, getServerTimestamp } from '../lib/firebase.js';
-import { getClientIp, handlePreflight, parseJsonBody, sendJson } from '../lib/http.js';
+import {
+  enforceHttps,
+  getClientIp,
+  handlePreflight,
+  InvalidBodyError,
+  parseJsonBody,
+  PayloadTooLargeError,
+  sendJson,
+  validateAllowedKeys,
+} from '../lib/http.js';
 import {
   hashKey,
   isValidEmail,
@@ -9,8 +24,17 @@ import {
   normalizePurpose,
   verifyOtpHash,
 } from '../lib/otp.js';
-import { consumeRateLimit, RATE_LIMITS } from '../lib/rate-limit.js';
+import { consumeRateLimit, getRateLimits } from '../lib/rate-limit.js';
 import { OTP_COLLECTION } from './send-otp.js';
+
+const ALLOWED_VERIFY_KEYS = ['email', 'otp', 'purpose', 'name'];
+const GENERIC_INVALID_OTP_ERROR = 'Invalid or expired verification code. Please request a new code.';
+
+function sanitizeDisplayName(raw) {
+  if (raw === undefined || raw === null) return '';
+  if (typeof raw !== 'string') return null;
+  return raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 80);
+}
 
 /**
  * Pure, testable core handler for verifying a 6-digit email OTP
@@ -20,17 +44,12 @@ export async function processVerifyOtp(
   { email: rawEmail, otp: rawOtp, purpose: rawPurpose, name: rawName, ip = 'unknown', nowMs = Date.now() },
   deps = {},
 ) {
-  const db = deps.db ?? (await getDb());
-  const auth = deps.auth ?? (await getAuth());
-  const makeServerTimestamp =
-    deps.serverTimestamp ?? (async () => getServerTimestamp());
-  const hmacSecret = deps.hmacSecret ?? process.env.OTP_HMAC_SECRET;
-
+  // 1. Strict input validation (zero Firestore cost on malformed input)
   const email = normalizeEmail(rawEmail);
   if (!isValidEmail(email)) {
     return {
       statusCode: 400,
-      body: { ok: false, error: 'Please enter a valid email address.' },
+      body: { ok: false, code: 'invalid_email', error: 'Please enter a valid email address.' },
     };
   }
 
@@ -38,22 +57,69 @@ export async function processVerifyOtp(
   if (!isValidOtp(otp)) {
     return {
       statusCode: 400,
-      body: { ok: false, error: 'Please enter a valid 6-digit verification code.' },
+      body: { ok: false, code: 'invalid_otp', error: 'Please enter a valid 6-digit verification code.' },
+    };
+  }
+
+  if (rawPurpose !== undefined && typeof rawPurpose !== 'string') {
+    return {
+      statusCode: 400,
+      body: { ok: false, code: 'invalid_purpose', error: 'Invalid request parameters.' },
+    };
+  }
+
+  const displayName = sanitizeDisplayName(rawName);
+  if (displayName === null) {
+    return {
+      statusCode: 400,
+      body: { ok: false, code: 'invalid_name', error: 'Invalid name field.' },
     };
   }
 
   const purpose = normalizePurpose(rawPurpose);
-  const displayName = typeof rawName === 'string' ? rawName.trim().slice(0, 80) : '';
+  const db = deps.db ?? (await getDb());
+  const auth = deps.auth ?? (await getAuth());
+  const makeServerTimestamp = deps.serverTimestamp ?? (async () => getServerTimestamp());
+  const hmacSecret = deps.hmacSecret ?? process.env.OTP_HMAC_SECRET;
+  const limits = deps.rateLimits ?? getRateLimits();
 
-  // 1. Per-IP verification rate limit (Firestore-backed)
+  // 2. Temporary abuse block check
+  const ipBlock = await checkAbuseBlock(db, { scope: 'ip', key: ip, nowMs });
+  if (ipBlock.blocked) {
+    return {
+      statusCode: 429,
+      body: {
+        ok: false,
+        code: 'temporarily_blocked',
+        error: `Too many failed attempts. Please try again in ${ipBlock.retryAfterSeconds}s.`,
+        retryAfterSeconds: ipBlock.retryAfterSeconds,
+      },
+    };
+  }
+
+  const emailBlock = await checkAbuseBlock(db, { scope: 'email', key: email, nowMs });
+  if (emailBlock.blocked) {
+    return {
+      statusCode: 429,
+      body: {
+        ok: false,
+        code: 'temporarily_blocked',
+        error: `Too many failed attempts for this email. Please try again in ${emailBlock.retryAfterSeconds}s.`,
+        retryAfterSeconds: emailBlock.retryAfterSeconds,
+      },
+    };
+  }
+
+  // 3. Per-IP verification rate limit (Firestore-backed)
   const ipLimit = await consumeRateLimit(db, {
     scope: 'verify_ip',
     key: ip,
-    maxRequests: RATE_LIMITS.VERIFY_PER_IP.maxRequests,
-    windowSeconds: RATE_LIMITS.VERIFY_PER_IP.windowSeconds,
+    maxRequests: limits.VERIFY_PER_IP_15M.maxRequests,
+    windowSeconds: limits.VERIFY_PER_IP_15M.windowSeconds,
     nowMs,
   });
   if (!ipLimit.allowed) {
+    await recordAbuseViolation(db, { scope: 'ip', key: ip, reason: 'verify_ip_limit', nowMs });
     return {
       statusCode: 429,
       body: {
@@ -65,7 +131,7 @@ export async function processVerifyOtp(
     };
   }
 
-  // 2. Atomically validate OTP, enforce expiry & max 5 attempts, and invalidate on success
+  // 4. Atomic transaction: prevents OTP replay AND concurrent verification race conditions
   const docRef = db.collection(OTP_COLLECTION).doc(hashKey('email', email));
 
   const verificationResult = await db.runTransaction(async (tx) => {
@@ -75,7 +141,7 @@ export async function processVerifyOtp(
         ok: false,
         statusCode: 400,
         code: 'otp_not_found',
-        error: 'No active verification code found. Please request a new code.',
+        error: GENERIC_INVALID_OTP_ERROR,
       };
     }
 
@@ -131,13 +197,14 @@ export async function processVerifyOtp(
         statusCode: locked ? 429 : 400,
         code: locked ? 'max_attempts_exceeded' : 'invalid_otp',
         remainingAttempts,
+        lockedNow: locked,
         error: locked
           ? 'Too many incorrect attempts. This code has been invalidated — please request a new one.'
           : `Incorrect verification code. ${remainingAttempts} attempt${remainingAttempts === 1 ? '' : 's'} remaining.`,
       };
     }
 
-    // Success: invalidate OTP immediately so it can never be replayed
+    // Success: atomically mark used and wipe hash so replay/concurrent verify always fails
     tx.update(docRef, {
       used: true,
       locked: false,
@@ -152,6 +219,25 @@ export async function processVerifyOtp(
   });
 
   if (!verificationResult.ok) {
+    if (verificationResult.lockedNow) {
+      await recordAbuseViolation(db, {
+        scope: 'email',
+        key: email,
+        reason: 'max_otp_attempts',
+        nowMs,
+      });
+      await recordAbuseViolation(db, {
+        scope: 'ip',
+        key: ip,
+        reason: 'max_otp_attempts',
+        nowMs,
+      });
+    } else if (verificationResult.code === 'invalid_otp') {
+      logSecurityEvent('otp_verify_failed', {
+        reason: 'invalid_otp',
+        remainingAttempts: verificationResult.remainingAttempts,
+      });
+    }
     return {
       statusCode: verificationResult.statusCode,
       body: {
@@ -165,7 +251,7 @@ export async function processVerifyOtp(
     };
   }
 
-  // 3. Look up or create Firebase Auth user while preserving existing UID & data
+  // 5. Look up or create Firebase Auth user while preserving existing UID & data
   let userRecord = null;
   let isNewUser = false;
 
@@ -174,12 +260,13 @@ export async function processVerifyOtp(
   } catch (err) {
     if (err?.code === 'auth/user-not-found') {
       if (purpose === 'login') {
+        // Enumeration-safe generic error
         return {
-          statusCode: 404,
+          statusCode: 400,
           body: {
             ok: false,
-            code: 'user_not_found',
-            error: 'No account found with this email address. Please sign up first.',
+            code: 'invalid_otp',
+            error: GENERIC_INVALID_OTP_ERROR,
           },
         };
       }
@@ -198,8 +285,8 @@ export async function processVerifyOtp(
   if (!isNewUser && !userRecord.emailVerified) {
     try {
       userRecord = await auth.updateUser(userRecord.uid, { emailVerified: true });
-    } catch (err) {
-      console.warn('[trainz-otp] Could not update emailVerified flag on Auth user:', err?.message || err);
+    } catch {
+      logSecurityEvent('auth_email_verified_sync_failed', { level: 'warn' });
     }
   }
 
@@ -218,11 +305,11 @@ export async function processVerifyOtp(
         { merge: true },
       );
     }
-  } catch (err) {
-    console.warn('[trainz-otp] Could not sync users/{uid} verification state:', err?.message || err);
+  } catch {
+    logSecurityEvent('firestore_user_sync_failed', { level: 'warn' });
   }
 
-  // 4. Issue Firebase custom token for persistent client session
+  // 6. Issue Firebase custom token for persistent client session
   const customToken = await auth.createCustomToken(userRecord.uid, {
     authMethod: 'email_otp',
     emailVerified: true,
@@ -243,32 +330,55 @@ export async function processVerifyOtp(
 
 export default async function handler(req, res) {
   if (handlePreflight(req, res)) return;
+  if (!enforceHttps(req, res)) return;
 
   if (req.method !== 'POST') {
     return sendJson(res, 405, { ok: false, error: 'Method not allowed. Use POST.' });
   }
 
+  // App Check must pass before parsing/reading Firestore
+  const appCheck = await verifyAppCheckRequest(req);
+  if (!appCheck.ok) {
+    logSecurityEvent('app_check_rejected', {
+      endpoint: 'verify-otp',
+      code: appCheck.code,
+    });
+    return sendJson(res, appCheck.statusCode, {
+      ok: false,
+      code: appCheck.code,
+      error: appCheck.error,
+    });
+  }
+
   let body;
   try {
     body = await parseJsonBody(req);
-  } catch {
-    return sendJson(res, 400, { ok: false, error: 'Invalid JSON request body.' });
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError || err instanceof InvalidBodyError) {
+      return sendJson(res, err.statusCode, { ok: false, code: err.code, error: err.message });
+    }
+    return sendJson(res, 400, { ok: false, error: 'Invalid request body.' });
+  }
+
+  const keyCheck = validateAllowedKeys(body, ALLOWED_VERIFY_KEYS);
+  if (!keyCheck.ok) {
+    return sendJson(res, 400, { ok: false, code: 'invalid_fields', error: keyCheck.error });
   }
 
   try {
     const result = await processVerifyOtp({
-      email: body?.email,
-      otp: body?.otp,
-      purpose: body?.purpose,
-      name: body?.name,
+      email: body.email,
+      otp: body.otp,
+      purpose: body.purpose,
+      name: body.name,
       ip: getClientIp(req),
     });
     return sendJson(res, result.statusCode, result.body);
-  } catch (err) {
-    console.error('[trainz-otp] /api/verify-otp error:', err?.message || err);
+  } catch {
+    logSecurityEvent('internal_error', { level: 'error', endpoint: 'verify-otp' });
     return sendJson(res, 500, {
       ok: false,
-      error: 'Internal server error while verifying code.',
+      error: 'Unable to verify code right now. Please try again.',
     });
   }
 }

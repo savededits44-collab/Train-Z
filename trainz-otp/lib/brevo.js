@@ -1,3 +1,4 @@
+import { getSecurityConfig } from './config.js';
 import { buildOtpEmailTemplate } from './email-template.js';
 
 const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
@@ -5,6 +6,7 @@ const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
 /**
  * Sends a 6-digit OTP email through the Brevo Transactional Email REST API.
  * Uses Node.js native fetch — zero extra dependencies.
+ * Never logs OTPs, emails, API keys, or raw provider payloads.
  */
 export async function sendOtpEmailViaBrevo({
   toEmail,
@@ -13,9 +15,10 @@ export async function sendOtpEmailViaBrevo({
   recipientName = '',
   fetchImpl = globalThis.fetch,
 }) {
+  const { brevo: brevoConfig } = getSecurityConfig();
   const apiKey = process.env.BREVO_API_KEY?.trim();
   const senderEmail = process.env.BREVO_SENDER_EMAIL?.trim();
-  const senderName = process.env.BREVO_SENDER_NAME?.trim() || 'TRAIN Z';
+  const senderName = brevoConfig.senderName;
 
   if (!apiKey) {
     throw new Error('Missing required environment variable: BREVO_API_KEY');
@@ -31,7 +34,7 @@ export async function sendOtpEmailViaBrevo({
   });
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  const timeoutId = setTimeout(() => controller.abort(), brevoConfig.timeoutMs);
 
   try {
     const response = await fetchImpl(BREVO_ENDPOINT, {
@@ -60,8 +63,7 @@ export async function sendOtpEmailViaBrevo({
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => '');
-      const err = new Error(`Brevo API error (${response.status}): ${errorText || response.statusText}`);
+      const err = new Error(`Brevo API error (${response.status})`);
       err.statusCode = response.status;
       throw err;
     }
