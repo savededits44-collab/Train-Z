@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/config/auth_config.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../services/firestore_service.dart';
 import '../../../../shared/models/booking_model.dart';
@@ -180,7 +181,9 @@ class ClientUpcomingSessionCard extends StatelessWidget {
       badgeBg = const Color(0xFFFEF3C7);
       badgeBorder = const Color(0xFFFDE68A);
       badgeFg = const Color(0xFFB45309);
-      badgeText = 'ACCEPTED · PAY NOW';
+      badgeText = AuthConfig.onlinePaymentsEnabled
+          ? 'ACCEPTED · PAY NOW'
+          : 'ACCEPTED · CONFIRM';
     } else if (booking.status == BookingStatus.pending) {
       badgeBg = const Color(0xFFFEF3C7);
       badgeBorder = const Color(0xFFFDE68A);

@@ -343,10 +343,14 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
                         ? 'Finding a Coach'
                         : 'Booking Requested')
                     : isReserved
-                        ? 'Coach Assigned · Pay Now'
+                        ? (AuthConfig.onlinePaymentsEnabled
+                            ? 'Coach Assigned · Pay Now'
+                            : 'Coach Assigned · Confirm')
                         : isRejected
                             ? 'Request Declined'
-                            : 'Checkout & Hold',
+                            : (AuthConfig.onlinePaymentsEnabled
+                                ? 'Checkout & Hold'
+                                : 'Booking Hold'),
             style: TextStyle(
               fontFamily: 'Outfit',
               fontSize: (18.0 * sf).clamp(16.0, 21.0),

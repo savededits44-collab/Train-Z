@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../services/auth_service.dart';
 import '../../../../services/client_settings_service.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 import 'client_forgot_password_screen.dart';
 
 class ClientAccountSecurityScreen extends StatefulWidget {
@@ -130,6 +132,11 @@ class _ClientAccountSecurityScreenState extends State<ClientAccountSecurityScree
   @override
   Widget build(BuildContext context) {
     final sf = MediaQuery.textScalerOf(context).scale(1.0).clamp(0.85, 1.25);
+    final isGoogleUser = AuthService.instance.isGoogleUser;
+    final hasPasswordProvider = AuthService.instance.currentUser?.providerData
+            .any((p) => p.providerId == 'password') ??
+        false;
+    final showPasswordForm = !isGoogleUser || hasPasswordProvider;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF9FAFB),
@@ -262,9 +269,9 @@ class _ClientAccountSecurityScreenState extends State<ClientAccountSecurityScree
 
             const SizedBox(height: 24),
 
-            // ── 2. Change Password Section ──
+            // ── 2. Sign-In & Password Section ──
             Text(
-              'CHANGE PASSWORD',
+              showPasswordForm ? 'CHANGE PASSWORD' : 'SIGN-IN METHOD',
               style: TextStyle(
                 fontFamily: 'Outfit',
                 fontSize: (11.0 * sf).clamp(10.0, 12.5),
@@ -274,6 +281,49 @@ class _ClientAccountSecurityScreenState extends State<ClientAccountSecurityScree
               ),
             ),
             const SizedBox(height: 10),
+
+            if (!showPasswordForm) ...[
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFEEEEEE)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Iconsax.shield_tick, color: Color(0xFF15803D), size: 22),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Protected by Google Sign-In',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13.5,
+                              color: kDark,
+                            ),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'Your account uses one-tap Google authentication. There is no separate password to manage in Train Z.',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 11.5,
+                              color: Color(0xFF6B7280),
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else ...[
 
             if (_errorMessage != null) ...[
               Container(
@@ -445,8 +495,8 @@ class _ClientAccountSecurityScreenState extends State<ClientAccountSecurityScree
                 onPressed: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) => ClientForgotPasswordScreen(initialEmail: widget.userEmail),
+                    appleRoute(
+                      ClientForgotPasswordScreen(initialEmail: widget.userEmail),
                     ),
                   );
                 },
@@ -462,6 +512,7 @@ class _ClientAccountSecurityScreenState extends State<ClientAccountSecurityScree
                 ),
               ),
             ),
+            ],
 
             const SizedBox(height: 24),
 
