@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../core/config/auth_config.dart';
 import '../../features/client/presentation/screens/client_home_screen.dart';
 import '../../features/client/presentation/screens/client_required_profile_screen.dart';
 import '../../features/client/presentation/screens/workout_location_screen.dart';
@@ -27,14 +28,119 @@ class GetInScreen extends StatefulWidget {
 
 class _GetInScreenState extends State<GetInScreen> {
   final AuthService _authService = AuthService();
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
   bool _isLoading = false;
+  bool _isEmailLoading = false;
+  bool _isCreateAccountMode = false;
+  bool _obscurePassword = true;
   String? _inlineError;
+  String? _inlineInfo;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleEmailAuth() async {
+    if (_isLoading || _isEmailLoading) return;
+    FocusScope.of(context).unfocus();
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() {
+        _inlineError = 'Please enter a valid email address.';
+        _inlineInfo = null;
+      });
+      return;
+    }
+    if (_isCreateAccountMode ? password.length < 6 : password.isEmpty) {
+      setState(() {
+        _inlineError = _isCreateAccountMode
+            ? 'Password must be at least 6 characters.'
+            : 'Please enter your password.';
+        _inlineInfo = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _isEmailLoading = true;
+      _inlineError = null;
+      _inlineInfo = null;
+    });
+
+    try {
+      final resolution = _isCreateAccountMode
+          ? await _authService.createAccountWithEmailAndResolveFlow(
+              email: email,
+              password: password,
+            )
+          : await _authService.signInWithEmailAndResolveFlow(
+              email: email,
+              password: password,
+            );
+      if (!mounted) return;
+      HapticFeedback.mediumImpact();
+      setState(() => _isEmailLoading = false);
+      _navigateForResolution(resolution);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isEmailLoading = false;
+        _inlineError = e
+            .toString()
+            .replaceAll('AuthException: ', '')
+            .replaceAll('RolePermissionException: ', '');
+      });
+    }
+  }
+
+  Future<void> _handleForgotPassword() async {
+    if (_isLoading || _isEmailLoading) return;
+    FocusScope.of(context).unfocus();
+    final email = _emailController.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() {
+        _inlineError = 'Enter your email address first to reset your password.';
+        _inlineInfo = null;
+      });
+      return;
+    }
+    setState(() {
+      _isEmailLoading = true;
+      _inlineError = null;
+      _inlineInfo = null;
+    });
+    try {
+      await _authService.sendPasswordResetEmail(email);
+      if (!mounted) return;
+      setState(() {
+        _isEmailLoading = false;
+        _inlineInfo =
+            'Password reset link sent to $email. Check your inbox or spam folder.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isEmailLoading = false;
+        _inlineError = e
+            .toString()
+            .replaceAll('AuthException: ', '')
+            .replaceAll('firebase_auth/', '');
+      });
+    }
+  }
 
   Future<void> _handleGetIn() async {
-    if (_isLoading) return;
+    if (_isLoading || _isEmailLoading) return;
     setState(() {
       _isLoading = true;
       _inlineError = null;
+      _inlineInfo = null;
     });
 
     try {
@@ -302,7 +408,9 @@ class _GetInScreenState extends State<GetInScreen> {
                               ),
                               const SizedBox(height: 12),
                               Text(
-                                'One Google sign-in for athletes and coaches — start fresh or pick up right where you left off.',
+                                AuthConfig.googleOnlyMode
+                                    ? 'One Google sign-in for athletes and coaches — start fresh or pick up right where you left off.'
+                                    : 'Sign in with Google or email for athletes and coaches — start fresh or pick up right where you left off.',
                                 style: TextStyle(
                                   fontFamily: 'Outfit',
                                   fontSize: (13.5 * sf).clamp(12.0, 15.0),
@@ -359,16 +467,339 @@ class _GetInScreenState extends State<GetInScreen> {
                           ),
                         ],
 
-                        // Single Clear Google CTA
+                        if (_inlineInfo != null) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(13),
+                            margin: const EdgeInsets.only(bottom: 14),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(14),
+                              border:
+                                  Border.all(color: const Color(0xFFA7F3D0)),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(
+                                  Iconsax.tick_circle,
+                                  color: Color(0xFF059669),
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 9),
+                                Expanded(
+                                  child: Text(
+                                    _inlineInfo!,
+                                    style: const TextStyle(
+                                      fontFamily: 'Outfit',
+                                      fontSize: 12,
+                                      color: Color(0xFF065F46),
+                                      fontWeight: FontWeight.w500,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+
+                        // Google CTA
                         LuxuryGoogleContinueButton(
                           label: _isLoading
                               ? 'Signing you in...'
                               : 'Get In with Google',
                           loading: _isLoading,
                           onTap: _handleGetIn,
-                          securityCaption:
-                              'Safe & password-free · Protected by Google',
+                          securityCaption: AuthConfig.googleOnlyMode
+                              ? 'Safe & password-free · Protected by Google'
+                              : 'Fastest way in · Protected by Google',
                         ),
+
+                        if (!AuthConfig.googleOnlyMode) ...[
+                          const SizedBox(height: 18),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Divider(
+                                  color: const Color(0xFFE5E7EB),
+                                  height: 1,
+                                ),
+                              ),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 12),
+                                child: Text(
+                                  'OR WITH EMAIL',
+                                  style: TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: (10.5 * sf).clamp(9.5, 11.5),
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 1.1,
+                                    color: kGrey,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Divider(
+                                  color: const Color(0xFFE5E7EB),
+                                  height: 1,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF8F9FA),
+                              borderRadius: BorderRadius.circular(20),
+                              border:
+                                  Border.all(color: const Color(0xFFEAECEF)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // Sign In / Create Account pill toggle
+                                Container(
+                                  padding: const EdgeInsets.all(3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFECEEF2),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: GestureDetector(
+                                          onTap: () => setState(() {
+                                            _isCreateAccountMode = false;
+                                            _inlineError = null;
+                                            _inlineInfo = null;
+                                          }),
+                                          child: AnimatedContainer(
+                                            duration: const Duration(
+                                                milliseconds: 180),
+                                            padding: const EdgeInsets.symmetric(
+                                                vertical: 9),
+                                            decoration: BoxDecoration(
+                                              color: !_isCreateAccountMode
+                                                  ? kDark
+                                                  : Colors.transparent,
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            alignment: Alignment.center,
+                                            child: Text(
+                                              'Sign In',
+                                              style: TextStyle(
+                                                fontFamily: 'Outfit',
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: !_isCreateAccountMode
+                                                    ? kLime
+                                                    : kGrey,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: GestureDetector(
+                                          onTap: () => setState(() {
+                                            _isCreateAccountMode = true;
+                                            _inlineError = null;
+                                            _inlineInfo = null;
+                                          }),
+                                          child: AnimatedContainer(
+                                            duration: const Duration(
+                                                milliseconds: 180),
+                                            padding: const EdgeInsets.symmetric(
+                                                vertical: 9),
+                                            decoration: BoxDecoration(
+                                              color: _isCreateAccountMode
+                                                  ? kDark
+                                                  : Colors.transparent,
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            alignment: Alignment.center,
+                                            child: Text(
+                                              'Create Account',
+                                              style: TextStyle(
+                                                fontFamily: 'Outfit',
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: _isCreateAccountMode
+                                                    ? kLime
+                                                    : kGrey,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                TextField(
+                                  controller: _emailController,
+                                  keyboardType: TextInputType.emailAddress,
+                                  textInputAction: TextInputAction.next,
+                                  autocorrect: false,
+                                  style: const TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: 13.5,
+                                    color: kDark,
+                                  ),
+                                  decoration: InputDecoration(
+                                    hintText: 'Email address',
+                                    prefixIcon: const Icon(
+                                      Iconsax.sms,
+                                      size: 18,
+                                      color: kGrey,
+                                    ),
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 13),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                          color: Color(0xFFE5E7EB)),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                          color: Color(0xFFE5E7EB)),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide:
+                                          const BorderSide(color: kDark),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: _passwordController,
+                                  obscureText: _obscurePassword,
+                                  textInputAction: TextInputAction.done,
+                                  onSubmitted: (_) => _handleEmailAuth(),
+                                  style: const TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: 13.5,
+                                    color: kDark,
+                                  ),
+                                  decoration: InputDecoration(
+                                    hintText: _isCreateAccountMode
+                                        ? 'Password (min 6 characters)'
+                                        : 'Password',
+                                    prefixIcon: const Icon(
+                                      Iconsax.lock_1,
+                                      size: 18,
+                                      color: kGrey,
+                                    ),
+                                    suffixIcon: IconButton(
+                                      icon: Icon(
+                                        _obscurePassword
+                                            ? Iconsax.eye_slash
+                                            : Iconsax.eye,
+                                        size: 18,
+                                        color: kGrey,
+                                      ),
+                                      onPressed: () => setState(() =>
+                                          _obscurePassword = !_obscurePassword),
+                                    ),
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 13),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                          color: Color(0xFFE5E7EB)),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide: const BorderSide(
+                                          color: Color(0xFFE5E7EB)),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      borderSide:
+                                          const BorderSide(color: kDark),
+                                    ),
+                                  ),
+                                ),
+                                if (!_isCreateAccountMode)
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: TextButton(
+                                      onPressed: _isEmailLoading
+                                          ? null
+                                          : _handleForgotPassword,
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 4, vertical: 6),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text(
+                                        'Forgot Password?',
+                                        style: TextStyle(
+                                          fontFamily: 'Outfit',
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: kDark,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  const SizedBox(height: 12),
+                                const SizedBox(height: 4),
+                                SizedBox(
+                                  height: 48,
+                                  child: ElevatedButton(
+                                    onPressed: (_isLoading || _isEmailLoading)
+                                        ? null
+                                        : _handleEmailAuth,
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: kDark,
+                                      foregroundColor: kLime,
+                                      elevation: 0,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(13),
+                                      ),
+                                    ),
+                                    child: _isEmailLoading
+                                        ? const SizedBox(
+                                            width: 20,
+                                            height: 20,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2.2,
+                                              color: kLime,
+                                            ),
+                                          )
+                                        : Text(
+                                            _isCreateAccountMode
+                                                ? 'Create Account with Email'
+                                                : 'Sign In with Email',
+                                            style: const TextStyle(
+                                              fontFamily: 'Outfit',
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: kLime,
+                                            ),
+                                          ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
 
                         SizedBox(height: (h * 0.03 * sf).clamp(18.0, 30.0)),
                       ],

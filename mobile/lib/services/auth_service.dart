@@ -711,7 +711,96 @@ class AuthService {
     );
     final user = credential?.user;
     if (user == null) return null;
+    return _resolveUnifiedFlowForUser(user, authMethodLabel: 'Google');
+  }
 
+  /// Unified "Get In" Email & Password sign-in flow: authenticates with Firebase
+  /// Auth and inspects Firestore (server-first) to route returning users straight
+  /// into their portal or incomplete users to finish setup.
+  Future<UnifiedAuthResolution> signInWithEmailAndResolveFlow({
+    required String email,
+    required String password,
+  }) async {
+    final trimmedEmail = email.trim();
+    if (trimmedEmail.isEmpty || !trimmedEmail.contains('@')) {
+      throw const AuthException('Please enter a valid email address.');
+    }
+    if (password.isEmpty) {
+      throw const AuthException('Please enter your password.');
+    }
+    try {
+      final credential = await _auth.signInWithEmailAndPassword(
+        email: trimmedEmail,
+        password: password,
+      );
+      final user = credential.user;
+      if (user == null) {
+        throw const AuthException('Sign-in failed. Please try again.');
+      }
+      return await _resolveUnifiedFlowForUser(user, authMethodLabel: 'Email');
+    } on FirebaseAuthException catch (e) {
+      throw AuthException(_mapEmailAuthError(e));
+    }
+  }
+
+  /// Unified "Get In" Email & Password sign-up flow: creates the account and sends
+  /// the new user directly into role & profile setup without blocking on email verification.
+  Future<UnifiedAuthResolution> createAccountWithEmailAndResolveFlow({
+    required String email,
+    required String password,
+  }) async {
+    final trimmedEmail = email.trim();
+    if (trimmedEmail.isEmpty || !trimmedEmail.contains('@')) {
+      throw const AuthException('Please enter a valid email address.');
+    }
+    if (password.length < 6) {
+      throw const AuthException('Password must be at least 6 characters.');
+    }
+    try {
+      final credential = await _auth.createUserWithEmailAndPassword(
+        email: trimmedEmail,
+        password: password,
+      );
+      final user = credential.user;
+      if (user == null) {
+        throw const AuthException('Could not create account. Please try again.');
+      }
+      return await _resolveUnifiedFlowForUser(user, authMethodLabel: 'Email');
+    } on FirebaseAuthException catch (e) {
+      throw AuthException(_mapEmailAuthError(e));
+    }
+  }
+
+  String _mapEmailAuthError(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'invalid-email':
+        return 'Please enter a valid email address.';
+      case 'user-not-found':
+        return 'No account found with this email. Try creating an account.';
+      case 'wrong-password':
+      case 'invalid-credential':
+        return 'Incorrect email or password. Please try again.';
+      case 'email-already-in-use':
+        return 'An account already exists with this email. Switch to Sign In.';
+      case 'weak-password':
+        return 'Password is too weak. Use at least 6 characters.';
+      case 'too-many-requests':
+        return 'Too many attempts. Please wait a moment and try again.';
+      case 'user-disabled':
+        return 'This account has been disabled. Please contact support@trainz.app.';
+      case 'operation-not-allowed':
+        return 'Email & Password sign-in is not enabled yet in Firebase Authentication.';
+      case 'network-request-failed':
+        return 'Network error. Please check your internet connection.';
+      default:
+        return e.message ?? 'Authentication failed. Please try again.';
+    }
+  }
+
+  Future<UnifiedAuthResolution> _resolveUnifiedFlowForUser(
+    User user, {
+    required String authMethodLabel,
+  }) async {
     var userModel = await _readServerFirst(
       (opts) => getUserModel(user.uid, options: opts),
     );
@@ -761,8 +850,8 @@ class AuthService {
           await user.delete();
         } catch (_) {}
         await signOut();
-        throw const AuthException(
-          'This account was previously deleted. Tap Continue with Google again to create a new account.',
+        throw AuthException(
+          'This account was previously deleted. Please create a new account with $authMethodLabel.',
         );
       }
       await signOut();

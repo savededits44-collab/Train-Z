@@ -1156,21 +1156,20 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
         const SizedBox(height: 16),
         _buildCoachPreviewCard(sf),
         SizedBox(height: (h * 0.028 * sf).clamp(18.0, 28.0)),
-        if (AuthConfig.googleOnlyMode) ...[
-          if (widget.fromUnifiedGetIn)
-            AppPrimaryButton(
-              label: 'Submit Coach Application',
-              loading: _googleLoading,
-              onTap: _handleGoogleSignUp,
-            )
-          else
-            LuxuryGoogleContinueButton(
-              label: 'Submit Application with Google',
-              loading: _googleLoading,
-              onTap: _handleGoogleSignUp,
-              securityCaption:
-                  'Submitted directly for review • Protected by Google Sign-In',
-            ),
+        if (widget.fromUnifiedGetIn)
+          AppPrimaryButton(
+            label: 'Submit Coach Application',
+            loading: _googleLoading,
+            onTap: _handleGoogleSignUp,
+          )
+        else if (AuthConfig.googleOnlyMode) ...[
+          LuxuryGoogleContinueButton(
+            label: 'Submit Application with Google',
+            loading: _googleLoading,
+            onTap: _handleGoogleSignUp,
+            securityCaption:
+                'Submitted directly for review • Protected by Google Sign-In',
+          ),
         ] else ...[
           SizedBox(
             width: double.infinity,

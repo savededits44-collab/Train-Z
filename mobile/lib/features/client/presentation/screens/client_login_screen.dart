@@ -446,14 +446,18 @@ class _GoogleSignInButton extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             const GoogleLogo(size: 20),
-            const SizedBox(width: 12),
-            Text(
-              'Continue with Google',
-              style: TextStyle(
-                fontFamily: 'Outfit',
-                fontSize: (13.0 * sf).clamp(12.0, 15.0),
-                fontWeight: FontWeight.w600,
-                color: kDark,
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                'Continue with Google',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: (13.0 * sf).clamp(12.0, 15.0),
+                  fontWeight: FontWeight.w600,
+                  color: kDark,
+                ),
               ),
             ),
           ],

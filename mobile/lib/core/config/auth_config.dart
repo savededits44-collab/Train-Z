@@ -5,7 +5,7 @@
 /// Flip [googleOnlyMode] to `false` to also restore Email & Password fields.
 /// Flip [onlinePaymentsEnabled] to `true` once Razorpay + server verification are live.
 abstract final class AuthConfig {
-  static const bool googleOnlyMode = true;
+  static const bool googleOnlyMode = false;
   static const bool unifiedGetInFlow = true;
   static const bool onlinePaymentsEnabled = false;
 }
