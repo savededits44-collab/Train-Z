@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/firestore_collections.dart';
 import '../shared/models/account_deletion_model.dart';
+import '../shared/models/booking_model.dart';
 import '../shared/models/user_model.dart';
 import 'auth_service.dart';
 import 'booking_service.dart';
@@ -57,11 +58,15 @@ class TrainerAccountService extends ChangeNotifier {
     int activeBookingsCount = 0;
     int pendingPayoutsAmount = 0;
 
-    // 1. Check for active/upcoming bookings
+    // 1. Check for active upcoming/held bookings
     try {
       final bookings = BookingService.instance.bookingsForTrainer(trainerId);
       final active = bookings.where((b) {
-        return b.isConfirmed && !b.isCompleted && !b.isCancelled;
+        final isReservedActive =
+            b.status == BookingStatus.reserved && !b.isReservationExpired;
+        return (b.isConfirmed || isReservedActive) &&
+            !b.isCompleted &&
+            !b.isCancelled;
       }).toList();
       activeBookingsCount = active.length;
     } catch (e) {
@@ -82,7 +87,7 @@ class TrainerAccountService extends ChangeNotifier {
         activeBookingsCount: activeBookingsCount,
         pendingPayoutsAmount: pendingPayoutsAmount,
         blockerReason:
-            'You have $activeBookingsCount active upcoming training session(s). Please complete or resolve all scheduled bookings before requesting account deletion.',
+            'You have $activeBookingsCount active upcoming or held session(s). Please complete or resolve all scheduled sessions before deleting your account.',
       );
     }
 
@@ -92,22 +97,25 @@ class TrainerAccountService extends ChangeNotifier {
         activeBookingsCount: 0,
         pendingPayoutsAmount: pendingPayoutsAmount,
         blockerReason:
-            'You have ₹$pendingPayoutsAmount in pending payouts. Please wait until your funds are transferred to your bank before requesting account deletion.',
+            'You have ₹$pendingPayoutsAmount in pending settlements. Please wait until pending settlements finish before deleting your account.',
       );
     }
 
     return const TrainerDeletionEligibilityResult(canDelete: true);
   }
 
-  /// Requests account deletion.
-  /// If [password] is provided for email/password trainers, reauthenticates first.
-  /// Preserves required financial, booking, and payment records for legal compliance.
+  /// Deletes the coach account permanently:
+  /// 1. Checks eligibility (no confirmed/held sessions or pending settlements).
+  /// 2. Re-authenticates via Google OAuth or password before making any edits.
+  /// 3. Declines open direct requests, hides public coach profile (`isActive: false`),
+  ///    records deletion audit request, and marks `users/{uid}` as `DELETED`.
+  /// 4. Deletes Firebase Auth user and signs out Google cleanly.
   Future<AccountDeletionRequestModel> requestAccountDeletion({
     required String trainerId,
     required String reason,
     String? password,
   }) async {
-    final cleanReason = reason.trim().isEmpty ? 'Trainer requested deletion' : reason.trim();
+    final cleanReason = reason.trim().isEmpty ? 'Coach deleted account' : reason.trim();
 
     // 1. Check eligibility
     final eligibility = await checkDeletionEligibility(trainerId);
@@ -115,25 +123,23 @@ class TrainerAccountService extends ChangeNotifier {
       throw StateError(eligibility.blockerReason ?? 'Account cannot be deleted at this time.');
     }
 
-    // 2. Reauthenticate if password is provided
-    if (password != null && password.trim().isNotEmpty) {
-      try {
-        await AuthService().reauthenticate(password.trim());
-      } catch (e) {
-        if (!_isTestMode) rethrow;
-      }
+    // 2. Re-authenticate (Google or Email/Password) BEFORE mutating Firestore
+    if (!_isTestMode) {
+      await AuthService().reauthenticateForDeletion(password: password);
     }
 
     final requestId = 'del_${trainerId}_${DateTime.now().millisecondsSinceEpoch}';
+    final now = DateTime.now();
     final request = AccountDeletionRequestModel(
       id: requestId,
       userId: trainerId,
       role: 'TRAINER',
       reason: cleanReason,
-      status: DeletionRequestStatus.pendingReview,
+      status: DeletionRequestStatus.approved,
       preserveFinancialRecords: true,
       preserveBookingHistory: true,
-      requestedAt: DateTime.now(),
+      requestedAt: now,
+      processedAt: now,
     );
 
     if (_isTestMode) {
@@ -142,36 +148,67 @@ class TrainerAccountService extends ChangeNotifier {
       return request;
     }
 
-    // 3. Write to Firestore
+    // 3. Persist deletion, deactivate coach profile, and mark account DELETED
     if (_firestore != null) {
+      try {
+        final pendingDirectSnap = await _firestore!
+            .collection(FirestoreCollections.directRequests)
+            .where('trainerId', isEqualTo: trainerId)
+            .where('status', isEqualTo: 'PENDING')
+            .get();
+        for (final doc in pendingDirectSnap.docs) {
+          await doc.reference.update({
+            'status': 'REJECTED',
+            'cancellationReason': 'Coach closed account',
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      } catch (_) {}
+
       final batch = _firestore!.batch();
 
-      // Record deletion request
+      // Record deletion audit request
       final requestRef = _firestore!
           .collection(FirestoreCollections.accountDeletionRequests)
           .doc(requestId);
       batch.set(requestRef, request.toMap());
 
-      // Deactivate trainer profile
+      // Hide & anonymize public coach profile
       final profileRef = _firestore!
           .collection(FirestoreCollections.trainerProfiles)
           .doc(trainerId);
       batch.set(profileRef, {
         'isActive': false,
+        'fullName': 'Former Coach',
+        'displayName': 'Former Coach',
+        'displayTitle': 'Deleted Coach',
+        'phoneNumber': null,
+        'mobileNumber': null,
+        'photoUrl': null,
+        'bio': '',
+        'deletedAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
-      // Flag user account status
+      // Anonymize user document & lock out future access
       final userRef = _firestore!
           .collection(FirestoreCollections.users)
           .doc(trainerId);
       batch.set(userRef, {
-        'status': 'DELETION_REQUESTED',
+        'displayName': 'Former Coach',
+        'name': 'Former Coach',
+        'phoneNumber': null,
+        'photoUrl': null,
+        'status': 'DELETED',
+        'deletedAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
       await batch.commit();
     }
+
+    // 4. Permanently delete Firebase Auth account and clear Google session
+    await AuthService().deleteCurrentFirebaseAuthUser(password: password);
 
     notifyListeners();
     return request;

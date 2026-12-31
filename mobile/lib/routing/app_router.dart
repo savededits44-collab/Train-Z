@@ -383,8 +383,8 @@ class AppRouter {
         );
       case clientAccountDeletion:
         final args = settings.arguments as Map<String, dynamic>? ?? {};
-        return MaterialPageRoute(
-          builder: (_) => ClientAccountDeletionScreen(
+        return appleRoute(
+          ClientAccountDeletionScreen(
             clientId: args['clientId'] ?? '',
             clientEmail: args['clientEmail'] ?? '',
           ),

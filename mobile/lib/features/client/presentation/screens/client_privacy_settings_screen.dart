@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../services/auth_service.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 import 'client_account_deletion_screen.dart';
 import 'client_legal_screen.dart';
 
@@ -142,10 +144,10 @@ class ClientPrivacySettingsScreen extends StatelessWidget {
                 onPressed: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) => ClientAccountDeletionScreen(
+                    appleRoute(
+                      ClientAccountDeletionScreen(
                         clientId: clientId,
-                        clientEmail: '',
+                        clientEmail: AuthService.instance.currentUser?.email ?? '',
                       ),
                     ),
                   );

@@ -41,13 +41,13 @@ service cloud.firestore {
       return isAuthenticated() && getUserRole() == 'TRAINER';
     }
 
-    // Step 1.6: Block suspended users everywhere (a missing `status` field means ACTIVE).
+    // Step 1.6: Block suspended or deleted users everywhere (missing `status` means ACTIVE).
     function isActiveCaller() {
       return isAuthenticated() && (
         isAdmin() ||
         !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
         !('status' in getUserDoc(request.auth.uid).data) ||
-        getUserDoc(request.auth.uid).data.status != 'SUSPENDED'
+        !(getUserDoc(request.auth.uid).data.status in ['SUSPENDED', 'DELETED', 'DELETION_REQUESTED'])
       );
     }
 
@@ -131,9 +131,10 @@ service cloud.firestore {
       );
 
       // Step 1.1, 1.5 & 1.6:
-      // - Suspended users cannot update their profile.
+      // - Suspended or deleted users cannot update their profile.
       // - Role can be set AT MOST ONCE (to CLIENT or TRAINER only) and never changed/removed.
-      // - `status`, `isEmailVerified`, and `emailVerifiedAt` are immutable for non-admins.
+      // - `isEmailVerified` and `emailVerifiedAt` are immutable for non-admins.
+      // - `status` is immutable EXCEPT self-deletion (`DELETED` / `DELETION_REQUESTED` with `deletedAt`).
       allow update: if isAdmin() || (
         isOwner(userId) &&
         isActiveCaller() &&
@@ -146,10 +147,16 @@ service cloud.firestore {
             request.resource.data.role == resource.data.role)
         ) &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'status',
           'isEmailVerified',
           'emailVerifiedAt'
-        ])
+        ]) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status']) ||
+          (
+            request.resource.data.status in ['DELETED', 'DELETION_REQUESTED'] &&
+            'deletedAt' in request.resource.data
+          )
+        )
       );
 
       allow delete: if isAdmin();
@@ -235,14 +242,13 @@ service cloud.firestore {
       );
 
       // Step 1.7: Use affectedKeys() so trainers can neither set, change,
-      // nor remove any protected rating, review, category, cancellation,
-      // approval, private document, or admin note field.
+      // nor remove any protected field. Owner may deactivate (`isActive: false`)
+      // ONLY together with `deletedAt` during account deletion.
       allow update: if isAdmin() || (
         isOwner(trainerId) &&
         isActiveCaller() &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
           'verificationStatus',
-          'isActive',
           'category',
           'approvedAt',
           'approvedBy',
@@ -264,7 +270,14 @@ service cloud.firestore {
           'certificationDocuments',
           'idProofPath',
           'bankDetails'
-        ])
+        ]) &&
+        (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isActive']) ||
+          (
+            request.resource.data.isActive == false &&
+            'deletedAt' in request.resource.data
+          )
+        )
       );
 
       allow delete: if isAdmin();

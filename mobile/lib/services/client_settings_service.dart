@@ -445,14 +445,13 @@ class ClientSettingsService {
   // ───────────────────────────────────────────────────────────────────────────
 
   /// Requests secure account deletion:
-  /// 1. Re-authenticates client with current password to prevent accidental / unauthorized deletion.
-  /// 2. Records deletion request in Firestore.
-  /// 3. Performs client data anonymization (anonymizes name, phone, contact details).
-  /// 4. Preserves statutory transaction & invoice audit records per tax/financial compliance.
-  /// 5. Revokes authentication and signs out cleanly.
+  /// 1. Re-authenticates client via Google OAuth or current password.
+  /// 2. Cancels open pending/reserved/confirmed bookings & erases profile/addresses in Firestore.
+  /// 3. Records deletion request audit entry and anonymizes user doc with DELETED status.
+  /// 4. Deletes Firebase Auth user & signs out of Google cleanly.
   Future<bool> requestAccountDeletion({
     required String uid,
-    required String currentPassword,
+    String? currentPassword,
     String? reason,
   }) async {
     if (uid.trim().isEmpty) {
@@ -464,13 +463,33 @@ class ClientSettingsService {
       throw const AuthException('No active authenticated session found.');
     }
 
-    // 1. Mandatory Re-authentication
+    // 1. Mandatory Re-authentication (supports both Google and Email/Password)
     try {
-      final credential = EmailAuthProvider.credential(
-        email: user.email!,
-        password: currentPassword,
-      );
-      await user.reauthenticateWithCredential(credential);
+      if (_authInstance != null) {
+        final hasPasswordProvider =
+            user.providerData.any((p) => p.providerId == 'password');
+        if (hasPasswordProvider) {
+          final cleanPassword = currentPassword?.trim() ?? '';
+          if (cleanPassword.isEmpty) {
+            throw const SettingsException(
+              'Current password is required to verify identity.',
+            );
+          }
+          final credential = EmailAuthProvider.credential(
+            email: user.email!,
+            password: cleanPassword,
+          );
+          await user.reauthenticateWithCredential(credential);
+        }
+      } else {
+        await AuthService.instance.reauthenticateForDeletion(
+          password: currentPassword,
+        );
+      }
+    } on SettingsException {
+      rethrow;
+    } on AuthException catch (e) {
+      throw SettingsException(e.message);
     } on FirebaseAuthException catch (e) {
       throw SettingsException(_resolveAuthErrorCode(e));
     } catch (e) {
@@ -478,70 +497,101 @@ class ClientSettingsService {
     }
 
     final now = DateTime.now();
+    final cleanReason = (reason != null && reason.trim().isNotEmpty)
+        ? reason.trim()
+        : 'Client requested account deletion';
 
     // 2. Record deletion request in mock store
     _mockDeletionRequests[uid] = {
       'userId': uid,
       'email': user.email,
       'status': 'PROCESSED',
-      'reason': reason ?? 'Client voluntary account closure',
+      'reason': cleanReason,
       'requestedAt': now,
-      'retentionNotice': 'Financial transaction records retained per statutory compliance.',
+      'retentionNotice': 'Transaction history retained for audit compliance.',
     };
 
-    // 3. Persist deletion request and anonymize records in Firestore
+    // 3. Cancel open bookings, erase personal data, and mark account DELETED in Firestore
     final fs = _firestore;
     if (fs != null) {
       try {
-        final batch = fs.batch();
+        // Cancel open client broadcasts & direct requests before marking DELETED
+        for (final col in [
+          FirestoreCollections.fixedBroadcasts,
+          FirestoreCollections.directRequests,
+        ]) {
+          final snap = await fs
+              .collection(col)
+              .where('clientId', isEqualTo: uid)
+              .where('status', whereIn: ['PENDING', 'RESERVED', 'CONFIRMED'])
+              .get();
+          for (final doc in snap.docs) {
+            await doc.reference.update({
+              'status': 'CANCELLED',
+              'cancellationReason': 'Client deleted account',
+              'cancelledAt': FieldValue.serverTimestamp(),
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+          }
+        }
+      } catch (_) {}
 
-        final delReqRef = fs.collection(FirestoreCollections.deletionRequests).doc(uid);
-        batch.set(delReqRef, {
-          'userId': uid,
-          'status': 'PROCESSED',
-          'reason': reason ?? 'Client voluntary account closure',
-          'requestedAt': FieldValue.serverTimestamp(),
-        });
+      final batch = fs.batch();
 
-        // Anonymize user profile document
-        final userRef = fs.collection(FirestoreCollections.users).doc(uid);
-        batch.update(userRef, {
-          'displayName': 'Deleted Athlete',
+      final delReqRef =
+          fs.collection(FirestoreCollections.deletionRequests).doc(uid);
+      batch.set(delReqRef, {
+        'userId': uid,
+        'role': 'CLIENT',
+        'status': 'PROCESSED',
+        'reason': cleanReason,
+        'requestedAt': FieldValue.serverTimestamp(),
+      });
+
+      // Delete private client profile and saved home workout addresses
+      batch.delete(
+        fs.collection(FirestoreCollections.clientProfiles).doc(uid),
+      );
+      batch.delete(
+        fs
+            .collection(FirestoreCollections.users)
+            .doc(uid)
+            .collection(FirestoreCollections.userSettings)
+            .doc('addresses'),
+      );
+
+      // Anonymize user document & lock out future access via DELETED status
+      final userRef = fs.collection(FirestoreCollections.users).doc(uid);
+      batch.set(
+        userRef,
+        {
+          'displayName': 'Deleted User',
+          'name': 'Deleted User',
           'phoneNumber': null,
           'photoUrl': null,
+          'gender': null,
+          'age': null,
           'status': 'DELETED',
-          'updatedAt': FieldValue.serverTimestamp(),
           'deletedAt': FieldValue.serverTimestamp(),
-        });
-
-        // Clear sensitive private fields from client_profiles
-        final clientProfileRef = fs.collection(FirestoreCollections.clientProfiles).doc(uid);
-        batch.update(clientProfileRef, {
-          'privateAddress': null,
-          'emergencyContact': null,
           'updatedAt': FieldValue.serverTimestamp(),
-        });
+        },
+        SetOptions(merge: true),
+      );
 
-        // Record statutory compliance audit record
-        final auditRef = fs.collection(FirestoreCollections.deletionAudits).doc(uid);
-        batch.set(auditRef, {
-          'userId': uid,
-          'role': 'CLIENT',
-          'deletedAt': FieldValue.serverTimestamp(),
-          'reason': reason ?? 'Client voluntary account closure',
-          'statutoryRetentionNotice': 'Payment, booking reference, and invoice transactions retained per statutory financial auditing requirements.',
-        });
-
-        await batch.commit();
-      } catch (_) {}
+      await batch.commit();
     }
 
-    // 4. Delete Firebase Auth user if available
-    try {
-      await user.delete();
-    } catch (_) {
-      // If user.delete() requires immediate signout fallback
-      await signOut();
+    // 4. Permanently delete Firebase Auth user and clear Google/session caches
+    if (_authInstance != null) {
+      try {
+        await user.delete();
+      } catch (_) {
+        await signOut();
+      }
+    } else {
+      await AuthService.instance.deleteCurrentFirebaseAuthUser(
+        password: currentPassword,
+      );
     }
 
     return true;

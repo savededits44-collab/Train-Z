@@ -50,14 +50,19 @@ enum Gender {
 
 enum UserStatus {
   active,
-  suspended;
+  suspended,
+  deleted;
 
   String toFirestore() => name.toUpperCase();
 
   static UserStatus fromFirestore(dynamic val) {
     if (val == null) return UserStatus.active;
     final str = val.toString().trim().toUpperCase();
-    return str == 'SUSPENDED' ? UserStatus.suspended : UserStatus.active;
+    if (str == 'SUSPENDED') return UserStatus.suspended;
+    if (str == 'DELETED' || str == 'DELETION_REQUESTED') {
+      return UserStatus.deleted;
+    }
+    return UserStatus.active;
   }
 }
 
@@ -98,6 +103,7 @@ class UserModel {
   bool get isTrainer => role == UserRole.trainer;
   bool get isAdmin => role == UserRole.admin;
   bool get isActive => status == UserStatus.active;
+  bool get isDeleted => status == UserStatus.deleted;
 
   Map<String, dynamic> toMap() {
     return {

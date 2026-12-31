@@ -7,6 +7,7 @@ import '../../../../services/firestore_service.dart';
 import '../../../../shared/models/client_profile_model.dart';
 import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 import '../../../../widgets/design_system.dart';
 import '../../../../routing/auth_entry.dart';
 import 'client_account_deletion_screen.dart';
@@ -398,8 +399,8 @@ class _ClientSettingsScreenState extends State<ClientSettingsScreen> {
                         onTap: () {
                           Navigator.push(
                             context,
-                            MaterialPageRoute(
-                              builder: (_) => ClientAccountDeletionScreen(
+                            appleRoute(
+                              ClientAccountDeletionScreen(
                                 clientId: widget.clientId,
                                 clientEmail: email,
                               ),

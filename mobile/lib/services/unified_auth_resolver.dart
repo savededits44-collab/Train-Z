@@ -77,7 +77,9 @@ UnifiedAuthResolution resolveUnifiedAuthResolution({
   required TrainerProfileModel? trainerProfile,
   bool hasSavedClientAddress = false,
 }) {
-  if (userModel != null && userModel.status == UserStatus.suspended) {
+  if (userModel != null &&
+      (userModel.status == UserStatus.suspended ||
+          userModel.status == UserStatus.deleted)) {
     return UnifiedAuthResolution(
       step: UnifiedAuthNextStep.suspended,
       userModel: userModel,

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../routing/auth_entry.dart';
 import '../../services/auth_service.dart';
 import '../../services/trainer_account_service.dart';
 import '../../shared/models/account_deletion_model.dart';
+import '../../widgets/apple_motion.dart';
 
 const Color _kDark = Color(0xFF111111);
 const Color _kBg = Color(0xFFF9FAFB);
@@ -33,12 +35,16 @@ class _TrainerAccountDeletionScreenState
   late final String _trainerId;
   final TextEditingController _reasonCtrl = TextEditingController();
   final TextEditingController _passwordCtrl = TextEditingController();
+  final TextEditingController _confirmDeleteCtrl = TextEditingController();
 
   bool _isCheckingEligibility = true;
   bool _isSubmitting = false;
   bool _confirmedRisk = false;
   bool _obscurePassword = true;
   TrainerDeletionEligibilityResult? _eligibility;
+
+  bool get _isPhraseValid =>
+      _confirmDeleteCtrl.text.trim().toUpperCase() == 'DELETE';
 
   @override
   void initState() {
@@ -53,6 +59,7 @@ class _TrainerAccountDeletionScreenState
   void dispose() {
     _reasonCtrl.dispose();
     _passwordCtrl.dispose();
+    _confirmDeleteCtrl.dispose();
     super.dispose();
   }
 
@@ -71,13 +78,41 @@ class _TrainerAccountDeletionScreenState
     if (!_confirmedRisk) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please confirm that you understand the deletion terms.'),
+          content: Text('Please confirm that you understand your coach account will be closed.'),
           backgroundColor: _kDanger,
           behavior: SnackBarBehavior.floating,
         ),
       );
       return;
     }
+
+    final confirmFinal = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          'Final Confirmation',
+          style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, color: _kDanger),
+        ),
+        content: const Text(
+          'This permanently hides your coach profile, clears your public bio & photo, and deletes your login. Completed ledger records remain archived for compliance.',
+          style: TextStyle(fontFamily: 'Outfit', fontSize: 13, color: _kGrey, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep Account', style: TextStyle(fontFamily: 'Outfit', color: _kGrey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: _kDanger, foregroundColor: Colors.white),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Yes, Delete', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+    if (confirmFinal != true) return;
 
     setState(() => _isSubmitting = true);
     HapticFeedback.heavyImpact();
@@ -92,7 +127,7 @@ class _TrainerAccountDeletionScreenState
       if (!mounted) return;
       setState(() => _isSubmitting = false);
 
-      // Show completion dialog and sign out
+      // Show completion dialog and exit to auth entry cleanly
       await showDialog(
         context: context,
         barrierDismissible: false,
@@ -104,16 +139,18 @@ class _TrainerAccountDeletionScreenState
           ),
           title: const Row(
             children: [
-              Icon(Iconsax.info_circle, color: Color(0xFF15803D), size: 22),
+              Icon(Iconsax.tick_circle, color: Color(0xFF15803D), size: 22),
               SizedBox(width: 8),
-              Text(
-                'Request Submitted',
-                style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, color: _kDark),
+              Expanded(
+                child: Text(
+                  'Account Deleted',
+                  style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, color: _kDark),
+                ),
               ),
             ],
           ),
           content: const Text(
-            'Your account deletion request has been submitted to platform administrators. Your coach profile is now deactivated.\n\nAll historical financial, booking, and payout ledger entries will be preserved for required audit and tax compliance.',
+            'Your coaching profile is now closed and your account access has been deleted.\n\nCompleted booking and payout records remain archived for tax and audit compliance.',
             style: TextStyle(fontFamily: 'Outfit', fontSize: 13, color: _kGrey, height: 1.4),
           ),
           actions: [
@@ -122,13 +159,14 @@ class _TrainerAccountDeletionScreenState
                 backgroundColor: _kDark,
                 foregroundColor: Colors.white,
               ),
-              onPressed: () async {
+              onPressed: () {
                 Navigator.of(ctx).pop();
-                await AuthService().signOut();
-                if (!mounted) return;
-                Navigator.of(context).popUntil((route) => route.isFirst);
+                Navigator.of(context).pushAndRemoveUntil(
+                  appleRoute(authEntryScreen()),
+                  (route) => false,
+                );
               },
-              child: const Text('Log Out & Exit', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w500)),
+              child: const Text('Continue', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w500)),
             ),
           ],
         ),
@@ -138,7 +176,10 @@ class _TrainerAccountDeletionScreenState
       setState(() => _isSubmitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Notice: $e'),
+          content: Text(
+            e.toString().replaceFirst('AuthException: ', '').replaceFirst('Bad state: ', ''),
+            style: const TextStyle(fontFamily: 'Outfit', color: Colors.white),
+          ),
           backgroundColor: Colors.redAccent,
           behavior: SnackBarBehavior.floating,
         ),
@@ -149,7 +190,9 @@ class _TrainerAccountDeletionScreenState
   @override
   Widget build(BuildContext context) {
     final user = AuthService().currentUser;
-    final isGoogleAuth = user?.providerData.any((p) => p.providerId == 'google.com') ?? false;
+    final hasGoogleProvider = user?.providerData.any((p) => p.providerId == 'google.com') ?? false;
+    final hasPasswordProvider = user?.providerData.any((p) => p.providerId == 'password') ?? false;
+    final requiresPassword = hasPasswordProvider && !hasGoogleProvider;
 
     return Scaffold(
       backgroundColor: _kBg,
@@ -179,7 +222,9 @@ class _TrainerAccountDeletionScreenState
                 padding: const EdgeInsets.all(16),
                 children: [
                   // ── Danger Banner ─────────────────────────────────
-                  Container(
+                  AppleEntrance(
+                    index: 0,
+                    child: Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFEF2F2),
@@ -193,20 +238,22 @@ class _TrainerAccountDeletionScreenState
                           children: [
                             Icon(Iconsax.warning_2, color: _kDanger, size: 22),
                             SizedBox(width: 8),
-                            Text(
-                              'Permanent Account Action',
-                              style: TextStyle(
-                                fontFamily: 'Outfit',
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: _kDanger,
+                            Expanded(
+                              child: Text(
+                                'Permanent Account Deletion',
+                                style: TextStyle(
+                                  fontFamily: 'Outfit',
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: _kDanger,
+                                ),
                               ),
                             ),
                           ],
                         ),
                         SizedBox(height: 8),
                         Text(
-                          'Requesting deletion will immediately deactivate your public coach profile and remove you from athlete search results. You will no longer receive session bookings or client inquiries.',
+                          'Deleting your account permanently closes your coach profile, removes you from client search, and deletes your login access.',
                           style: TextStyle(
                             fontFamily: 'Outfit',
                             fontSize: 12.5,
@@ -216,6 +263,7 @@ class _TrainerAccountDeletionScreenState
                         ),
                       ],
                     ),
+                  ),
                   ),
 
                   const SizedBox(height: 20),
@@ -236,13 +284,15 @@ class _TrainerAccountDeletionScreenState
                             children: [
                               Icon(Icons.block, color: _kDanger, size: 20),
                               SizedBox(width: 8),
-                              Text(
-                                'Account Deletion Restricted',
-                                style: TextStyle(
-                                  fontFamily: 'Outfit',
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: _kDanger,
+                              Expanded(
+                                child: Text(
+                                  'Account Deletion Restricted',
+                                  style: TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: _kDanger,
+                                  ),
                                 ),
                               ),
                             ],
@@ -260,12 +310,12 @@ class _TrainerAccountDeletionScreenState
                           const SizedBox(height: 12),
                           if (_eligibility!.hasActiveBookings)
                             const Text(
-                              '• All upcoming sessions must be completed or settled.\n• Notify booked athletes prior to resolving sessions.',
+                              '• Complete or resolve all upcoming and held client sessions first.\n• Let booked clients know before closing your profile.',
                               style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, color: _kGrey, height: 1.4),
                             ),
                           if (_eligibility!.hasPendingPayouts)
                             const Text(
-                              '• Wait for pending bank payouts to complete successfully.',
+                              '• Wait for pending settlements to finish before closing your account.',
                               style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, color: _kGrey, height: 1.4),
                             ),
                         ],
@@ -275,7 +325,9 @@ class _TrainerAccountDeletionScreenState
                   ],
 
                   // ── Data Retention Notice ─────────────────────────
-                  Container(
+                  AppleEntrance(
+                    index: 1,
+                    child: Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       color: _kCardBg,
@@ -289,20 +341,22 @@ class _TrainerAccountDeletionScreenState
                           children: [
                             Icon(Iconsax.receipt_2, color: _kDark, size: 20),
                             SizedBox(width: 8),
-                            Text(
-                              'Financial & Audit Record Retention',
-                              style: TextStyle(
-                                fontFamily: 'Outfit',
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: _kDark,
+                            Expanded(
+                              child: Text(
+                                'Financial & Audit Record Retention',
+                                style: TextStyle(
+                                  fontFamily: 'Outfit',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: _kDark,
+                                ),
                               ),
                             ),
                           ],
                         ),
                         SizedBox(height: 8),
                         Text(
-                          'To comply with financial regulations and tax requirements, your historical transaction records, completed booking references, and payout statements will be preserved securely in our audit ledger and cannot be erased.',
+                          'Completed session references and payout statements remain archived for financial compliance, while your personal bio, photo, and phone number are cleared.',
                           style: TextStyle(
                             fontFamily: 'Outfit',
                             fontSize: 12,
@@ -312,6 +366,7 @@ class _TrainerAccountDeletionScreenState
                         ),
                       ],
                     ),
+                  ),
                   ),
 
                   const SizedBox(height: 20),
@@ -348,10 +403,10 @@ class _TrainerAccountDeletionScreenState
 
                   const SizedBox(height: 16),
 
-                  // ── Password Reauthentication (if Email auth) ─────
-                  if (!isGoogleAuth) ...[
+                  // ── Identity Reauthentication ─────
+                  if (requiresPassword) ...[
                     const Text(
-                      'Reauthenticate with Password',
+                      'Confirm Current Password *',
                       style: TextStyle(fontFamily: 'Outfit', fontSize: 13, fontWeight: FontWeight.w700, color: _kDark),
                     ),
                     const SizedBox(height: 6),
@@ -393,7 +448,76 @@ class _TrainerAccountDeletionScreenState
                       },
                     ),
                     const SizedBox(height: 16),
+                  ] else if (hasGoogleProvider) ...[
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: _kBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Iconsax.shield_tick, color: Color(0xFF15803D), size: 18),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              user?.email != null && user!.email!.isNotEmpty
+                                  ? 'Verified via Google (${user.email}). You may confirm once with Google when deleting.'
+                                  : 'Verified via Google. You may confirm once with Google when deleting.',
+                              style: const TextStyle(fontFamily: 'Outfit', fontSize: 12, color: _kGrey, height: 1.35),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                   ],
+
+                  // ── Type DELETE Safeguard ─────────────────────────
+                  const Text(
+                    'Type "DELETE" to Confirm *',
+                    style: TextStyle(fontFamily: 'Outfit', fontSize: 13, fontWeight: FontWeight.w700, color: _kDark),
+                  ),
+                  const SizedBox(height: 6),
+                  TextFormField(
+                    controller: _confirmDeleteCtrl,
+                    onChanged: (_) => setState(() {}),
+                    textCapitalization: TextCapitalization.characters,
+                    style: const TextStyle(
+                      fontFamily: 'Outfit',
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                      color: _kDanger,
+                      letterSpacing: 1.2,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Type DELETE here',
+                      hintStyle: const TextStyle(color: _kGrey, fontFamily: 'Outfit', fontSize: 12, letterSpacing: 0),
+                      filled: true,
+                      fillColor: Colors.white,
+                      prefixIcon: const Icon(Iconsax.danger, size: 18, color: _kDark),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: const BorderSide(color: _kBorder),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: const BorderSide(color: _kBorder),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: const BorderSide(color: _kDanger, width: 1.4),
+                      ),
+                    ),
+                    validator: (v) {
+                      if (v == null || v.trim().toUpperCase() != 'DELETE') {
+                        return 'Please enter "DELETE" to confirm.';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 14),
 
                   // ── Risk Confirmation Checkbox ────────────────────
                   CheckboxListTile(
@@ -404,7 +528,7 @@ class _TrainerAccountDeletionScreenState
                     contentPadding: EdgeInsets.zero,
                     activeColor: _kDanger,
                     title: const Text(
-                      'I understand that my trainer profile will be permanently deactivated and I will lose access to my coaching profile.',
+                      'I understand my coach profile will be closed permanently and my login deleted.',
                       style: TextStyle(fontFamily: 'Outfit', fontSize: 12, color: _kDark),
                     ),
                     controlAffinity: ListTileControlAffinity.leading,
@@ -413,33 +537,43 @@ class _TrainerAccountDeletionScreenState
                   const SizedBox(height: 24),
 
                   // ── Submit Deletion Button ────────────────────────
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _kDanger,
-                        foregroundColor: Colors.white,
-                        disabledBackgroundColor: const Color(0xFFE5E7EB),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  AppleEntrance(
+                    index: 2,
+                    child: ApplePressScale(
+                      enabled: !(_isSubmitting ||
+                          !_isPhraseValid ||
+                          (_eligibility != null && !_eligibility!.canDelete)),
+                      child: SizedBox(
+                        width: double.infinity,
+                        height: 50,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _kDanger,
+                            foregroundColor: Colors.white,
+                            disabledBackgroundColor: const Color(0xFFE5E7EB),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          onPressed: (_isSubmitting ||
+                                  !_isPhraseValid ||
+                                  (_eligibility != null && !_eligibility!.canDelete))
+                              ? null
+                              : _requestDeletion,
+                          child: _isSubmitting
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                )
+                              : const Text(
+                                  'Permanently Delete Account',
+                                  style: TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                        ),
                       ),
-                      onPressed: (_isSubmitting || (_eligibility != null && !_eligibility!.canDelete))
-                          ? null
-                          : _requestDeletion,
-                      child: _isSubmitting
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
-                          : const Text(
-                              'Request Account Deletion',
-                              style: TextStyle(
-                                fontFamily: 'Outfit',
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
                     ),
                   ),
                   const SizedBox(height: 32),

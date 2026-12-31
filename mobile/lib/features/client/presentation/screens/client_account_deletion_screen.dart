@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../../../routing/auth_entry.dart';
+import '../../../../services/auth_service.dart';
 import '../../../../services/client_settings_service.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/apple_motion.dart';
 
 const Color kDanger = Color(0xFFDC2626);
 
@@ -67,7 +69,7 @@ class _ClientAccountDeletionScreenState
           style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600, color: kDanger, fontSize: 18),
         ),
         content: const Text(
-          'This action cannot be undone. Your active sessions will be cancelled, your credentials deleted, and personal files erased.',
+          'This action cannot be undone. Open bookings will be cancelled, your profile and saved addresses erased, and your sign-in deleted.',
           style: TextStyle(fontFamily: 'Outfit', fontSize: 12.5, color: Color(0xFF4B5563)),
         ),
         actions: [
@@ -97,9 +99,10 @@ class _ClientAccountDeletionScreenState
     });
 
     try {
+      final isGoogle = AuthService.instance.isGoogleUser;
       await _settingsService.requestAccountDeletion(
         uid: widget.clientId,
-        currentPassword: _passwordController.text,
+        currentPassword: isGoogle ? null : _passwordController.text,
         reason: _reasonController.text.trim().isNotEmpty ? _reasonController.text.trim() : null,
       );
 
@@ -114,7 +117,7 @@ class _ClientAccountDeletionScreenState
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: const Text('Account Deleted', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600, color: kDark, fontSize: 18)),
           content: const Text(
-            'Your account and personal data have been removed. Thank you for being a part of TRAIN Z.',
+            'Your account, saved addresses, and profile data have been permanently deleted. Thank you for training with Train Z.',
             style: TextStyle(fontFamily: 'Outfit', fontSize: 13, color: Color(0xFF4B5563)),
           ),
           actions: [
@@ -122,7 +125,7 @@ class _ClientAccountDeletionScreenState
               onPressed: () {
                 Navigator.pop(ctx);
                 Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (_) => authEntryScreen()),
+                  appleRoute(authEntryScreen()),
                   (route) => false,
                 );
               },
@@ -144,6 +147,11 @@ class _ClientAccountDeletionScreenState
   @override
   Widget build(BuildContext context) {
     final sf = MediaQuery.textScalerOf(context).scale(1.0).clamp(0.85, 1.25);
+    final isGoogleUser = AuthService.instance.isGoogleUser;
+    final hasPasswordProvider = AuthService.instance.currentUser?.providerData
+            .any((p) => p.providerId == 'password') ??
+        false;
+    final requiresPasswordInput = !isGoogleUser && hasPasswordProvider;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF9FAFB),
@@ -175,7 +183,9 @@ class _ClientAccountDeletionScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // ── 1. Danger Callout Banner ──
-              Container(
+              AppleEntrance(
+                index: 0,
+                child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: const Color(0xFFFEF2F2),
@@ -192,7 +202,7 @@ class _ClientAccountDeletionScreenState
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Irreversible Account Action',
+                            'Permanent Account Deletion',
                             style: TextStyle(
                               fontFamily: 'Outfit',
                               fontWeight: FontWeight.w600,
@@ -202,8 +212,8 @@ class _ClientAccountDeletionScreenState
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Deleting your account permanently revokes your access to TRAIN Z and purges your profile data.',
-                            style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, color: Color(0xFF7F1D1D)),
+                            'Deleting your account permanently closes your Train Z membership and erases your personal profile.',
+                            style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, color: Color(0xFF7F1D1D), height: 1.4),
                           ),
                         ],
                       ),
@@ -211,11 +221,14 @@ class _ClientAccountDeletionScreenState
                   ],
                 ),
               ),
+              ),
 
               const SizedBox(height: 18),
 
               // ── 2. What Happens Summary ──
-              Container(
+              AppleEntrance(
+                index: 1,
+                child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -226,24 +239,25 @@ class _ClientAccountDeletionScreenState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'What happens when you delete your account:',
+                      'What happens when you delete your account',
                       style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600, fontSize: 13, color: kDark),
                     ),
                     SizedBox(height: 10),
                     _DeletionBullet(
-                      text: 'Your athlete profile, avatar, emergency contacts, and saved preferences are permanently erased.',
+                      text: 'Your profile, photo, phone number, and saved home addresses are permanently erased.',
                     ),
                     _DeletionBullet(
-                      text: 'Any upcoming confirmed training sessions are automatically cancelled.',
+                      text: 'Any open or upcoming training requests are automatically cancelled.',
                     ),
                     _DeletionBullet(
-                      text: 'Your sign-in credentials and authentication sessions are permanently revoked.',
+                      text: 'Your Firebase & Google login access to this account is permanently deleted.',
                     ),
                     _DeletionBullet(
-                      text: 'Past transaction histories and GST invoices are preserved in an anonymized ledger per statutory tax auditing requirements (Section 35 of CGST Act).',
+                      text: 'Completed booking & billing summaries remain anonymized where required for compliance.',
                     ),
                   ],
                 ),
+              ),
               ),
 
               const SizedBox(height: 20),
@@ -285,29 +299,59 @@ class _ClientAccountDeletionScreenState
 
               const SizedBox(height: 16),
 
-              // ── 4. Re-authentication Password ──
-              _buildInputLabel('Confirm Current Password *', sf),
-              TextFormField(
-                controller: _passwordController,
-                obscureText: _obscurePassword,
-                validator: (v) => (v == null || v.isEmpty) ? 'Current password is required to verify identity.' : null,
-                style: const TextStyle(fontFamily: 'Outfit', fontSize: 13, color: kDark),
-                decoration: InputDecoration(
-                  hintText: 'Enter your current account password',
-                  hintStyle: const TextStyle(fontFamily: 'Outfit', fontSize: 12, color: Color(0xFFA0A0A0)),
-                  prefixIcon: const Icon(Iconsax.key, size: 18, color: kDark),
-                  suffixIcon: IconButton(
-                    icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility, size: 18, color: const Color(0xFF6B7280)),
-                    onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+              // ── 4. Identity Verification (Google vs Email/Password) ──
+              if (requiresPasswordInput) ...[
+                _buildInputLabel('Confirm Current Password *', sf),
+                TextFormField(
+                  controller: _passwordController,
+                  obscureText: _obscurePassword,
+                  validator: (v) => (v == null || v.isEmpty) ? 'Current password is required to verify identity.' : null,
+                  style: const TextStyle(fontFamily: 'Outfit', fontSize: 13, color: kDark),
+                  decoration: InputDecoration(
+                    hintText: 'Enter your current account password',
+                    hintStyle: const TextStyle(fontFamily: 'Outfit', fontSize: 12, color: Color(0xFFA0A0A0)),
+                    prefixIcon: const Icon(Iconsax.key, size: 18, color: kDark),
+                    suffixIcon: IconButton(
+                      icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility, size: 18, color: const Color(0xFF6B7280)),
+                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                    ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFEEEEEE))),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFEEEEEE))),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kDanger, width: 1.5)),
                   ),
-                  filled: true,
-                  fillColor: Colors.white,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFEEEEEE))),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFEEEEEE))),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: kDanger, width: 1.5)),
                 ),
-              ),
+              ] else ...[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFEEEEEE)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Iconsax.shield_tick, size: 18, color: Color(0xFF15803D)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          widget.clientEmail.isNotEmpty
+                              ? 'Verified with Google (${widget.clientEmail}). You may confirm once with Google when deleting.'
+                              : 'Verified with Google. You may confirm once with Google when deleting.',
+                          style: const TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: 12,
+                            color: Color(0xFF4B5563),
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
 
               const SizedBox(height: 16),
 
@@ -333,7 +377,11 @@ class _ClientAccountDeletionScreenState
               const SizedBox(height: 28),
 
               // ── 6. Permanent Delete Button ──
-              SizedBox(
+              AppleEntrance(
+                index: 2,
+                child: ApplePressScale(
+                  enabled: !(_isProcessing || !_isConfirmationValid),
+                  child: SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: (_isProcessing || !_isConfirmationValid) ? null : _handleDeleteAccount,
@@ -352,6 +400,8 @@ class _ClientAccountDeletionScreenState
                           'Permanently Delete My Account',
                           style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600, fontSize: 14),
                         ),
+                ),
+              ),
                 ),
               ),
               const SizedBox(height: 24),

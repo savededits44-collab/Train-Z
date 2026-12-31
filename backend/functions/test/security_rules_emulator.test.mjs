@@ -970,6 +970,170 @@ async function main() {
     );
   });
 
+  // ── 11. Self-Service Account Deletion (Play Store Spark Compliance) ───────
+  await test('11a. Client self-deletion works, blocks privilege escalation, and revokes further access', async () => {
+    const tokClientDel = makeFakeJwt('client_del');
+    await seedDoc('users/client_del', {
+      uid: 'client_del',
+      role: 'CLIENT',
+      status: 'ACTIVE',
+      displayName: 'Delete Me',
+      phoneNumber: '+919999888877',
+    });
+    await seedDoc('client_profiles/client_del', {
+      uid: 'client_del',
+      preferredWorkoutTime: '07:00 AM',
+    });
+    await seedDoc('users/client_del/settings/addresses', {
+      defaultAddressId: 'addr1',
+      items: { addr1: { area: 'Baner', city: 'Pune' } },
+    });
+
+    // Cannot escalate status to ADMIN or set ACTIVE/SUSPENDED via deletion path
+    expectDenied(
+      await fsRequest('PATCH', 'users/client_del?updateMask.fieldPaths=status', {
+        token: tokClientDel,
+        data: { status: 'SUSPENDED' },
+      }),
+      'client cannot set status=SUSPENDED'
+    );
+
+    // Must provide deletedAt when marking DELETED
+    expectDenied(
+      await fsRequest('PATCH', 'users/client_del?updateMask.fieldPaths=status', {
+        token: tokClientDel,
+        data: { status: 'DELETED' },
+      }),
+      'client cannot mark DELETED without deletedAt'
+    );
+
+    // Allowed deletion records + anonymize + clear profile/addresses
+    expectAllowed(
+      await fsRequest('PATCH', 'deletion_requests/client_del', {
+        token: tokClientDel,
+        data: { userId: 'client_del', status: 'PROCESSED', reason: 'Testing' },
+      }),
+      'client creates deletion_requests doc'
+    );
+    expectAllowed(await fsRequest('DELETE', 'client_profiles/client_del', { token: tokClientDel }), 'client deletes client_profiles doc');
+    expectAllowed(await fsRequest('DELETE', 'users/client_del/settings/addresses', { token: tokClientDel }), 'client deletes saved addresses doc');
+    expectAllowed(
+      await fsRequest(
+        'PATCH',
+        'users/client_del?updateMask.fieldPaths=displayName&updateMask.fieldPaths=status&updateMask.fieldPaths=deletedAt',
+        {
+          token: tokClientDel,
+          data: {
+            displayName: 'Deleted User',
+            status: 'DELETED',
+            deletedAt: new Date().toISOString(),
+          },
+        }
+      ),
+      'client marks own user doc DELETED with deletedAt'
+    );
+
+    // Deleted user is now blocked from creating new bookings or updating profile
+    expectDenied(
+      await fsRequest('PATCH', 'fixed_broadcasts/fb_after_del', {
+        token: tokClientDel,
+        data: {
+          clientId: 'client_del',
+          trainerId: '',
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+          flowType: 'FIXED_PLAN_BROADCAST',
+          clientGender: 'MALE',
+          packageId: 'pkg_7d',
+          packagePrice: 2999,
+          sessionsCount: 7,
+          validityDays: 10,
+        },
+      }),
+      'deleted client blocked from creating new broadcast'
+    );
+  });
+
+  await test('11b. Trainer self-deletion deactivates profile, blocks self-reactivation, and locks further writes', async () => {
+    const tokTrainerDel = makeFakeJwt('trainer_del');
+    await seedDoc('users/trainer_del', {
+      uid: 'trainer_del',
+      role: 'TRAINER',
+      status: 'ACTIVE',
+      displayName: 'Coach Delete',
+    });
+    await seedDoc('trainer_profiles/trainer_del', {
+      uid: 'trainer_del',
+      displayName: 'Coach Delete',
+      verificationStatus: 'APPROVED',
+      isActive: true,
+    });
+    await seedDoc('users/trainer_inactive_del', {
+      uid: 'trainer_inactive_del',
+      role: 'TRAINER',
+      status: 'ACTIVE',
+    });
+    await seedDoc('trainer_profiles/trainer_inactive_del', {
+      uid: 'trainer_inactive_del',
+      displayName: 'Inactive Coach',
+      verificationStatus: 'PENDING',
+      isActive: false,
+    });
+
+    // Cannot self-activate even with deletedAt
+    expectDenied(
+      await fsRequest(
+        'PATCH',
+        'trainer_profiles/trainer_inactive_del?updateMask.fieldPaths=isActive&updateMask.fieldPaths=deletedAt',
+        {
+          token: makeFakeJwt('trainer_inactive_del'),
+          data: { isActive: true, deletedAt: new Date().toISOString() },
+        }
+      ),
+      'trainer cannot set isActive=true'
+    );
+
+    // Allowed trainer deactivation + deletion request + user DELETED
+    expectAllowed(
+      await fsRequest('PATCH', 'account_deletion_requests/del_trainer_del_1', {
+        token: tokTrainerDel,
+        data: { userId: 'trainer_del', role: 'TRAINER', status: 'PENDING_REVIEW' },
+      }),
+      'trainer creates account_deletion_requests doc'
+    );
+    expectAllowed(
+      await fsRequest(
+        'PATCH',
+        'trainer_profiles/trainer_del?updateMask.fieldPaths=isActive&updateMask.fieldPaths=deletedAt',
+        {
+          token: tokTrainerDel,
+          data: { isActive: false, deletedAt: new Date().toISOString() },
+        }
+      ),
+      'trainer deactivates public coach profile with deletedAt'
+    );
+    expectAllowed(
+      await fsRequest(
+        'PATCH',
+        'users/trainer_del?updateMask.fieldPaths=status&updateMask.fieldPaths=deletedAt',
+        {
+          token: tokTrainerDel,
+          data: { status: 'DELETED', deletedAt: new Date().toISOString() },
+        }
+      ),
+      'trainer marks user status DELETED'
+    );
+
+    // Subsequent bio edits by deleted trainer are blocked
+    expectDenied(
+      await fsRequest('PATCH', 'trainer_profiles/trainer_del?updateMask.fieldPaths=bio', {
+        token: tokTrainerDel,
+        data: { bio: 'Should fail after deletion' },
+      }),
+      'deleted trainer blocked from subsequent writes'
+    );
+  });
+
   console.log(`\nALL ${passed} STEP 1 SECURITY EMULATOR TESTS PASSED!`);
 }
 

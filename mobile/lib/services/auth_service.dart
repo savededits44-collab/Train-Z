@@ -80,6 +80,17 @@ class AuthService {
     }
   }
 
+  /// True when the signed-in user authenticates with a Google provider.
+  bool get isGoogleUser {
+    try {
+      final user = _auth.currentUser;
+      if (user == null) return false;
+      return user.providerData.any((p) => p.providerId == 'google.com');
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Stream of current typed UserModel from Firestore
   Stream<UserModel?> get currentUserProfileStream {
     try {
@@ -638,6 +649,16 @@ class AuthService {
           );
         }
 
+        if (existingUser.status == UserStatus.deleted) {
+          try {
+            await user.delete();
+          } catch (_) {}
+          await signOut();
+          throw const AuthException(
+            'This account was previously deleted. Tap Continue with Google again to create a new account.',
+          );
+        }
+
         if (existingUser.role != null &&
             requestedRole != null &&
             existingUser.role != requestedRole &&
@@ -735,6 +756,15 @@ class AuthService {
 
     if (resolution.step == UnifiedAuthNextStep.suspended ||
         resolution.step == UnifiedAuthNextStep.adminBlocked) {
+      if (userModel?.status == UserStatus.deleted) {
+        try {
+          await user.delete();
+        } catch (_) {}
+        await signOut();
+        throw const AuthException(
+          'This account was previously deleted. Tap Continue with Google again to create a new account.',
+        );
+      }
       await signOut();
       return resolution;
     }
@@ -888,6 +918,84 @@ class AuthService {
       password: password.trim(),
     );
     await user.reauthenticateWithCredential(cred);
+  }
+
+  /// Reauthenticates the current user prior to permanent account deletion.
+  /// Supports both Google OAuth users (no password required) and Email/Password users.
+  Future<void> reauthenticateForDeletion({String? password}) async {
+    final user = currentUser;
+    if (user == null) {
+      throw const AuthException('No active authenticated session found.');
+    }
+
+    final hasPasswordProvider =
+        user.providerData.any((p) => p.providerId == 'password');
+    final hasGoogleProvider =
+        user.providerData.any((p) => p.providerId == 'google.com');
+
+    if (hasGoogleProvider && (password == null || password.trim().isEmpty)) {
+      GoogleSignInAccount? googleUser = _googleSignIn.currentUser;
+      googleUser ??= await _googleSignIn.signInSilently();
+      googleUser ??= await _googleSignIn.signIn();
+      if (googleUser == null) {
+        throw const AuthException(
+          'Google verification was cancelled. Please verify your Google account to delete your profile.',
+        );
+      }
+      final googleAuth = await googleUser.authentication;
+      final cred = GoogleAuthProvider.credential(
+        accessToken: googleAuth.accessToken,
+        idToken: googleAuth.idToken,
+      );
+      await user.reauthenticateWithCredential(cred);
+      return;
+    }
+
+    if (hasPasswordProvider) {
+      final cleanPassword = password?.trim() ?? '';
+      if (cleanPassword.isEmpty) {
+        throw const AuthException(
+          'Please enter your current password to confirm account deletion.',
+        );
+      }
+      await reauthenticate(cleanPassword);
+      return;
+    }
+
+    // Fallback for single-provider Google sessions even if caller passed text
+    if (hasGoogleProvider) {
+      GoogleSignInAccount? googleUser = _googleSignIn.currentUser;
+      googleUser ??= await _googleSignIn.signInSilently();
+      googleUser ??= await _googleSignIn.signIn();
+      if (googleUser != null) {
+        final googleAuth = await googleUser.authentication;
+        await user.reauthenticateWithCredential(
+          GoogleAuthProvider.credential(
+            accessToken: googleAuth.accessToken,
+            idToken: googleAuth.idToken,
+          ),
+        );
+      }
+    }
+  }
+
+  /// Permanently deletes the Firebase Auth user, re-authenticating if needed,
+  /// then clears local Google & session caches cleanly.
+  Future<void> deleteCurrentFirebaseAuthUser({String? password}) async {
+    final user = currentUser;
+    if (user == null) return;
+    try {
+      await user.delete();
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'requires-recent-login') {
+        await reauthenticateForDeletion(password: password);
+        await user.delete();
+      } else {
+        rethrow;
+      }
+    } finally {
+      await signOut();
+    }
   }
 
   /// Updates email address with Firebase Authentication verification
