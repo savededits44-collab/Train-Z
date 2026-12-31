@@ -30,6 +30,7 @@ class TrainerEmailVerificationScreen extends StatefulWidget {
 class _TrainerEmailVerificationScreenState
     extends State<TrainerEmailVerificationScreen> {
   final _trainerAuthController = TrainerAuthController();
+  final TextEditingController _otpController = TextEditingController();
 
   bool _isVerifying = false;
   bool _isResending = false;
@@ -75,18 +76,30 @@ class _TrainerEmailVerificationScreenState
   @override
   void dispose() {
     _timer?.cancel();
+    _otpController.dispose();
     _trainerAuthController.dispose();
     super.dispose();
   }
 
-  Future<void> _handleCheckVerified() async {
+  Future<void> _handleVerifyOtp() async {
     if (_isVerifying) return;
+    final otp = _otpController.text.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(otp)) {
+      HapticFeedback.heavyImpact();
+      setState(() {
+        _statusMessage = 'Please enter the 6-digit verification code sent to $_effectiveEmail.';
+        _isSuccessMessage = false;
+      });
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
     setState(() {
       _isVerifying = true;
       _statusMessage = null;
     });
 
-    final verified = await _trainerAuthController.checkEmailVerification();
+    final verified = await _trainerAuthController.verifyEmailOtp(otp);
 
     if (!mounted) return;
     setState(() => _isVerifying = false);
@@ -116,7 +129,7 @@ class _TrainerEmailVerificationScreenState
       HapticFeedback.heavyImpact();
       setState(() {
         _statusMessage = _trainerAuthController.errorMessage ??
-            'Email not verified yet. Please tap the verification link sent to $_effectiveEmail (check spam too).';
+            'Invalid or expired code. Please check your email and try again.';
         _isSuccessMessage = false;
       });
     }
@@ -135,15 +148,23 @@ class _TrainerEmailVerificationScreenState
     setState(() {
       _isResending = false;
       if (sent) {
-        _startCooldown();
+        _startCooldown(
+          seconds: AuthService.instance.resendCooldownRemaining > 0
+              ? AuthService.instance.resendCooldownRemaining
+              : 60,
+        );
         if (!silentInitial) {
-          _statusMessage = 'A new verification link has been sent to $_effectiveEmail.';
+          _statusMessage = 'A new 6-digit verification code has been sent to $_effectiveEmail.';
           _isSuccessMessage = true;
         }
-      } else if (!silentInitial) {
-        _statusMessage = _trainerAuthController.errorMessage ??
-            'Failed to resend verification email.';
-        _isSuccessMessage = false;
+      } else {
+        final remaining = AuthService.instance.resendCooldownRemaining;
+        if (remaining > 0) _startCooldown(seconds: remaining);
+        if (!silentInitial) {
+          _statusMessage = _trainerAuthController.errorMessage ??
+              'Failed to resend verification code.';
+          _isSuccessMessage = false;
+        }
       }
     });
   }
@@ -234,7 +255,7 @@ class _TrainerEmailVerificationScreenState
                     const SizedBox(height: 10),
 
                     Text(
-                      'We sent a verification link to:',
+                      'We sent a 6-digit verification code to:',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontFamily: 'Outfit',
@@ -308,25 +329,70 @@ class _TrainerEmailVerificationScreenState
               AppleEntrance(
                 index: 1,
                 child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: kField,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: kBorder),
-                ),
-                child: Text(
-                  '1. Open your email inbox (check Spam if needed).\n'
-                  '2. Tap the verification link from TRAIN Z.\n'
-                  '3. Return here and tap "I\'ve Verified — Continue".',
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: (12.5 * sf).clamp(11.5, 13.5),
-                    color: const Color(0xFF444444),
-                    height: 1.55,
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: kField,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: kBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: _otpController,
+                        keyboardType: TextInputType.number,
+                        textAlign: TextAlign.center,
+                        maxLength: 6,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: (24.0 * sf).clamp(20.0, 28.0),
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 10,
+                          color: kDark,
+                        ),
+                        decoration: InputDecoration(
+                          counterText: '',
+                          hintText: '••••••',
+                          hintStyle: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: (22.0 * sf).clamp(18.0, 26.0),
+                            letterSpacing: 10,
+                            color: kGrey.withValues(alpha: 0.45),
+                          ),
+                          filled: true,
+                          fillColor: Colors.white,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(color: kBorder),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(color: kBorder),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(color: kDark, width: 1.4),
+                          ),
+                        ),
+                        onSubmitted: (_) => _handleVerifyOtp(),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Enter the 6-digit code from your email (check Spam if needed). Codes expire in 5 minutes.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: (11.5 * sf).clamp(10.5, 12.5),
+                          color: const Color(0xFF555555),
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
               ),
 
               const SizedBox(height: 24),
@@ -337,9 +403,9 @@ class _TrainerEmailVerificationScreenState
                   children: [
                     ApplePressScale(
                       child: AppPrimaryButton(
-                        label: "I've Verified — Continue",
+                        label: 'Verify Code',
                         loading: _isVerifying,
-                        onTap: _handleCheckVerified,
+                        onTap: _handleVerifyOtp,
                       ),
                     ),
 
@@ -375,8 +441,8 @@ class _TrainerEmailVerificationScreenState
                                 )
                               : Text(
                                   _resendCooldown > 0
-                                      ? 'Resend email in ${_resendCooldown}s'
-                                      : 'Resend Verification Email',
+                                      ? 'Resend code in ${_resendCooldown}s'
+                                      : 'Resend Verification Code',
                                   style: TextStyle(
                                     fontFamily: 'Outfit',
                                     fontSize: 13.5,

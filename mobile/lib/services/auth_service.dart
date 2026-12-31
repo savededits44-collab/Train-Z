@@ -407,14 +407,17 @@ class AuthService {
         );
       }
 
-      // Dispatch Firebase Auth verification email link automatically (production-grade, zero secrets needed)
+      // Dispatch 6-digit Brevo OTP via the trainz-otp backend (best-effort; user can resend on verification screen)
       try {
         if (!user.emailVerified) {
-          await user.sendEmailVerification().timeout(const Duration(seconds: 15));
+          final otpResult = await EmailOtpService.instance
+              .sendVerificationOtp()
+              .timeout(const Duration(seconds: 15));
           _lastVerificationEmailSentAt = DateTime.now();
+          _lastServerCooldownSeconds = otpResult.resendCooldownSeconds;
         }
       } catch (e) {
-        debugPrint('Notice: Initial verification email notice: $e');
+        debugPrint('Notice: Initial OTP dispatch notice: $e');
       }
       await getUserModel(user.uid);
     }
@@ -877,15 +880,16 @@ class AuthService {
   }
 
   DateTime? _lastVerificationEmailSentAt;
+  int _lastServerCooldownSeconds = resendCooldownSeconds;
   static const int resendCooldownSeconds = 60;
 
   int get resendCooldownRemaining {
     if (_lastVerificationEmailSentAt == null) return 0;
     final diff = DateTime.now().difference(_lastVerificationEmailSentAt!).inSeconds;
-    return diff < resendCooldownSeconds ? resendCooldownSeconds - diff : 0;
+    return diff < _lastServerCooldownSeconds ? _lastServerCooldownSeconds - diff : 0;
   }
 
-  /// Sends a Firebase Auth email verification link with cooldown protection.
+  /// Sends a 6-digit email OTP via the `trainz-otp` Brevo backend with 60s cooldown protection.
   Future<void> sendEmailVerification({bool enforceCooldown = true}) async {
     final user = _auth.currentUser;
     if (user == null) {
@@ -899,16 +903,64 @@ class AuthService {
 
     if (enforceCooldown && resendCooldownRemaining > 0) {
       throw AuthException(
-        'Please wait ${resendCooldownRemaining}s before requesting another verification email.',
+        'Please wait ${resendCooldownRemaining}s before requesting another verification code.',
       );
     }
 
-    await user.sendEmailVerification().timeout(const Duration(seconds: 15));
-    _lastVerificationEmailSentAt = DateTime.now();
+    try {
+      final result = await EmailOtpService.instance.sendVerificationOtp();
+      _lastVerificationEmailSentAt = DateTime.now();
+      _lastServerCooldownSeconds = result.resendCooldownSeconds;
+    } on EmailOtpException catch (e) {
+      if (e.retryAfterSeconds != null && e.retryAfterSeconds! > 0) {
+        _lastVerificationEmailSentAt = DateTime.now();
+        _lastServerCooldownSeconds = e.retryAfterSeconds!;
+      }
+      rethrow;
+    }
   }
 
-  /// Verifies the 6-digit Brevo OTP directly against Firestore, marks the user
-  /// verified in `users/{uid}`, and returns true when verified.
+  /// Requests a 6-digit email OTP for signup/login via `trainz-otp`.
+  Future<EmailOtpSendResult> sendEmailOtpForAuth({
+    required String email,
+    String purpose = 'auto',
+    String? name,
+  }) async {
+    final result = await EmailOtpService.instance.sendOtp(
+      email: email,
+      purpose: purpose,
+      name: name,
+    );
+    _lastVerificationEmailSentAt = DateTime.now();
+    _lastServerCooldownSeconds = result.resendCooldownSeconds;
+    return result;
+  }
+
+  /// Verifies a 6-digit email OTP via `trainz-otp`, signs the user into Firebase
+  /// Auth with the returned custom token (persistent session), and resolves flow.
+  Future<UnifiedAuthResolution> verifyEmailOtpAndSignIn({
+    required String email,
+    required String otp,
+    String purpose = 'auto',
+    String? name,
+  }) async {
+    final otpResult = await EmailOtpService.instance.verifyOtp(
+      email: email,
+      otp: otp,
+      purpose: purpose,
+      name: name,
+    );
+    final credential = await _auth.signInWithCustomToken(otpResult.customToken);
+    final user = credential.user;
+    if (user == null) {
+      throw const AuthException('Authentication failed after OTP verification.');
+    }
+    _cachedEmailVerified = true;
+    return _resolveUnifiedFlowForUser(user, authMethodLabel: 'Email OTP');
+  }
+
+  /// Verifies the 6-digit Brevo OTP via `trainz-otp`, refreshes the Firebase session
+  /// with the returned custom token, and returns true when verified.
   Future<bool> verifyEmailOtp(String otp) async {
     final user = _auth.currentUser;
     if (user == null) {
@@ -918,11 +970,9 @@ class AuthService {
     await EmailOtpService.instance.verifyVerificationOtp(otp);
     _cachedEmailVerified = true;
 
-    try {
-      await user.reload();
-    } catch (_) {}
-
-    final model = await getUserModel(user.uid);
+    final updatedUser = _auth.currentUser;
+    if (updatedUser == null) return true;
+    final model = await getUserModel(updatedUser.uid);
     return (model?.isEmailVerified ?? true) || isEmailVerified;
   }
 

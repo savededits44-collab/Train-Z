@@ -95,4 +95,15 @@ class AppEnv {
         'OTP_HMAC_SECRET',
         dartDefineValue: const String.fromEnvironment('OTP_HMAC_SECRET'),
       );
+
+  /// Base URL of the deployed `trainz-otp` Vercel backend (no trailing slash).
+  /// Override via `--dart-define=OTP_API_BASE_URL=https://your-project.vercel.app`
+  /// or `OTP_API_BASE_URL` in `mobile/.env`.
+  static Future<String> get otpApiBaseUrl async {
+    final raw = await get(
+      'OTP_API_BASE_URL',
+      dartDefineValue: const String.fromEnvironment('OTP_API_BASE_URL'),
+    );
+    return raw.replaceAll(RegExp(r'/+$'), '');
+  }
 }

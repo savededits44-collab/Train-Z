@@ -1069,5 +1069,17 @@ service cloud.firestore {
     match /email_otps/{userId} {
       allow read, write: if false;
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // 28. otp_codes & otp_rate_limits Collections (trainz-otp Vercel backend ONLY)
+    // Block all app/client reads and writes.
+    // ─────────────────────────────────────────────────────────────────────────
+    match /otp_codes/{docId} {
+      allow read, write: if false;
+    }
+
+    match /otp_rate_limits/{docId} {
+      allow read, write: if false;
+    }
   }
 }

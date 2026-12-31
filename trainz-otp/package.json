@@ -1,0 +1,16 @@
+{
+  "name": "trainz-otp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lightweight Vercel serverless Node.js backend for Trainz email OTP authentication using Brevo and Firebase.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.1.0"
+  }
+}
