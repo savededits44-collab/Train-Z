@@ -2062,7 +2062,7 @@ Widget _buildPendingRequestTile(BuildContext context, BookingModel b, BookingSer
                         content: Text(
                           AuthConfig.onlinePaymentsEnabled
                               ? 'Slot held for 15 minutes. Client notified to complete checkout.'
-                              : 'Slot held for 15 minutes. Client notified to confirm.',
+                              : 'Booking confirmed! Client notified.',
                           style: const TextStyle(fontFamily: 'Outfit', color: Colors.white),
                         ),
                       ),
@@ -2076,7 +2076,10 @@ Widget _buildPendingRequestTile(BuildContext context, BookingModel b, BookingSer
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   elevation: 0,
                 ),
-                child: const Text('Accept Request', style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, fontWeight: FontWeight.w600, color: kLime)),
+                child: Text(
+                  AuthConfig.onlinePaymentsEnabled ? 'Accept Request' : 'Accept & Confirm',
+                  style: const TextStyle(fontFamily: 'Outfit', fontSize: 11.5, fontWeight: FontWeight.w600, color: kLime),
+                ),
               ),
             ),
           ],
@@ -2184,7 +2187,7 @@ Widget _buildDashboardBroadcastTile(
                           content: Text(
                             AuthConfig.onlinePaymentsEnabled
                                 ? 'Slot held for 15 minutes. Client notified to complete checkout.'
-                                : 'Slot held for 15 minutes. Client notified to confirm.',
+                                : 'Booking confirmed! Client notified.',
                             style: const TextStyle(fontFamily: 'Outfit', color: Colors.white),
                           ),
                         ),
@@ -2211,9 +2214,9 @@ Widget _buildDashboardBroadcastTile(
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   elevation: 0,
                 ),
-                child: const Text(
-                  'Accept First',
-                  style: TextStyle(
+                child: Text(
+                  AuthConfig.onlinePaymentsEnabled ? 'Accept First' : 'Accept & Confirm',
+                  style: const TextStyle(
                     fontFamily: 'Outfit',
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,

@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/config/auth_config.dart';
 import '../../../../core/constants/firestore_collections.dart';
 import '../../../../services/booking_service.dart';
 import '../../../../services/client_address_service.dart';
@@ -346,8 +347,15 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
           : 'TRAIN Z Athlete';
       final athletePhone = currentUser?.phoneNumber;
 
+      final isPayAfterSession = !AuthConfig.onlinePaymentsEnabled;
+      final workoutLoc = {
+        ...workoutAddress.toPublicBookingMap(),
+        if (isPayAfterSession && workoutAddress.fullAddress.trim().isNotEmpty)
+          'fullAddress': workoutAddress.fullAddress.trim(),
+        if (isPayAfterSession) 'isExactShared': true,
+      };
+
       // 1. Create booking request with status PENDING.
-      // Store ONLY area & city pre-payment; exact address is revealed by Cloud Function post-payment.
       final bookingRequest = await BookingService.instance.createBookingRequest(
         clientName: athleteName,
         clientPhone: athletePhone ?? '+919820154321',
@@ -356,7 +364,7 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
         endTime: _selectedEndTime!,
         workoutType: widget.plan.title,
         meetingLocation: workoutAddress.publicAreaCity,
-        workoutLocation: workoutAddress.toPublicBookingMap(),
+        workoutLocation: workoutLoc,
         trainerTravelDistanceKm: dist,
         packageId: widget.plan.id,
         packageName: widget.plan.title,
@@ -507,6 +515,18 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
                         color: kDark,
                       ),
                     ),
+                    if (!AuthConfig.onlinePaymentsEnabled)
+                      Text(
+                        'Cash / UPI after session',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: (10.0 * sf).clamp(9.0, 11.0),
+                          fontWeight: FontWeight.w500,
+                          color: kGrey,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -536,7 +556,11 @@ class _ClientBookingScheduleScreenState extends State<ClientBookingScheduleScree
                           children: [
                             Flexible(
                               child: Text(
-                                _selectedStartTime != null ? 'Submit Booking Request' : 'Select a Slot',
+                                _selectedStartTime != null
+                                    ? (AuthConfig.onlinePaymentsEnabled
+                                        ? 'Submit Booking Request'
+                                        : 'Pay After Session · Book Now')
+                                    : 'Select a Slot',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

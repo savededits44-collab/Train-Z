@@ -970,6 +970,110 @@ async function main() {
     );
   });
 
+  await test('10g. PAY_AFTER_SESSION bookings allow exact address on create and direct PENDING -> CONFIRMED accept', async () => {
+    // Fixed-plan broadcast with PAY_AFTER_SESSION & exact address
+    expectAllowed(
+      await fsRequest('PATCH', 'fixed_broadcasts/fb_pas_ok', {
+        token: tokClient,
+        data: {
+          id: 'fb_pas_ok',
+          clientId: 'client1',
+          trainerId: '',
+          clientGender: 'MALE',
+          trainerGender: 'MALE',
+          packageId: 'pkg_7d',
+          packageName: '1 Week',
+          packagePrice: 2799,
+          sessionsCount: 6,
+          validityDays: 7,
+          startTime: '07:00 AM',
+          endTime: '08:00 AM',
+          status: 'PENDING',
+          flowType: 'FIXED_PLAN_BROADCAST',
+          paymentStatus: 'PAY_AFTER_SESSION',
+          paymentMethod: 'PAY_AFTER_SESSION',
+          clientName: 'Aarav Patel',
+          clientPhone: '+919800000001',
+          exactAddress: 'Flat 12, Koregaon Park, Pune',
+          area: 'Koregaon Park',
+          city: 'Pune',
+          cityId: 'pune',
+          declinedTrainerIds: [],
+        },
+      }),
+      'client creates PAY_AFTER_SESSION fixed_broadcast with exact address'
+    );
+
+    // Coach1 directly confirms PAY_AFTER_SESSION broadcast (First Coach Wins)
+    expectAllowed(
+      await fsRequest(
+        'PATCH',
+        'fixed_broadcasts/fb_pas_ok?updateMask.fieldPaths=status&updateMask.fieldPaths=trainerId&updateMask.fieldPaths=trainerName&updateMask.fieldPaths=trainerGender&updateMask.fieldPaths=confirmedAt&updateMask.fieldPaths=updatedAt',
+        {
+          token: tokTrainer,
+          data: {
+            status: 'CONFIRMED',
+            trainerId: 'trainer1',
+            trainerName: 'Coach Vikram',
+            trainerGender: 'MALE',
+            confirmedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+        }
+      ),
+      'coach1 directly confirms PAY_AFTER_SESSION fixed_broadcast'
+    );
+
+    // Direct Specific Coach request with PAY_AFTER_SESSION & exact address
+    expectAllowed(
+      await fsRequest('PATCH', 'direct_requests/dr_pas_ok', {
+        token: tokClient,
+        data: {
+          id: 'dr_pas_ok',
+          clientId: 'client1',
+          trainerId: 'trainer1',
+          clientGender: 'MALE',
+          trainerGender: 'MALE',
+          packageId: 'custom_1_session',
+          packageName: 'Custom Session',
+          packagePrice: 1299,
+          sessionsCount: 1,
+          validityDays: 7,
+          startTime: '06:00 PM',
+          endTime: '07:00 PM',
+          status: 'PENDING',
+          flowType: 'DIRECT_SPECIFIC_COACH',
+          paymentStatus: 'PAY_AFTER_SESSION',
+          paymentMethod: 'PAY_AFTER_SESSION',
+          clientName: 'Aarav Patel',
+          clientPhone: '+919800000001',
+          exactAddress: 'Flat 12, Koregaon Park, Pune',
+          area: 'Koregaon Park',
+          city: 'Pune',
+          cityId: 'pune',
+        },
+      }),
+      'client creates PAY_AFTER_SESSION direct_request with exact address'
+    );
+
+    // Target coach1 directly confirms PAY_AFTER_SESSION direct_request
+    expectAllowed(
+      await fsRequest(
+        'PATCH',
+        'direct_requests/dr_pas_ok?updateMask.fieldPaths=status&updateMask.fieldPaths=confirmedAt&updateMask.fieldPaths=updatedAt',
+        {
+          token: tokTrainer,
+          data: {
+            status: 'CONFIRMED',
+            confirmedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+        }
+      ),
+      'coach1 directly confirms PAY_AFTER_SESSION direct_request'
+    );
+  });
+
   // ── 11. Self-Service Account Deletion (Play Store Spark Compliance) ───────
   await test('11a. Client self-deletion works, blocks privilege escalation, and revokes further access', async () => {
     const tokClientDel = makeFakeJwt('client_del');

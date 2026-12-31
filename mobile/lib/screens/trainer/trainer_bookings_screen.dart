@@ -500,7 +500,7 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                                 content: Text(
                                   AuthConfig.onlinePaymentsEnabled
                                       ? 'Slot held for 15 minutes. Client notified to complete checkout.'
-                                      : 'Slot held for 15 minutes. Client notified to confirm.',
+                                      : 'Booking confirmed! Client notified.',
                                   style: const TextStyle(fontFamily: 'Outfit', color: Colors.white),
                                 ),
                               ),
@@ -536,9 +536,11 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                             color: Color(0xFFC8E620),
                           ),
                         )
-                      : const Text(
-                          'Accept & Claim',
-                          style: TextStyle(
+                      : Text(
+                          AuthConfig.onlinePaymentsEnabled
+                              ? 'Accept & Claim'
+                              : 'Accept & Confirm',
+                          style: const TextStyle(
                             fontFamily: 'Outfit',
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
@@ -855,7 +857,12 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                             elevation: 0,
                           ),
-                          child: const Text('Accept & Hold', style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, fontWeight: FontWeight.w600)),
+                          child: Text(
+                            AuthConfig.onlinePaymentsEnabled
+                                ? 'Accept & Hold'
+                                : 'Accept & Confirm',
+                            style: const TextStyle(fontFamily: 'Outfit', fontSize: 11.5, fontWeight: FontWeight.w600),
+                          ),
                         ),
                       ),
                     ],

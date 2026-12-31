@@ -220,7 +220,18 @@ void main() {
         final updatedBooking =
             await FirestoreService().streamBooking(created.id).first;
         expect(updatedBooking, isNotNull);
-        expect(updatedBooking!.status, BookingStatus.reserved);
+        expect(
+          updatedBooking!.status,
+          AuthConfig.onlinePaymentsEnabled
+              ? BookingStatus.reserved
+              : BookingStatus.confirmed,
+        );
+        expect(
+          updatedBooking.paymentStatus,
+          AuthConfig.onlinePaymentsEnabled
+              ? PaymentStatus.pending
+              : PaymentStatus.payAfterSession,
+        );
         expect(updatedBooking.trainerId, 'tr_a');
         expect(updatedBooking.trainerName, 'Coach Meera');
 
@@ -269,7 +280,21 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Confirm & Broadcast'), findsOneWidget);
-        final step3Cta = find.text('Send Booking Request to Coaches');
+
+        // Verify returning to Step 2 and re-entering Step 3 never throws "Stream has already been listened to"
+        await tester.tap(find.text('Edit'));
+        await tester.pumpAndSettle();
+        expect(find.text('Select Day & Time'), findsOneWidget);
+        await tester.tap(find.text('Review & Send Request'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Confirm & Broadcast'), findsOneWidget);
+
+        final step3Cta = find.text(
+          AuthConfig.onlinePaymentsEnabled
+              ? 'Send Booking Request to Coaches'
+              : 'Pay After Session · Send Request',
+        );
         expect(step3Cta, findsOneWidget);
         await tester.ensureVisible(step3Cta);
         await tester.pumpAndSettle();
@@ -360,7 +385,12 @@ void main() {
 
         expect(winningTrainerBookings.length, 1);
         expect(winningTrainerBookings.first.id, created.id);
-        expect(winningTrainerBookings.first.status, BookingStatus.reserved);
+        expect(
+          winningTrainerBookings.first.status,
+          AuthConfig.onlinePaymentsEnabled
+              ? BookingStatus.reserved
+              : BookingStatus.confirmed,
+        );
         expect(losingTrainerBookings, isEmpty);
       },
     );

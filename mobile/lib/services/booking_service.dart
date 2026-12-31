@@ -5,6 +5,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../core/config/auth_config.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
 import '../core/utils/stream_helpers.dart';
@@ -693,6 +694,11 @@ class BookingService extends ChangeNotifier {
             ? gymName.trim()
             : meetingLocation.trim());
 
+    final isPayAfterSession = !AuthConfig.onlinePaymentsEnabled;
+    final exactFullAddress = usesSavedWorkoutLocation
+        ? (workoutLocation['fullAddress'] ?? '').toString().trim()
+        : (gymAddress?.trim() ?? '');
+
     final booking = BookingModel(
       id: newId,
       clientId: clientId ?? 'client_${now.millisecondsSinceEpoch}',
@@ -719,8 +725,13 @@ class BookingService extends ChangeNotifier {
               'label': workoutLocation['label'],
               'area': workoutLocation['area'],
               'city': workoutLocation['city'],
-              'isExactShared': false,
+              if (isPayAfterSession && exactFullAddress.isNotEmpty)
+                'fullAddress': exactFullAddress,
+              'isExactShared': isPayAfterSession,
             }
+          : null,
+      exactAddress: isPayAfterSession && exactFullAddress.isNotEmpty
+          ? exactFullAddress
           : null,
       meetingLocation: effectiveLocationLabel,
       packageId: packageId,
@@ -733,7 +744,9 @@ class BookingService extends ChangeNotifier {
       validityDays: validityDays,
       notes: notes?.trim(),
       status: BookingStatus.pending,
-      paymentStatus: PaymentStatus.pending,
+      paymentStatus: isPayAfterSession
+          ? PaymentStatus.payAfterSession
+          : PaymentStatus.pending,
       createdAt: now,
       updatedAt: now,
     );
@@ -860,7 +873,14 @@ class BookingService extends ChangeNotifier {
           'startTime': startTime,
           'endTime': endTime,
           'status': 'PENDING',
-          'paymentStatus': 'PENDING',
+          'paymentStatus': isPayAfterSession ? 'PAY_AFTER_SESSION' : 'PENDING',
+          if (isPayAfterSession) 'paymentMethod': 'PAY_AFTER_SESSION',
+          if (isPayAfterSession && clientName.trim().isNotEmpty)
+            'clientName': clientName.trim(),
+          if (isPayAfterSession && clientPhone.trim().isNotEmpty)
+            'clientPhone': clientPhone.trim(),
+          if (isPayAfterSession && exactFullAddress.isNotEmpty)
+            'exactAddress': exactFullAddress,
           'workoutType': workoutType.trim(),
           if (directArea.isNotEmpty) 'area': directArea,
           if (directCity.isNotEmpty) 'city': directCity,
@@ -869,10 +889,14 @@ class BookingService extends ChangeNotifier {
           if (usesSavedWorkoutLocation)
             'workoutLocation': <String, dynamic>{
               'addressId': workoutLocation['addressId'],
-              'label': 'Workout Area',
+              'label': isPayAfterSession
+                  ? (workoutLocation['label'] ?? 'Workout Address')
+                  : 'Workout Area',
               'area': directArea,
               'city': directCity,
-              'isExactShared': false,
+              if (isPayAfterSession && exactFullAddress.isNotEmpty)
+                'fullAddress': exactFullAddress,
+              'isExactShared': isPayAfterSession,
             },
           'trainerTravelDistanceKm': ?trainerTravelDistanceKm,
           'flowType': 'DIRECT_SPECIFIC_COACH',
@@ -918,12 +942,18 @@ class BookingService extends ChangeNotifier {
     final effectiveLocation =
         publicLocation.isNotEmpty ? publicLocation : 'Client Workout Area';
 
+    final isPayAfterSession = !AuthConfig.onlinePaymentsEnabled;
+    final exactFullAddress =
+        (workoutLocation['fullAddress'] ?? '').toString().trim();
+
     final sanitizedLocation = <String, dynamic>{
       'addressId': addressId,
       'label': label.isNotEmpty ? label : null,
       'area': area,
       'city': city,
-      'isExactShared': false,
+      if (isPayAfterSession && exactFullAddress.isNotEmpty)
+        'fullAddress': exactFullAddress,
+      'isExactShared': isPayAfterSession,
     };
 
     var booking = BookingModel(
@@ -942,11 +972,16 @@ class BookingService extends ChangeNotifier {
       startTime: startTime,
       endTime: endTime,
       status: BookingStatus.pending,
-      paymentStatus: PaymentStatus.pending,
+      paymentStatus: isPayAfterSession
+          ? PaymentStatus.payAfterSession
+          : PaymentStatus.pending,
       clientName: clientName.trim(),
       clientPhone: clientPhone.trim(),
       workoutType: packageName,
       workoutLocation: sanitizedLocation,
+      exactAddress: isPayAfterSession && exactFullAddress.isNotEmpty
+          ? exactFullAddress
+          : null,
       meetingLocation: effectiveLocation,
       locationReference: effectiveLocation,
       notes: notes?.trim(),
@@ -1035,7 +1070,14 @@ class BookingService extends ChangeNotifier {
           'startTime': startTime,
           'endTime': endTime,
           'status': 'PENDING',
-          'paymentStatus': 'PENDING',
+          'paymentStatus': isPayAfterSession ? 'PAY_AFTER_SESSION' : 'PENDING',
+          if (isPayAfterSession) 'paymentMethod': 'PAY_AFTER_SESSION',
+          if (isPayAfterSession && clientName.trim().isNotEmpty)
+            'clientName': clientName.trim(),
+          if (isPayAfterSession && clientPhone.trim().isNotEmpty)
+            'clientPhone': clientPhone.trim(),
+          if (isPayAfterSession && exactFullAddress.isNotEmpty)
+            'exactAddress': exactFullAddress,
           'workoutType': packageName,
           'area': area,
           'city': city,
@@ -1044,10 +1086,14 @@ class BookingService extends ChangeNotifier {
           'locationReference': effectiveLocation,
           'workoutLocation': <String, dynamic>{
             'addressId': addressId,
-            'label': 'Workout Area',
+            'label': isPayAfterSession && label.isNotEmpty
+                ? label
+                : 'Workout Area',
             'area': area,
             'city': city,
-            'isExactShared': false,
+            if (isPayAfterSession && exactFullAddress.isNotEmpty)
+              'fullAddress': exactFullAddress,
+            'isExactShared': isPayAfterSession,
           },
           'flowType': 'FIXED_PLAN_BROADCAST',
           'declinedTrainerIds': <String>[],
@@ -1245,6 +1291,10 @@ class BookingService extends ChangeNotifier {
 
           final now = DateTime.now();
           final expiresAt = now.add(const Duration(minutes: 15));
+          final preData = preSnap.data() ?? const <String, dynamic>{};
+          final isPayAfterSession =
+              (preData['paymentStatus'] ?? '').toString().trim().toUpperCase() ==
+                  'PAY_AFTER_SESSION';
           await fs.runTransaction((tx) async {
             final snap = await tx.get(docRef);
             if (!snap.exists) {
@@ -1256,15 +1306,24 @@ class BookingService extends ChangeNotifier {
             if (currentStatus != 'PENDING' || currentTrainer.isNotEmpty) {
               throw const AuthException('Another coach already accepted this booking.');
             }
+            final docPayAfter = (data['paymentStatus'] ?? '')
+                    .toString()
+                    .trim()
+                    .toUpperCase() ==
+                'PAY_AFTER_SESSION';
             tx.update(docRef, {
-              'status': 'RESERVED',
+              'status': docPayAfter ? 'CONFIRMED' : 'RESERVED',
               'trainerId': effectiveTrainerId,
               'trainerName': resolvedName,
               if (resolvedPhoto != null && resolvedPhoto.isNotEmpty)
                 'trainerPhotoUrl': resolvedPhoto,
               'trainerGender': resolvedGender.toFirestore(),
-              'reservedAt': FieldValue.serverTimestamp(),
-              'expiresAt': Timestamp.fromDate(expiresAt),
+              if (docPayAfter)
+                'confirmedAt': FieldValue.serverTimestamp()
+              else ...{
+                'reservedAt': FieldValue.serverTimestamp(),
+                'expiresAt': Timestamp.fromDate(expiresAt),
+              },
               'updatedAt': FieldValue.serverTimestamp(),
             });
           });
@@ -1280,10 +1339,15 @@ class BookingService extends ChangeNotifier {
               trainerName: resolvedName,
               trainerPhotoUrl: resolvedPhoto,
               trainerGender: resolvedGender,
-              status: BookingStatus.reserved,
-              paymentStatus: PaymentStatus.pending,
-              reservedAt: now,
-              expiresAt: expiresAt,
+              status: isPayAfterSession
+                  ? BookingStatus.confirmed
+                  : BookingStatus.reserved,
+              paymentStatus: isPayAfterSession
+                  ? PaymentStatus.payAfterSession
+                  : PaymentStatus.pending,
+              reservedAt: isPayAfterSession ? null : now,
+              expiresAt: isPayAfterSession ? null : expiresAt,
+              confirmedAt: isPayAfterSession ? now : null,
               updatedAt: now,
             );
             _notify();
@@ -1293,7 +1357,7 @@ class BookingService extends ChangeNotifier {
             'bookingId': bookingId,
             'trainerId': effectiveTrainerId,
             'trainerName': resolvedName,
-            'status': 'RESERVED',
+            'status': isPayAfterSession ? 'CONFIRMED' : 'RESERVED',
           };
         }
       } on FirebaseException catch (e) {
@@ -1335,15 +1399,23 @@ class BookingService extends ChangeNotifier {
           (trainerName != null && trainerName.trim().isNotEmpty)
               ? trainerName.trim()
               : 'Personal Coach';
+      final isPayAfterSession =
+          existing.paymentStatus == PaymentStatus.payAfterSession ||
+              !AuthConfig.onlinePaymentsEnabled;
       _bookings[idx] = existing.copyWith(
         trainerId: effectiveTrainerId,
         trainerName: resolvedName,
         trainerPhotoUrl: trainerPhotoUrl,
         trainerGender: trainerGender ?? existing.trainerGender,
-        status: BookingStatus.reserved,
-        paymentStatus: PaymentStatus.pending,
-        reservedAt: now,
-        expiresAt: now.add(const Duration(minutes: 15)),
+        status: isPayAfterSession
+            ? BookingStatus.confirmed
+            : BookingStatus.reserved,
+        paymentStatus: isPayAfterSession
+            ? PaymentStatus.payAfterSession
+            : PaymentStatus.pending,
+        reservedAt: isPayAfterSession ? null : now,
+        expiresAt: isPayAfterSession ? null : now.add(const Duration(minutes: 15)),
+        confirmedAt: isPayAfterSession ? now : null,
         updatedAt: now,
       );
       _notify();
@@ -1352,19 +1424,31 @@ class BookingService extends ChangeNotifier {
       try {
         await NotificationService.instance.sendNotification(
           userId: existing.clientId,
-          title: 'Coach Assigned! ⚡',
-          body:
-              '$resolvedName accepted your ${existing.resolvedPackageName} booking. Tap to pay and confirm!',
+          title: isPayAfterSession
+              ? 'Coach Assigned & Confirmed!'
+              : 'Coach Assigned! ⚡',
+          body: isPayAfterSession
+              ? '$resolvedName accepted your ${existing.resolvedPackageName} booking. Pay via Cash or UPI directly after your session.'
+              : '$resolvedName accepted your ${existing.resolvedPackageName} booking. Tap to pay and confirm!',
           type: 'BOOKING_TRAINER_ASSIGNED',
           relatedId: bookingId,
           data: {
             'bookingId': bookingId,
             'trainerId': effectiveTrainerId,
             'trainerName': resolvedName,
-            'status': 'RESERVED',
+            'status': isPayAfterSession ? 'CONFIRMED' : 'RESERVED',
           },
         );
       } catch (_) {}
+      _localBroadcastRequests.removeWhere((r) => r.bookingId == bookingId);
+      _broadcastStreamController.add(List.unmodifiable(_localBroadcastRequests));
+      return {
+        'success': true,
+        'bookingId': bookingId,
+        'trainerId': effectiveTrainerId,
+        'trainerName': resolvedName,
+        'status': isPayAfterSession ? 'CONFIRMED' : 'RESERVED',
+      };
     }
 
     _localBroadcastRequests.removeWhere((r) => r.bookingId == bookingId);
@@ -1374,7 +1458,7 @@ class BookingService extends ChangeNotifier {
       'bookingId': bookingId,
       'trainerId': effectiveTrainerId,
       'trainerName': trainerName ?? 'Personal Coach',
-      'status': 'RESERVED',
+      'status': AuthConfig.onlinePaymentsEnabled ? 'RESERVED' : 'CONFIRMED',
     };
   }
 
@@ -1761,13 +1845,27 @@ class BookingService extends ChangeNotifier {
       try {
         final sparkRef = await _resolveSparkBookingDocRef(bookingId);
         if (sparkRef != null) {
-          await sparkRef.update({
-            'status': 'RESERVED',
-            'paymentStatus': 'PENDING',
-            'reservedAt': FieldValue.serverTimestamp(),
-            'expiresAt': Timestamp.fromDate(expiresAt),
-            'updatedAt': FieldValue.serverTimestamp(),
-          });
+          final snap = await sparkRef.get();
+          final isPayAfterSession = ((snap.data()?['paymentStatus']) ?? '')
+                  .toString()
+                  .trim()
+                  .toUpperCase() ==
+              'PAY_AFTER_SESSION';
+          await sparkRef.update(
+            isPayAfterSession
+                ? {
+                    'status': 'CONFIRMED',
+                    'confirmedAt': FieldValue.serverTimestamp(),
+                    'updatedAt': FieldValue.serverTimestamp(),
+                  }
+                : {
+                    'status': 'RESERVED',
+                    'paymentStatus': 'PENDING',
+                    'reservedAt': FieldValue.serverTimestamp(),
+                    'expiresAt': Timestamp.fromDate(expiresAt),
+                    'updatedAt': FieldValue.serverTimestamp(),
+                  },
+          );
         }
       } catch (err) {
         debugPrint('Spark direct_requests accept notice: $err');

@@ -424,7 +424,6 @@ service cloud.firestore {
         request.resource.data.clientId == request.auth.uid &&
         request.resource.data.trainerId == '' &&
         request.resource.data.status == 'PENDING' &&
-        request.resource.data.paymentStatus == 'PENDING' &&
         request.resource.data.flowType == 'FIXED_PLAN_BROADCAST' &&
         request.resource.data.clientGender in ['MALE', 'FEMALE'] &&
         request.resource.data.packageId is string &&
@@ -435,10 +434,16 @@ service cloud.firestore {
         request.resource.data.sessionsCount > 0 &&
         request.resource.data.validityDays is int &&
         request.resource.data.validityDays > 0 &&
-        !('clientPhone' in request.resource.data) &&
-        !('clientName' in request.resource.data) &&
-        !('clientEmail' in request.resource.data) &&
-        !('exactAddress' in request.resource.data)
+        (
+          request.resource.data.paymentStatus == 'PAY_AFTER_SESSION' ||
+          (
+            request.resource.data.paymentStatus == 'PENDING' &&
+            !('clientPhone' in request.resource.data) &&
+            !('clientName' in request.resource.data) &&
+            !('clientEmail' in request.resource.data) &&
+            !('exactAddress' in request.resource.data)
+          )
+        )
       );
 
       allow update: if isAdmin() || (
@@ -448,19 +453,38 @@ service cloud.firestore {
             resource.data.status == 'PENDING' &&
             resource.data.trainerId == '' &&
             isApprovedActiveTrainerForGender(resource.data.clientGender) &&
-            request.resource.data.status == 'RESERVED' &&
             request.resource.data.trainerId == request.auth.uid &&
-            request.resource.data.paymentStatus == 'PENDING' &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'status',
-              'trainerId',
-              'trainerName',
-              'trainerPhotoUrl',
-              'trainerGender',
-              'reservedAt',
-              'expiresAt',
-              'updatedAt'
-            ])
+            (
+              (
+                resource.data.paymentStatus == 'PAY_AFTER_SESSION' &&
+                request.resource.data.status == 'CONFIRMED' &&
+                request.resource.data.paymentStatus == 'PAY_AFTER_SESSION' &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status',
+                  'trainerId',
+                  'trainerName',
+                  'trainerPhotoUrl',
+                  'trainerGender',
+                  'confirmedAt',
+                  'updatedAt'
+                ])
+              ) ||
+              (
+                resource.data.paymentStatus == 'PENDING' &&
+                request.resource.data.status == 'RESERVED' &&
+                request.resource.data.paymentStatus == 'PENDING' &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status',
+                  'trainerId',
+                  'trainerName',
+                  'trainerPhotoUrl',
+                  'trainerGender',
+                  'reservedAt',
+                  'expiresAt',
+                  'updatedAt'
+                ])
+              )
+            )
           ) ||
           // 2) Coach Pass: coach hides the open request for themselves without claiming
           (
@@ -555,7 +579,6 @@ service cloud.firestore {
         get(/databases/$(database)/documents/trainer_profiles/$(request.resource.data.trainerId)).data.verificationStatus == 'APPROVED' &&
         get(/databases/$(database)/documents/trainer_profiles/$(request.resource.data.trainerId)).data.isActive == true &&
         request.resource.data.status == 'PENDING' &&
-        request.resource.data.paymentStatus == 'PENDING' &&
         request.resource.data.flowType == 'DIRECT_SPECIFIC_COACH' &&
         request.resource.data.packageId is string &&
         request.resource.data.packageId.size() > 0 &&
@@ -565,26 +588,47 @@ service cloud.firestore {
         request.resource.data.sessionsCount > 0 &&
         request.resource.data.validityDays is int &&
         request.resource.data.validityDays > 0 &&
-        !('clientPhone' in request.resource.data) &&
-        !('clientName' in request.resource.data) &&
-        !('clientEmail' in request.resource.data) &&
-        !('exactAddress' in request.resource.data)
+        (
+          request.resource.data.paymentStatus == 'PAY_AFTER_SESSION' ||
+          (
+            request.resource.data.paymentStatus == 'PENDING' &&
+            !('clientPhone' in request.resource.data) &&
+            !('clientName' in request.resource.data) &&
+            !('clientEmail' in request.resource.data) &&
+            !('exactAddress' in request.resource.data)
+          )
+        )
       );
 
       allow update: if isAdmin() || (
         isActiveCaller() && (
-          // 1) Target approved trainer accepts -> 15m hold (RESERVED)
+          // 1) Target approved trainer accepts -> CONFIRMED (Pay After Session) or RESERVED (online checkout)
           (
             resource.data.trainerId == request.auth.uid &&
             resource.data.status == 'PENDING' &&
-            request.resource.data.status == 'RESERVED' &&
-            request.resource.data.paymentStatus == 'PENDING' &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'status',
-              'reservedAt',
-              'expiresAt',
-              'updatedAt'
-            ])
+            (
+              (
+                resource.data.paymentStatus == 'PAY_AFTER_SESSION' &&
+                request.resource.data.status == 'CONFIRMED' &&
+                request.resource.data.paymentStatus == 'PAY_AFTER_SESSION' &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status',
+                  'confirmedAt',
+                  'updatedAt'
+                ])
+              ) ||
+              (
+                resource.data.paymentStatus == 'PENDING' &&
+                request.resource.data.status == 'RESERVED' &&
+                request.resource.data.paymentStatus == 'PENDING' &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'status',
+                  'reservedAt',
+                  'expiresAt',
+                  'updatedAt'
+                ])
+              )
+            )
           ) ||
           // 2) Target trainer declines request
           (

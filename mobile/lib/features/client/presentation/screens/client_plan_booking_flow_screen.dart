@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import '../../../../core/config/auth_config.dart';
 import '../../../../services/auth_service.dart';
 import '../../../../services/booking_service.dart';
 import '../../../../services/client_address_service.dart';
@@ -266,8 +267,14 @@ class _ClientPlanBookingFlowScreenState
       final clientPhone = user?.phoneNumber ?? '';
 
       final fallbackCity = LocationService.instance.getCityName(_cityId);
+      final isPayAfterSession = !AuthConfig.onlinePaymentsEnabled;
       final workoutLoc = _selectedAddress != null
-          ? _selectedAddress!.toPublicBookingMap()
+          ? {
+              ..._selectedAddress!.toPublicBookingMap(),
+              if (isPayAfterSession && _selectedAddress!.fullAddress.trim().isNotEmpty)
+                'fullAddress': _selectedAddress!.fullAddress.trim(),
+              if (isPayAfterSession) 'isExactShared': true,
+            }
           : <String, dynamic>{
               'addressId': '',
               'label': 'Home',
@@ -1300,7 +1307,9 @@ class _ClientPlanBookingFlowScreenState
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Your request goes to all approved coaches in your city matching your profile. The first coach who accepts gets assigned automatically — and you pay only after they accept.',
+                          AuthConfig.onlinePaymentsEnabled
+                              ? 'Your request goes to all approved coaches in your city matching your profile. The first coach who accepts gets assigned automatically — and you pay only after they accept.'
+                              : 'Your request goes to all approved coaches in your city matching your profile. The first coach who accepts is confirmed right away — pay via Cash or UPI directly after your session.',
                           style: TextStyle(
                             fontFamily: 'Outfit',
                             fontSize: 12,
@@ -1420,9 +1429,11 @@ class _ClientPlanBookingFlowScreenState
                           ),
                         ),
                         const SizedBox(height: 4),
-                        const Text(
-                          'Privacy Lock: Coaches only see your area & city before payment. Exact address is revealed only after you pay.',
-                          style: TextStyle(
+                        Text(
+                          AuthConfig.onlinePaymentsEnabled
+                              ? 'Privacy Lock: Coaches only see your area & city before payment. Exact address is revealed only after you pay.'
+                              : 'Pay After Session: Pay via Cash or UPI directly after your session. Your workout address is shared with the matched coach upon booking.',
+                          style: const TextStyle(
                             fontFamily: 'Outfit',
                             fontSize: 11,
                             color: Color(0xFF71717A),
@@ -1526,17 +1537,19 @@ class _ClientPlanBookingFlowScreenState
                               color: kLime,
                             ),
                           )
-                        : const Row(
+                        : Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Iconsax.send_2, size: 18, color: kLime),
-                              SizedBox(width: 8),
+                              const Icon(Iconsax.send_2, size: 18, color: kLime),
+                              const SizedBox(width: 8),
                               Flexible(
                                 child: Text(
-                                  'Send Booking Request to Coaches',
+                                  AuthConfig.onlinePaymentsEnabled
+                                      ? 'Send Booking Request to Coaches'
+                                      : 'Pay After Session · Send Request',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontFamily: 'Outfit',
                                     fontSize: 14.5,
                                     fontWeight: FontWeight.w700,
