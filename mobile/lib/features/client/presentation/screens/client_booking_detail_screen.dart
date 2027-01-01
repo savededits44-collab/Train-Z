@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -435,95 +436,152 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
   }
 
   Widget _buildTrainerCard(double sf) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFEEEEEE)),
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 28,
-            backgroundColor: kDark,
-            backgroundImage:
-                resolveAppImageProvider(_currentBooking.trainerPhotoUrl),
-            child: _currentBooking.trainerPhotoUrl == null ||
-                    _currentBooking.trainerPhotoUrl!.isEmpty
-                ? Text(
-                    _currentBooking.displayTrainerName.isNotEmpty
-                        ? _currentBooking.displayTrainerName[0].toUpperCase()
-                        : 'C',
-                    style: const TextStyle(fontFamily: 'Outfit', fontSize: 20, color: kLime, fontWeight: FontWeight.w600),
-                  )
-                : null,
+    final hasAssignedTrainer = _currentBooking.trainerId.trim().isNotEmpty;
+    return FutureBuilder<Map<String, String>>(
+      future: hasAssignedTrainer &&
+              (_currentBooking.trainerPhotoUrl == null ||
+                  _currentBooking.trainerPhotoUrl!.trim().isEmpty)
+          ? _loadTrainerFallbackProfile(_currentBooking.trainerId)
+          : null,
+      builder: (context, snap) {
+        final fallback = snap.data ?? const <String, String>{};
+        final resolvedPhoto =
+            (_currentBooking.trainerPhotoUrl?.trim().isNotEmpty ?? false)
+                ? _currentBooking.trainerPhotoUrl!.trim()
+                : (fallback['photoUrl'] ?? '');
+        final resolvedName =
+            _currentBooking.displayTrainerName.startsWith('Coach #') &&
+                    (fallback['name']?.isNotEmpty ?? false)
+                ? fallback['name']!
+                : _currentBooking.displayTrainerName;
+        final resolvedGender = (fallback['gender']?.isNotEmpty ?? false)
+            ? fallback['gender']!
+            : _currentBooking.displayTrainerGender;
+
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFEEEEEE)),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        _currentBooking.displayTrainerName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 32,
+                backgroundColor: kDark,
+                backgroundImage:
+                    resolvedPhoto.isNotEmpty
+                        ? resolveAppImageProvider(resolvedPhoto)
+                        : null,
+                child: resolvedPhoto.isEmpty
+                    ? Text(
+                        resolvedName.isNotEmpty
+                            ? resolvedName[0].toUpperCase()
+                            : 'C',
+                        style: const TextStyle(
                           fontFamily: 'Outfit',
-                          fontSize: (16.0 * sf).clamp(14.5, 17.5),
+                          fontSize: 22,
+                          color: kLime,
                           fontWeight: FontWeight.w600,
-                          color: kDark,
                         ),
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            resolvedName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: (16.5 * sf).clamp(15.0, 18.0),
+                              fontWeight: FontWeight.w700,
+                              color: kDark,
+                            ),
+                          ),
+                        ),
+                        if (hasAssignedTrainer) ...[
+                          const SizedBox(width: 6),
+                          const Icon(Icons.verified, size: 16, color: Color(0xFF2563EB)),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${_currentBooking.displayWorkoutType} • Personal Trainer',
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (11.5 * sf).clamp(10.5, 12.5),
+                        color: const Color(0xFF6B7280),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    const Icon(Icons.verified, size: 16, color: Color(0xFF2563EB)),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '${_currentBooking.displayWorkoutType} • Personal Trainer',
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: (11.5 * sf).clamp(10.5, 12.5),
-                    color: const Color(0xFF6B7280),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF3F4F6),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    'Certified Personal Trainer • Verified',
-                    style: TextStyle(
-                      fontFamily: 'Outfit',
-                      fontSize: (10.0 * sf).clamp(9.0, 11.0),
-                      fontWeight: FontWeight.w600,
-                      color: kDark,
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (hasAssignedTrainer)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF3F4F6),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'Gender: $resolvedGender',
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: (10.5 * sf).clamp(9.5, 11.5),
+                                fontWeight: FontWeight.w600,
+                                color: kDark,
+                              ),
+                            ),
+                          ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF0FDF4),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            hasAssignedTrainer ? 'Verified Coach' : 'Matching Coach',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: (10.5 * sf).clamp(9.5, 11.5),
+                              fontWeight: FontWeight.w600,
+                              color: hasAssignedTrainer
+                                  ? const Color(0xFF15803D)
+                                  : kDark,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                InkWell(
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ClientChatScreen(
-                          conversation: ConversationModel(
+                    const SizedBox(height: 10),
+                    InkWell(
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ClientChatScreen(
+                              conversation: ConversationModel(
                             id: ConversationModel.generateId(_currentBooking.clientId, _currentBooking.trainerId),
                             clientId: _currentBooking.clientId,
                             trainerId: _currentBooking.trainerId,
                             bookingId: _currentBooking.id,
-                            trainerName: _currentBooking.displayTrainerName,
-                            trainerPhotoUrl: _currentBooking.trainerPhotoUrl,
+                            trainerName: resolvedName,
+                            trainerPhotoUrl: resolvedPhoto.isNotEmpty
+                                ? resolvedPhoto
+                                : _currentBooking.trainerPhotoUrl,
                             clientName: FirebaseAuth.instance.currentUser?.displayName ?? 'Athlete',
                           ),
                         ),
@@ -561,6 +619,48 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
         ],
       ),
     );
+      },
+    );
+  }
+
+  Future<Map<String, String>> _loadTrainerFallbackProfile(String trainerId) async {
+    final result = <String, String>{};
+    try {
+      final fs = FirebaseFirestore.instance;
+      final profSnap = await fs.collection('trainer_profiles').doc(trainerId).get();
+      final p = profSnap.data() ?? const <String, dynamic>{};
+      final pPhoto = (p['photoUrl'] ?? p['selfieUrl'] ?? '').toString().trim();
+      final pName = (p['fullName'] ?? p['displayName'] ?? '').toString().trim();
+      final pGender = (p['gender'] ?? '').toString().trim().toUpperCase();
+      if (pPhoto.isNotEmpty) result['photoUrl'] = pPhoto;
+      if (pName.isNotEmpty) result['name'] = pName;
+      if (pGender == 'FEMALE' || pGender == 'WOMEN') {
+        result['gender'] = 'Female';
+      } else if (pGender == 'MALE' || pGender == 'MEN') {
+        result['gender'] = 'Male';
+      }
+      if (!result.containsKey('photoUrl') || !result.containsKey('gender')) {
+        final uSnap = await fs.collection('users').doc(trainerId).get();
+        final u = uSnap.data() ?? const <String, dynamic>{};
+        final uPhoto = (u['photoUrl'] ?? '').toString().trim();
+        final uName = (u['displayName'] ?? u['name'] ?? '').toString().trim();
+        final uGender = (u['gender'] ?? '').toString().trim().toUpperCase();
+        if (!result.containsKey('photoUrl') && uPhoto.isNotEmpty) {
+          result['photoUrl'] = uPhoto;
+        }
+        if (!result.containsKey('name') && uName.isNotEmpty) {
+          result['name'] = uName;
+        }
+        if (!result.containsKey('gender')) {
+          if (uGender == 'FEMALE' || uGender == 'WOMEN') {
+            result['gender'] = 'Female';
+          } else if (uGender == 'MALE' || uGender == 'MEN') {
+            result['gender'] = 'Male';
+          }
+        }
+      }
+    } catch (_) {}
+    return result;
   }
 
   Widget _buildTimingCard(double sf) {

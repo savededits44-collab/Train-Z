@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../core/config/app_env.dart';
 import '../core/errors/app_exceptions.dart';
@@ -80,11 +81,35 @@ class EmailOtpService {
     return url;
   }
 
+  Future<String> _getAppCheckToken() async {
+    try {
+      final token = await FirebaseAppCheck.instance
+          .getToken(false)
+          .timeout(const Duration(seconds: 10));
+      final cleaned = token?.trim() ?? '';
+      if (cleaned.isEmpty) {
+        throw const EmailOtpException(
+          'Unable to verify this app instance. Please update the app and try again.',
+          code: 'app_check_missing',
+        );
+      }
+      return cleaned;
+    } on EmailOtpException {
+      rethrow;
+    } catch (_) {
+      throw const EmailOtpException(
+        'App verification failed. Please check your connection and try again.',
+        code: 'app_check_error',
+      );
+    }
+  }
+
   Future<Map<String, dynamic>> _postJson(
     String path,
     Map<String, dynamic> body,
   ) async {
     final baseUrl = await _resolveBaseUrl();
+    final appCheckToken = await _getAppCheckToken();
     final uri = Uri.parse('$baseUrl$path');
     final client = HttpClient()..connectionTimeout = _requestTimeout;
 
@@ -92,6 +117,7 @@ class EmailOtpService {
       final request = await client.postUrl(uri).timeout(_requestTimeout);
       request.headers.contentType = ContentType.json;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.headers.set('X-Firebase-AppCheck', appCheckToken);
       request.add(utf8.encode(jsonEncode(body)));
 
       final response = await request.close().timeout(_requestTimeout);

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'routing/app_router.dart';
@@ -24,6 +26,16 @@ void main() async {
   // Guard with a timeout so offline/DNS hiccups never freeze startup before runApp.
   try {
     await Firebase.initializeApp().timeout(const Duration(seconds: 4));
+    await FirebaseAppCheck.instance
+        .activate(
+          providerAndroid: kDebugMode
+              ? const AndroidDebugProvider()
+              : const AndroidPlayIntegrityProvider(),
+          providerApple: kDebugMode
+              ? const AppleDebugProvider()
+              : const AppleAppAttestProvider(),
+        )
+        .timeout(const Duration(seconds: 4));
   } catch (e) {
     debugPrint('Firebase initialization notice: $e');
   }

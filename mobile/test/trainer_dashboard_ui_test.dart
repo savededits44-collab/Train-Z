@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trainuspro/features/trainer/presentation/screens/trainer_approved_screen.dart';
 import 'package:trainuspro/features/trainer/presentation/screens/trainer_pending_approval_screen.dart';
 import 'package:trainuspro/features/trainer/presentation/screens/trainer_registration_success_screen.dart';
@@ -212,6 +213,9 @@ void main() {
       'renders editorial Home, 5-tab pill nav, omits gym clutter, and switches tabs cleanly',
       (tester) async {
         configure360Viewport(tester);
+        SharedPreferences.setMockInitialValues({
+          'trainer_duty_perm_prompted_v1': true,
+        });
         seedApprovedTrainer();
 
         await tester.pumpWidget(
@@ -223,6 +227,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
 
         expect(tester.takeException(), isNull);
+        expect(find.text('ON DUTY'), findsOneWidget);
 
         // Luxury Hero Card & metrics
         expect(find.text('1-ON-1 PRIVATE COACHING'), findsOneWidget);

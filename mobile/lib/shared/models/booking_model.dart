@@ -265,10 +265,30 @@ class BookingModel {
   /// Whether credit was forfeited upon cancellation (<12h)
   bool get isCreditForfeited => status == BookingStatus.cancelledClientLate;
 
-  /// Whether the client has completed payment for this booking.
-  /// Trainers must never see personal client details before payment.
+  /// Whether the client has completed payment or this is a pay-after-session booking
+  /// where trainer acceptance immediately confirms the session.
   bool get hasClientPaid =>
-      status == BookingStatus.confirmed || status == BookingStatus.completed;
+      status == BookingStatus.confirmed ||
+      status == BookingStatus.completed ||
+      paymentStatus == PaymentStatus.payAfterSession;
+
+  String get displayClientGender {
+    switch (clientGender) {
+      case Gender.male:
+        return 'Male';
+      case Gender.female:
+        return 'Female';
+    }
+  }
+
+  String get displayTrainerGender {
+    switch (trainerGender) {
+      case Gender.male:
+        return 'Male';
+      case Gender.female:
+        return 'Female';
+    }
+  }
 
   /// Safe client display name for the trainer UI.
   String get trainerVisibleClientName =>
@@ -893,14 +913,18 @@ class BookingModel {
   }
 }
 
-/// Privacy-safe Fixed-Plan Broadcast Request delivered to matching trainers
-/// (`booking_requests/{bookingId}_{trainerId}`). Never contains client PII or
-/// exact address pre-payment — first coach to accept gets assigned to the booking.
+/// Fixed-Plan Broadcast Request delivered to matching trainers
+/// (`fixed_broadcasts/{bookingId}` or `booking_requests/{bookingId}_{trainerId}`).
+/// In pay-after-session mode, includes client name, gender, and exact address
+/// so the coach can review before accepting & immediately confirming.
 class BroadcastBookingRequestModel {
   final String id;
   final String bookingId;
   final String trainerId;
   final String clientId;
+  final String clientName;
+  final String clientGender; // MALE | FEMALE
+  final String clientPhone;
   final String status; // PENDING | ACCEPTED | DECLINED | TAKEN_BY_OTHER
   final String packageId;
   final String packageName;
@@ -912,6 +936,7 @@ class BroadcastBookingRequestModel {
   final String endTime;
   final String area;
   final String city;
+  final String exactAddress;
   final String meetingLocation;
   final String? notes;
   final DateTime? createdAt;
@@ -921,6 +946,9 @@ class BroadcastBookingRequestModel {
     required this.bookingId,
     required this.trainerId,
     required this.clientId,
+    this.clientName = '',
+    this.clientGender = '',
+    this.clientPhone = '',
     this.status = 'PENDING',
     required this.packageId,
     required this.packageName,
@@ -932,16 +960,42 @@ class BroadcastBookingRequestModel {
     required this.endTime,
     this.area = '',
     this.city = '',
+    this.exactAddress = '',
     this.meetingLocation = '',
     this.notes,
     this.createdAt,
   });
+
+  String get displayClientName =>
+      clientName.trim().isNotEmpty ? clientName.trim() : 'TRAIN Z Athlete';
+
+  String get displayClientGender {
+    final g = clientGender.trim().toUpperCase();
+    if (g == 'FEMALE' || g == 'WOMEN' || g == 'F') return 'Female';
+    if (g == 'MALE' || g == 'MEN' || g == 'M') return 'Male';
+    return 'Not specified';
+  }
 
   String get publicAreaLabel {
     final parts = [area.trim(), city.trim()].where((p) => p.isNotEmpty).toList();
     if (parts.isNotEmpty) return parts.join(', ');
     if (meetingLocation.trim().isNotEmpty) return meetingLocation.trim();
     return 'Client Workout Area';
+  }
+
+  /// Clear workout address shown to the trainer (exact address when shared, else area/city).
+  String get displayAddress {
+    if (exactAddress.trim().isNotEmpty) return exactAddress.trim();
+    return publicAreaLabel;
+  }
+
+  String get planDurationLabel {
+    if (validityDays <= 0) return '1 Day';
+    if (validityDays == 1) return '1 Day';
+    if (validityDays >= 28 && validityDays <= 31) return '1 Month ($validityDays days)';
+    if (validityDays >= 88 && validityDays <= 93) return '3 Months ($validityDays days)';
+    if (validityDays >= 175 && validityDays <= 186) return '6 Months ($validityDays days)';
+    return '$validityDays Days';
   }
 
   factory BroadcastBookingRequestModel.fromMap(
@@ -955,11 +1009,23 @@ class BroadcastBookingRequestModel {
     }
 
     final rawBookingId = (map['bookingId'] ?? '').toString().trim();
+    final wl = map['workoutLocation'] is Map
+        ? Map<String, dynamic>.from(map['workoutLocation'] as Map)
+        : const <String, dynamic>{};
+    final resolvedExact = (map['exactAddress'] ??
+            wl['fullAddress'] ??
+            '')
+        .toString()
+        .trim();
+
     return BroadcastBookingRequestModel(
       id: id,
       bookingId: rawBookingId.isNotEmpty ? rawBookingId : id,
       trainerId: (map['trainerId'] ?? '').toString(),
       clientId: (map['clientId'] ?? '').toString(),
+      clientName: (map['clientName'] ?? '').toString().trim(),
+      clientGender: (map['clientGender'] ?? '').toString().trim(),
+      clientPhone: (map['clientPhone'] ?? '').toString().trim(),
       status: (map['status'] ?? 'PENDING').toString().trim().toUpperCase(),
       packageId: (map['packageId'] ?? '').toString(),
       packageName: (map['packageName'] ?? 'Training Plan').toString(),
@@ -969,8 +1035,9 @@ class BroadcastBookingRequestModel {
       sessionDate: parseTs(map['sessionDate']) ?? DateTime.now(),
       startTime: (map['startTime'] ?? '07:00 AM').toString(),
       endTime: (map['endTime'] ?? '08:00 AM').toString(),
-      area: (map['area'] ?? '').toString(),
-      city: (map['city'] ?? '').toString(),
+      area: (map['area'] ?? wl['area'] ?? '').toString(),
+      city: (map['city'] ?? wl['city'] ?? '').toString(),
+      exactAddress: resolvedExact,
       meetingLocation: (map['meetingLocation'] ?? '').toString(),
       notes: map['notes'] as String?,
       createdAt: parseTs(map['createdAt']),

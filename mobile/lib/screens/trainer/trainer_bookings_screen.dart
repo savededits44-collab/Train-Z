@@ -403,13 +403,47 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
           ),
           const SizedBox(height: 10),
           Text(
-            '${req.packageName} · ${req.sessionsCount} sessions',
+            '${req.packageName} · ${req.sessionsCount} session${req.sessionsCount == 1 ? '' : 's'} · ${req.planDurationLabel}',
             style: const TextStyle(
               fontFamily: 'Outfit',
               fontSize: 15,
               fontWeight: FontWeight.w700,
               color: _kDark,
             ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Icon(Iconsax.user, size: 14, color: _kDark),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  req.displayClientName,
+                  style: const TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: _kDark,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF3F4F6),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  req.displayClientGender,
+                  style: const TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: _kDark,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Row(
@@ -431,18 +465,24 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
           ),
           const SizedBox(height: 4),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Iconsax.location, size: 14, color: Color(0xFF15803D)),
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(Iconsax.location, size: 14, color: Color(0xFF15803D)),
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '${req.publicAreaLabel} · Exact address shared once confirmed',
+                  req.displayAddress,
                   style: const TextStyle(
                     fontFamily: 'Outfit',
                     fontSize: 11.5,
                     fontWeight: FontWeight.w500,
-                    color: _kGrey,
+                    color: _kDark,
+                    height: 1.3,
                   ),
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -674,7 +714,9 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Ref #${booking.id}',
+                            booking.hasClientPaid
+                                ? '${booking.displayClientGender} · Ref #${booking.id}'
+                                : 'Ref #${booking.id}',
                             style: const TextStyle(fontFamily: 'Outfit', fontSize: 10.5, color: _kGrey),
                           ),
                         ],
@@ -1297,6 +1339,8 @@ class _BookingDetailModalState extends State<_BookingDetailModal> {
 
               // Details Sections
               _detailRow('Status', b.displayStatus, isHighlight: true),
+              if (b.hasClientPaid)
+                _detailRow('Client Gender', b.displayClientGender),
               _detailRow('Session Date', _formatDate(b.sessionDate)),
               _detailRow('Time & Duration', '${b.startTime} - ${b.endTime} (60 min)'),
               if (b.hasClientPaid) ...[

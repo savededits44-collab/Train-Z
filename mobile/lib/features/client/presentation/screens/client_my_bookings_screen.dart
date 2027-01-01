@@ -452,12 +452,16 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
                               ),
                             ),
                           ),
-                          const SizedBox(width: 4),
-                          const Icon(Icons.verified, size: 14, color: Color(0xFF2563EB)),
+                          if (!booking.isAwaitingTrainerAssignment) ...[
+                            const SizedBox(width: 4),
+                            const Icon(Icons.verified, size: 14, color: Color(0xFF2563EB)),
+                          ],
                         ],
                       ),
                       Text(
-                        booking.resolvedPackageName,
+                        booking.isAwaitingTrainerAssignment
+                            ? booking.resolvedPackageName
+                            : '${booking.displayTrainerGender} Coach · ${booking.resolvedPackageName}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
@@ -572,7 +573,25 @@ class AuthService {
       );
     }
 
-    final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
+    GoogleSignInAccount? googleUser;
+    try {
+      googleUser = await _googleSignIn.signIn();
+    } on PlatformException catch (e) {
+      final code = e.code.trim().toLowerCase();
+      if (code == 'sign_in_canceled' || code == 'canceled') {
+        return null;
+      }
+      if (code == 'network_error') {
+        throw const AuthException(
+          'Network error during Google Sign-In. Please check your internet connection and try again.',
+          code: 'network_error',
+        );
+      }
+      throw AuthException(
+        'Google Sign-In could not complete. Make sure a Google account is signed in on this device and Google Play Services is up to date.',
+        code: e.code,
+      );
+    }
     if (googleUser == null) return null; // Cancelled
 
     final GoogleSignInAuthentication googleAuth =

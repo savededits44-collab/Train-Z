@@ -1117,6 +1117,9 @@ class BookingService extends ChangeNotifier {
             bookingId: booking.id,
             trainerId: tId,
             clientId: clientId,
+            clientName: clientName.trim(),
+            clientGender: clientGender.toFirestore(),
+            clientPhone: clientPhone.trim(),
             status: 'PENDING',
             packageId: packageId,
             packageName: packageName,
@@ -1128,6 +1131,7 @@ class BookingService extends ChangeNotifier {
             endTime: endTime,
             area: area,
             city: city,
+            exactAddress: isPayAfterSession ? exactFullAddress : '',
             meetingLocation: effectiveLocation,
             notes: notes?.trim() ?? '',
             createdAt: now,
@@ -1266,25 +1270,62 @@ class BookingService extends ChangeNotifier {
           String? resolvedPhoto = trainerPhotoUrl?.trim();
           Gender resolvedGender =
               trainerGender ?? TrainerProfileService.instance.gender ?? Gender.male;
-          if (resolvedName.isEmpty) {
+          if (resolvedName.isEmpty ||
+              resolvedPhoto == null ||
+              resolvedPhoto.isEmpty) {
             final tProfile = TrainerProfileService.instance;
-            final tFullName = (tProfile.fullName ?? '').trim();
-            if (tFullName.isNotEmpty) {
-              resolvedName = tFullName;
-              resolvedPhoto ??= tProfile.photoUrl;
-            } else {
+            if (resolvedName.isEmpty && (tProfile.fullName ?? '').trim().isNotEmpty) {
+              resolvedName = tProfile.fullName!.trim();
+            }
+            if ((resolvedPhoto == null || resolvedPhoto.isEmpty) &&
+                (tProfile.photoUrl ?? '').trim().isNotEmpty) {
+              resolvedPhoto = tProfile.photoUrl!.trim();
+            }
+            if (resolvedName.isEmpty ||
+                resolvedPhoto == null ||
+                resolvedPhoto.isEmpty) {
               final profSnap = await fs
                   .collection(FirestoreCollections.trainerProfiles)
                   .doc(effectiveTrainerId)
                   .get();
               final pData = profSnap.data() ?? const <String, dynamic>{};
-              resolvedName = (pData['fullName'] ?? pData['displayName'] ?? 'Personal Coach')
-                  .toString()
-                  .trim();
-              final rawPhoto = (pData['photoUrl'] ?? pData['selfieUrl'] ?? '').toString().trim();
-              if (rawPhoto.isNotEmpty) resolvedPhoto = rawPhoto;
+              if (resolvedName.isEmpty) {
+                resolvedName =
+                    (pData['fullName'] ?? pData['displayName'] ?? '')
+                        .toString()
+                        .trim();
+              }
+              if (resolvedPhoto == null || resolvedPhoto.isEmpty) {
+                final rawPhoto =
+                    (pData['photoUrl'] ?? pData['selfieUrl'] ?? '')
+                        .toString()
+                        .trim();
+                if (rawPhoto.isNotEmpty) resolvedPhoto = rawPhoto;
+              }
               resolvedGender =
                   Gender.fromFirestore(pData['gender']) ?? resolvedGender;
+            }
+            if (resolvedName.isEmpty ||
+                resolvedPhoto == null ||
+                resolvedPhoto.isEmpty) {
+              try {
+                final uSnap = await fs
+                    .collection(FirestoreCollections.users)
+                    .doc(effectiveTrainerId)
+                    .get();
+                final uData = uSnap.data() ?? const <String, dynamic>{};
+                if (resolvedName.isEmpty) {
+                  resolvedName = (uData['displayName'] ?? uData['name'] ?? '')
+                      .toString()
+                      .trim();
+                }
+                if (resolvedPhoto == null || resolvedPhoto.isEmpty) {
+                  final rawPhoto = (uData['photoUrl'] ?? '').toString().trim();
+                  if (rawPhoto.isNotEmpty) resolvedPhoto = rawPhoto;
+                }
+                resolvedGender =
+                    Gender.fromFirestore(uData['gender']) ?? resolvedGender;
+              } catch (_) {}
             }
           }
           if (resolvedName.isEmpty) resolvedName = 'Personal Coach';
@@ -1823,13 +1864,22 @@ class BookingService extends ChangeNotifier {
 
     if (index >= 0) {
       final current = _bookings[index];
-      final isPaid = current.paymentStatus == PaymentStatus.completed ||
-          current.paymentStatus == PaymentStatus.payAfterSession;
+      final shouldConfirmImmediately =
+          current.paymentStatus == PaymentStatus.completed ||
+              current.paymentStatus == PaymentStatus.payAfterSession ||
+              !AuthConfig.onlinePaymentsEnabled;
       final updated = current.copyWith(
-        status: isPaid ? BookingStatus.confirmed : BookingStatus.reserved,
-        paymentStatus: isPaid ? current.paymentStatus : PaymentStatus.pending,
-        reservedAt: isPaid ? null : now,
-        expiresAt: isPaid ? null : expiresAt,
+        status: shouldConfirmImmediately
+            ? BookingStatus.confirmed
+            : BookingStatus.reserved,
+        paymentStatus: shouldConfirmImmediately
+            ? (current.paymentStatus == PaymentStatus.completed
+                ? PaymentStatus.completed
+                : PaymentStatus.payAfterSession)
+            : PaymentStatus.pending,
+        reservedAt: shouldConfirmImmediately ? null : now,
+        expiresAt: shouldConfirmImmediately ? null : expiresAt,
+        confirmedAt: shouldConfirmImmediately ? now : null,
         updatedAt: now,
       );
       _bookings[index] = updated;
@@ -1850,7 +1900,8 @@ class BookingService extends ChangeNotifier {
                   .toString()
                   .trim()
                   .toUpperCase() ==
-              'PAY_AFTER_SESSION';
+              'PAY_AFTER_SESSION' ||
+              !AuthConfig.onlinePaymentsEnabled;
           await sparkRef.update(
             isPayAfterSession
                 ? {

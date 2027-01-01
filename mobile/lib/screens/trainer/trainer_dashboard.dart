@@ -11,6 +11,7 @@ import '../../services/auth_service.dart';
 import '../../services/booking_service.dart';
 import '../../services/chat_service.dart';
 import '../../services/notification_service.dart';
+import '../../services/trainer_duty_service.dart';
 import '../../services/trainer_profile_service.dart';
 import '../../shared/models/booking_model.dart';
 import '../../shared/models/conversation_model.dart';
@@ -84,6 +85,10 @@ class _TrainerDashboardState extends State<TrainerDashboard>
     _conversationsStream = ChatService.instance.streamTrainerConversations(_uid);
     if (_uid.isNotEmpty) {
       TrainerProfileService.instance.loadProfile(_uid);
+      TrainerDutyService.instance.ensureInitialized(_uid);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _maybeShowDutyPermissionPrompt();
+      });
     }
     SystemChrome.setSystemUIOverlayStyle(
       const SystemUiOverlayStyle(
@@ -108,12 +113,94 @@ class _TrainerDashboardState extends State<TrainerDashboard>
     showLogoutDialog(context, isTrainer: true);
   }
 
+  Future<void> _maybeShowDutyPermissionPrompt() async {
+    if (!mounted || _uid.isEmpty) return;
+    final profileService = TrainerProfileService.instance;
+    if (!profileService.isApproved || profileService.isSuspended) return;
+    final shouldShow =
+        await TrainerDutyService.instance.shouldShowStartupPermissionPrompt();
+    if (!shouldShow || !mounted) return;
+    await TrainerDutyService.instance.markStartupPermissionPromptShown();
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF111111),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Iconsax.notification_bing, color: Color(0xFFCCFF00), size: 22),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text(
+                'Enable Booking Alerts',
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 17.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF111111),
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Allow notifications and background alerts so you hear the booking siren immediately whenever a client books — even while you are outside the app.',
+          style: TextStyle(
+            fontFamily: 'Outfit',
+            fontSize: 13.5,
+            color: Color(0xFF4B5563),
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text(
+              'Not Now',
+              style: TextStyle(fontFamily: 'Outfit', color: Color(0xFF6B7280)),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              await TrainerDutyService.instance.requestBackgroundAlertPermissions();
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF111111),
+              foregroundColor: const Color(0xFFCCFF00),
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: const Text(
+              'Allow Alerts',
+              style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: TrainerProfileService.instance,
+      listenable: Listenable.merge([
+        TrainerProfileService.instance,
+        TrainerDutyService.instance,
+      ]),
       builder: (context, _) {
         final profileService = TrainerProfileService.instance;
+        final dutyService = TrainerDutyService.instance;
         final uid = widget.trainerId ??
             AuthService().currentUser?.uid ??
             '';
@@ -138,7 +225,9 @@ class _TrainerDashboardState extends State<TrainerDashboard>
         final sf = scaleFactor(context);
         return TrainerInstantAlertListener(
           trainerId: uid,
-          isEligible: profileService.isApproved && !profileService.isSuspended,
+          isEligible: profileService.isApproved &&
+              !profileService.isSuspended &&
+              dutyService.isOnDuty,
           child: PopScope(
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {
@@ -565,6 +654,124 @@ class _TrainerHomeTab extends StatelessWidget {
                     ),
                   ],
                 ),
+
+                // ── 1b. Ola/Uber-style ON DUTY / OFF DUTY Toggle ──
+                if (effectiveUid.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  ListenableBuilder(
+                    listenable: TrainerDutyService.instance,
+                    builder: (context, _) {
+                      final duty = TrainerDutyService.instance;
+                      final onDuty = duty.isOnDuty;
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 260),
+                        curve: kAppleCurve,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        decoration: BoxDecoration(
+                          color: onDuty ? const Color(0xFF111318) : Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: onDuty
+                                ? kLime.withValues(alpha: 0.45)
+                                : const Color(0xFFE5E7EB),
+                            width: onDuty ? 1.4 : 1.0,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: onDuty
+                                  ? kLime.withValues(alpha: 0.10)
+                                  : Colors.black.withValues(alpha: 0.03),
+                              blurRadius: 16,
+                              offset: const Offset(0, 5),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: onDuty
+                                    ? kLime.withValues(alpha: 0.16)
+                                    : const Color(0xFFF3F4F6),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                onDuty ? Iconsax.radar_2 : Iconsax.moon,
+                                size: 20,
+                                color: onDuty ? kLime : kGrey,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        width: 8,
+                                        height: 8,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: onDuty
+                                              ? const Color(0xFF22C55E)
+                                              : const Color(0xFF9CA3AF),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        onDuty ? 'ON DUTY' : 'OFF DUTY',
+                                        style: TextStyle(
+                                          fontFamily: 'Outfit',
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.6,
+                                          color: onDuty ? Colors.white : kDark,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    onDuty
+                                        ? 'Live in background · Receiving booking sirens'
+                                        : 'Turn ON to start receiving bookings',
+                                    style: TextStyle(
+                                      fontFamily: 'Outfit',
+                                      fontSize: 11.5,
+                                      color: onDuty ? Colors.white70 : kGrey,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Switch.adaptive(
+                              value: onDuty,
+                              activeThumbColor: kDark,
+                              activeTrackColor: kLime,
+                              inactiveThumbColor: Colors.white,
+                              inactiveTrackColor: const Color(0xFFD1D5DB),
+                              onChanged: duty.isToggling
+                                  ? null
+                                  : (val) async {
+                                      HapticFeedback.mediumImpact();
+                                      await duty.setOnDuty(
+                                        trainerId: effectiveUid,
+                                        onDuty: val,
+                                      );
+                                    },
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ],
 
                 // ── 2. Live Open Client Requests ("First Coach Wins") ──
                 if (effectiveUid.isNotEmpty)
@@ -2111,7 +2318,7 @@ Widget _buildDashboardBroadcastTile(
           children: [
             Expanded(
               child: Text(
-                '${req.packageName} · ${req.sessionsCount} sessions',
+                '${req.packageName} · ${req.sessionsCount} session${req.sessionsCount == 1 ? '' : 's'} · ${req.planDurationLabel}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -2122,6 +2329,7 @@ Widget _buildDashboardBroadcastTile(
                 ),
               ),
             ),
+            const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
@@ -2140,12 +2348,51 @@ Widget _buildDashboardBroadcastTile(
             ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            const Icon(Iconsax.user, size: 12.5, color: kDark),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text(
+                '${req.displayClientName} · ${req.displayClientGender}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: kDark,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 3),
         Text(
-          '$dateStr · ${req.startTime} - ${req.endTime} · ${req.publicAreaLabel}',
+          '$dateStr · ${req.startTime} - ${req.endTime}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontFamily: 'Outfit', fontSize: 11.5, color: kGrey),
+        ),
+        const SizedBox(height: 3),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(top: 1),
+              child: Icon(Iconsax.location, size: 12.5, color: Color(0xFF15803D)),
+            ),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text(
+                req.displayAddress,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontFamily: 'Outfit', fontSize: 11.5, color: kDark),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 8),
         Row(

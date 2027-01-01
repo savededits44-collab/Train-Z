@@ -344,11 +344,11 @@ class _SplashScreenState extends State<SplashScreen>
           gradient: const LinearGradient(
             colors: [
               Colors.transparent,
-              Color(0x6084CC00),
-              Color(0xFF84CC00),
+              Color(0x6020A50C),
+              Color(0xFF20A50C),
               Color(0xFF111111),
-              Color(0xFF84CC00),
-              Color(0x6084CC00),
+              Color(0xFF20A50C),
+              Color(0x6020A50C),
               Colors.transparent,
             ],
             stops: [0.0, 0.2, 0.4, 0.5, 0.6, 0.8, 1.0],
@@ -380,11 +380,11 @@ class _SplashScreenState extends State<SplashScreen>
           gradient: const LinearGradient(
             colors: [
               Colors.transparent,
-              Color(0x6084CC00),
-              Color(0xFF84CC00),
+              Color(0x6020A50C),
+              Color(0xFF20A50C),
               Color(0xFF111111),
-              Color(0xFF84CC00),
-              Color(0x6084CC00),
+              Color(0xFF20A50C),
+              Color(0x6020A50C),
               Colors.transparent,
             ],
             stops: [0.0, 0.2, 0.4, 0.5, 0.6, 0.8, 1.0],
@@ -440,53 +440,50 @@ class _SplashScreenState extends State<SplashScreen>
     );
   }
 
-  // ─── Monogram Badge ────────────────────────────────────────────────────────
+  // ─── Brand Logo Mark (from uploaded PDF) ───────────────────────────────────
   Widget _buildMonogram(double controllerValue, double sf, bool reduceMotion) {
-    final double size = (54.0 * sf).clamp(46.0, 64.0);
-    final double zSize = (28.0 * sf).clamp(24.0, 34.0);
+    final double size = (128.0 * sf).clamp(104.0, 152.0);
+
+    final logoImage = SizedBox(
+      width: size,
+      height: size,
+      child: Image.asset(
+        'assets/branding/trainz_splash_logo.png',
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
+        errorBuilder: (_, _, _) => Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF14171A),
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Center(
+            child: Text(
+              'Z',
+              style: TextStyle(
+                fontFamily: 'Outfit',
+                fontSize: (42.0 * sf).clamp(32.0, 50.0),
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF20A50C),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
 
     if (reduceMotion) {
-      return Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          color: const Color(0xFF14171A),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: const Color(0xFFE5E7EB),
-            width: 1.2,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 16,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Center(
-          child: Text(
-            'Z',
-            style: TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: zSize,
-              fontWeight: FontWeight.w700,
-              color: const Color(0xFFCCFF00),
-            ),
-          ),
-        ),
-      );
+      return logoImage;
     }
 
-    // Monogram entrance: 0.04 - 0.24
+    // Logo entrance: 0.04 - 0.30
     const double start = 0.04;
-    const double end = 0.24;
+    const double end = 0.30;
     final double rawT = ((controllerValue - start) / (end - start)).clamp(0.0, 1.0);
     final double eased = Curves.easeOutCubic.transform(rawT);
 
-    final double opacity = rawT;
-    final double scale = 0.78 + (eased * 0.22);
-    final double translateY = (1.0 - eased) * 14.0;
+    final double opacity = (rawT / 0.7).clamp(0.0, 1.0);
+    final double scale = 0.80 + (eased * 0.20);
+    final double translateY = (1.0 - eased) * 16.0;
 
     return Opacity(
       opacity: opacity,
@@ -494,36 +491,7 @@ class _SplashScreenState extends State<SplashScreen>
         offset: Offset(0, translateY),
         child: Transform.scale(
           scale: scale,
-          child: Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              color: const Color(0xFF14171A),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: const Color(0xFFE5E7EB),
-                width: 1.2,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.08 * eased),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Center(
-              child: Text(
-                'Z',
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: zSize,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFFCCFF00),
-                ),
-              ),
-            ),
-          ),
+          child: logoImage,
         ),
       ),
     );
@@ -541,25 +509,25 @@ class _SplashScreenState extends State<SplashScreen>
     final double wordSpacing = (13.0 * sf).clamp(10.0, 18.0);
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFF2FDF1),
       body: Stack(
         alignment: Alignment.center,
         children: [
-          // ── 1. Subtle Luxury Ambient Radial Glow (Centered) ──
+          // ── 1. Subtle Ambient Radial Glow (Centered) ──
           Positioned(
-            top: h * 0.26,
+            top: h * 0.22,
             left: 0,
             right: 0,
-            height: h * 0.38,
+            height: h * 0.44,
             child: Center(
               child: Container(
-                width: w * 0.75,
-                height: w * 0.75,
+                width: w * 0.80,
+                height: w * 0.80,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      const Color(0xFFCCFF00).withValues(alpha: 0.12),
+                      const Color(0xFF20A50C).withValues(alpha: 0.10),
                       Colors.transparent,
                     ],
                     stops: const [0.0, 0.75],
@@ -659,7 +627,7 @@ class _SplashScreenState extends State<SplashScreen>
                                   char: 'Z',
                                   index: 5,
                                   sf: sf,
-                                  color: const Color(0xFF84CC00),
+                                  color: const Color(0xFF20A50C),
                                   controllerValue: val,
                                   reduceMotion: reduceMotion,
                                 ),

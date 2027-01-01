@@ -55,47 +55,6 @@ class AppEnv {
     return val.isNotEmpty ? val : fallback;
   }
 
-  static Future<String> get brevoSmtpHost => get(
-        'BREVO_SMTP_HOST',
-        dartDefineValue: const String.fromEnvironment('BREVO_SMTP_HOST'),
-        fallback: 'smtp-relay.brevo.com',
-      );
-
-  static Future<int> get brevoSmtpPort async {
-    final raw = await get(
-      'BREVO_SMTP_PORT',
-      dartDefineValue: const String.fromEnvironment('BREVO_SMTP_PORT'),
-      fallback: '587',
-    );
-    return int.tryParse(raw) ?? 587;
-  }
-
-  static Future<String> get brevoSmtpUser => get(
-        'BREVO_SMTP_USER',
-        dartDefineValue: const String.fromEnvironment('BREVO_SMTP_USER'),
-      );
-
-  static Future<String> get brevoSmtpKey => get(
-        'BREVO_SMTP_KEY',
-        dartDefineValue: const String.fromEnvironment('BREVO_SMTP_KEY'),
-      );
-
-  static Future<String> get brevoFromEmail => get(
-        'BREVO_FROM_EMAIL',
-        dartDefineValue: const String.fromEnvironment('BREVO_FROM_EMAIL'),
-      );
-
-  static Future<String> get brevoFromName => get(
-        'BREVO_FROM_NAME',
-        dartDefineValue: const String.fromEnvironment('BREVO_FROM_NAME'),
-        fallback: 'TRAIN Z',
-      );
-
-  static Future<String> get otpHmacSecret => get(
-        'OTP_HMAC_SECRET',
-        dartDefineValue: const String.fromEnvironment('OTP_HMAC_SECRET'),
-      );
-
   /// Base URL of the deployed `trainz-otp` Vercel backend (no trailing slash).
   /// Override via `--dart-define=OTP_API_BASE_URL=https://your-project.vercel.app`
   /// or `OTP_API_BASE_URL` in `mobile/.env`.
