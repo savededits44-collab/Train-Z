@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
@@ -373,6 +374,82 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
     );
   }
 
+  final Map<String, Future<String?>> _trainerPhotoFutures = {};
+
+  Future<String?> _fetchTrainerPhotoUrl(String trainerId) async {
+    if (trainerId.trim().isEmpty) return null;
+    try {
+      final fs = FirebaseFirestore.instance;
+      final profSnap = await fs.collection('trainer_profiles').doc(trainerId).get();
+      final p = profSnap.data() ?? const <String, dynamic>{};
+      final pPhoto = (p['photoUrl'] ??
+              p['profilePhotoUrl'] ??
+              p['avatarUrl'] ??
+              p['selfieUrl'] ??
+              '')
+          .toString()
+          .trim();
+      if (pPhoto.isNotEmpty) return pPhoto;
+      final userSnap = await fs.collection('users').doc(trainerId).get();
+      final u = userSnap.data() ?? const <String, dynamic>{};
+      final uPhoto = (u['photoUrl'] ?? '').toString().trim();
+      if (uPhoto.isNotEmpty) return uPhoto;
+    } catch (_) {}
+    return null;
+  }
+
+  Widget _buildTrainerAvatar(BookingModel booking) {
+    Widget fallbackInitial() => CircleAvatar(
+          radius: 22,
+          backgroundColor: kDark,
+          child: Text(
+            booking.displayTrainerName.isNotEmpty
+                ? booking.displayTrainerName[0].toUpperCase()
+                : 'C',
+            style: const TextStyle(
+              fontFamily: 'Outfit',
+              color: kLime,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        );
+
+    final directUrl = booking.trainerPhotoUrl?.trim() ?? '';
+    if (directUrl.isNotEmpty) {
+      final provider = resolveAppImageProvider(directUrl);
+      if (provider != null) {
+        return CircleAvatar(
+          radius: 22,
+          backgroundColor: kDark,
+          backgroundImage: provider,
+          onBackgroundImageError: (_, _) {},
+        );
+      }
+      return fallbackInitial();
+    }
+
+    final future = _trainerPhotoFutures.putIfAbsent(
+      booking.trainerId,
+      () => _fetchTrainerPhotoUrl(booking.trainerId),
+    );
+    return FutureBuilder<String?>(
+      future: future,
+      builder: (context, snap) {
+        final resolved = snap.data?.trim() ?? '';
+        final provider = resolved.isNotEmpty ? resolveAppImageProvider(resolved) : null;
+        if (provider != null) {
+          return CircleAvatar(
+            radius: 22,
+            backgroundColor: kDark,
+            backgroundImage: provider,
+            onBackgroundImageError: (_, _) {},
+          );
+        }
+        return fallbackInitial();
+      },
+    );
+  }
+
   Widget _buildBookingCard(BookingModel booking, bool isUpcoming, double sf) {
     return InkWell(
       onTap: () {
@@ -410,28 +487,14 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
             // Top Row: Trainer avatar, name, status chip
             Row(
               children: [
-                CircleAvatar(
-                  radius: 22,
-                  backgroundColor: kDark,
-                  backgroundImage: booking.isAwaitingTrainerAssignment
-                      ? null
-                      : resolveAppImageProvider(booking.trainerPhotoUrl),
-                  child: booking.isAwaitingTrainerAssignment
-                      ? const Icon(Iconsax.flash_1, color: kLime, size: 18)
-                      : (booking.trainerPhotoUrl == null ||
-                              booking.trainerPhotoUrl!.isEmpty
-                          ? Text(
-                              booking.displayTrainerName.isNotEmpty
-                                  ? booking.displayTrainerName[0].toUpperCase()
-                                  : 'C',
-                              style: const TextStyle(
-                                fontFamily: 'Outfit',
-                                color: kLime,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            )
-                          : null),
-                ),
+                if (booking.isAwaitingTrainerAssignment)
+                  const CircleAvatar(
+                    radius: 22,
+                    backgroundColor: kDark,
+                    child: Icon(Iconsax.flash_1, color: kLime, size: 18),
+                  )
+                else
+                  _buildTrainerAvatar(booking),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -608,7 +671,9 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
               ),
             ],
 
-            if (booking.status == BookingStatus.reserved && !booking.isReservationExpired) ...[
+            if (booking.status == BookingStatus.reserved &&
+                !booking.isReservationExpired &&
+                AuthConfig.onlinePaymentsEnabled) ...[
               const SizedBox(height: 10),
               InkWell(
                 onTap: () {

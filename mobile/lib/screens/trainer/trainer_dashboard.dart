@@ -724,14 +724,18 @@ class _TrainerHomeTab extends StatelessWidget {
                                         ),
                                       ),
                                       const SizedBox(width: 6),
-                                      Text(
-                                        onDuty ? 'ON DUTY' : 'OFF DUTY',
-                                        style: TextStyle(
-                                          fontFamily: 'Outfit',
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 0.6,
-                                          color: onDuty ? Colors.white : kDark,
+                                      Flexible(
+                                        child: Text(
+                                          onDuty ? 'ON DUTY' : 'OFF DUTY',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontFamily: 'Outfit',
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.6,
+                                            color: onDuty ? Colors.white : kDark,
+                                          ),
                                         ),
                                       ),
                                     ],

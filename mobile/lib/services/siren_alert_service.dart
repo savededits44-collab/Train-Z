@@ -16,6 +16,10 @@ class SirenAlertService {
   static const String channelDescription =
       'Loud siren alerts for incoming instant personal training requests.';
   static const String soundResourceName = 'instant_booking_siren';
+  static const String updatesChannelId = 'trainz_updates';
+  static const String updatesChannelName = 'Booking & Chat Updates';
+  static const String updatesChannelDescription =
+      'Instant notifications for confirmed bookings and incoming chat messages.';
 
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
@@ -82,6 +86,16 @@ class SirenAlertService {
           showBadge: true,
         );
         await androidPlugin.createNotificationChannel(channel);
+        const updatesChannel = AndroidNotificationChannel(
+          updatesChannelId,
+          updatesChannelName,
+          description: updatesChannelDescription,
+          importance: Importance.high,
+          playSound: true,
+          enableVibration: true,
+          showBadge: true,
+        );
+        await androidPlugin.createNotificationChannel(updatesChannel);
       }
     } catch (e) {
       debugPrint('SirenAlertService init notice: $e');
@@ -161,18 +175,37 @@ class SirenAlertService {
     }
   }
 
-  /// Displays a high-priority full-screen siren notification (used in background FCM).
+  /// Displays a high-priority full-screen siren notification.
   Future<void> showBackgroundSirenNotification({
     required String bookingId,
     required String area,
     required String city,
     required String goal,
     required String priceRupees,
+    String? customTitle,
+    String? clientSummary,
   }) async {
     if (kIsWeb) return;
     try {
       await initialize();
       final location = [area.trim(), city.trim()].where((e) => e.isNotEmpty).join(', ');
+      final title = (customTitle != null && customTitle.trim().isNotEmpty)
+          ? customTitle.trim()
+          : 'New Booking Request • ₹$priceRupees';
+      final lines = <String>[
+        if (clientSummary != null && clientSummary.trim().isNotEmpty)
+          '$goal • ${clientSummary.trim()}'
+        else
+          goal,
+        if (location.isNotEmpty) location,
+        'Tap to review and accept first',
+      ];
+      final fullBody = lines.join('\n');
+      final shortBody = [
+        goal,
+        if (location.isNotEmpty) location,
+      ].join(' • ');
+
       final androidDetails = AndroidNotificationDetails(
         channelId,
         channelName,
@@ -188,6 +221,11 @@ class SirenAlertService {
         enableVibration: true,
         vibrationPattern: _vibrationPattern,
         visibility: NotificationVisibility.public,
+        styleInformation: BigTextStyleInformation(
+          fullBody,
+          contentTitle: title,
+          summaryText: 'TRAIN Z',
+        ),
         timeoutAfter: 60000,
         tag: 'instant_$bookingId',
       );
@@ -201,8 +239,8 @@ class SirenAlertService {
 
       await _localNotifications.show(
         id: _notificationIdForBooking(bookingId),
-        title: 'INSTANT BOOKING • ₹$priceRupees',
-        body: '$goal in $location • Tap to Accept before someone else!',
+        title: title,
+        body: shortBody,
         notificationDetails: NotificationDetails(
           android: androidDetails,
           iOS: iosDetails,
@@ -211,6 +249,104 @@ class SirenAlertService {
       );
     } catch (e) {
       debugPrint('Background siren notification notice: $e');
+    }
+  }
+
+  /// Shows a clean, expandable heads-up notification when a trainer confirms
+  /// a client's booking (standard sound/vibration, no looping siren).
+  Future<void> showBookingConfirmedNotification({
+    required String bookingId,
+    required String trainerName,
+    required String planName,
+  }) async {
+    if (kIsWeb) return;
+    try {
+      await initialize();
+      const title = 'Your Booking is Confirmed!';
+      final body = '$trainerName accepted your $planName booking and is assigned to you.';
+      final androidDetails = AndroidNotificationDetails(
+        updatesChannelId,
+        updatesChannelName,
+        channelDescription: updatesChannelDescription,
+        importance: Importance.max,
+        priority: Priority.max,
+        playSound: true,
+        enableVibration: true,
+        visibility: NotificationVisibility.public,
+        styleInformation: BigTextStyleInformation(
+          body,
+          contentTitle: title,
+          summaryText: 'TRAIN Z',
+        ),
+        tag: 'booking_confirmed_$bookingId',
+      );
+      const iosDetails = DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+        interruptionLevel: InterruptionLevel.timeSensitive,
+      );
+      await _localNotifications.show(
+        id: ('confirmed_$bookingId').hashCode & 0x7fffffff,
+        title: title,
+        body: body,
+        notificationDetails: NotificationDetails(
+          android: androidDetails,
+          iOS: iosDetails,
+        ),
+        payload: 'BOOKING_CONFIRMED:$bookingId',
+      );
+    } catch (e) {
+      debugPrint('Booking confirmed notification notice: $e');
+    }
+  }
+
+  /// Shows a clean, expandable heads-up notification for an incoming chat message.
+  Future<void> showChatMessageNotification({
+    required String conversationId,
+    required String senderName,
+    required String messageText,
+  }) async {
+    if (kIsWeb) return;
+    try {
+      await initialize();
+      final cleanSender = senderName.trim().isNotEmpty ? senderName.trim() : 'TRAIN Z';
+      final title = 'New message from $cleanSender';
+      final body = messageText.trim().isNotEmpty ? messageText.trim() : 'Sent you a message';
+      final androidDetails = AndroidNotificationDetails(
+        updatesChannelId,
+        updatesChannelName,
+        channelDescription: updatesChannelDescription,
+        importance: Importance.high,
+        priority: Priority.high,
+        playSound: true,
+        enableVibration: true,
+        visibility: NotificationVisibility.private,
+        styleInformation: BigTextStyleInformation(
+          body,
+          contentTitle: title,
+          summaryText: 'TRAIN Z Chat',
+        ),
+        tag: 'chat_$conversationId',
+      );
+      const iosDetails = DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+        interruptionLevel: InterruptionLevel.timeSensitive,
+      );
+      await _localNotifications.show(
+        id: ('chat_$conversationId').hashCode & 0x7fffffff,
+        title: title,
+        body: body,
+        notificationDetails: NotificationDetails(
+          android: androidDetails,
+          iOS: iosDetails,
+        ),
+        payload: 'CHAT_MESSAGE:$conversationId',
+      );
+    } catch (e) {
+      debugPrint('Chat notification notice: $e');
     }
   }
 

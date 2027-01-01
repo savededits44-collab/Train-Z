@@ -7,12 +7,13 @@ import '../../../../services/booking_service.dart';
 import '../../../../services/credit_service.dart';
 import '../../../../services/firestore_service.dart';
 import '../../../../services/notification_service.dart';
+import '../../../../services/siren_alert_service.dart';
 import '../../../../shared/models/booking_model.dart';
 import '../../../../shared/models/session_credit_model.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../shared/models/training_plan_model.dart';
-import '../../../../shared/models/user_model.dart';
 import '../../../../widgets/app_widgets.dart';
+import '../../../../widgets/design_system.dart';
 import 'client_home_screen.dart';
 import 'client_payment_screen.dart';
 
@@ -59,7 +60,7 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
       uid: _currentBooking.trainerId,
       displayName: _currentBooking.displayTrainerName,
       photoUrl: _currentBooking.trainerPhotoUrl,
-      gender: Gender.male,
+      gender: _currentBooking.trainerGender,
       specialties: [_currentBooking.displayWorkoutType],
       experienceYears: 5.0,
       ratingAvg: 5.0,
@@ -100,7 +101,9 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
       final changed = match.status != _currentBooking.status ||
           match.paymentStatus != _currentBooking.paymentStatus ||
           match.trainerId != _currentBooking.trainerId ||
-          match.trainerName != _currentBooking.trainerName;
+          match.trainerName != _currentBooking.trainerName ||
+          match.trainerPhotoUrl != _currentBooking.trainerPhotoUrl ||
+          match.trainerGender != _currentBooking.trainerGender;
       if (!changed) return;
       final wasPending = _currentBooking.status == BookingStatus.pending;
       setState(() {
@@ -109,6 +112,16 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
           _secondsLeft =
               match.secondsRemaining > 0 ? match.secondsRemaining : 900;
           _startCountdown();
+        }
+        if (match.status == BookingStatus.confirmed) {
+          _countdownTimer?.cancel();
+          if (wasPending) {
+            SirenAlertService.instance.showBookingConfirmedNotification(
+              bookingId: match.id,
+              trainerName: match.displayTrainerName,
+              planName: match.resolvedPackageName,
+            );
+          }
         }
       });
     }
@@ -308,14 +321,16 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
     final w = MediaQuery.of(context).size.width;
     final hPad = (w * 0.05).clamp(16.0, 24.0);
     final isConfirmed = _currentBooking.status == BookingStatus.confirmed &&
-        _currentBooking.paymentStatus == PaymentStatus.completed;
+        (_currentBooking.paymentStatus == PaymentStatus.completed ||
+            _currentBooking.paymentStatus == PaymentStatus.payAfterSession ||
+            !AuthConfig.onlinePaymentsEnabled);
     final isPending = _currentBooking.status == BookingStatus.pending;
     final isReserved = _currentBooking.status == BookingStatus.reserved;
     final isRejected = _currentBooking.status == BookingStatus.rejected;
     final isExpired = _currentBooking.status == BookingStatus.expired || (isReserved && _secondsLeft == 0);
 
     return PopScope(
-      canPop: isConfirmed,
+      canPop: isConfirmed || isPending,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         _handleCancelReservation();
@@ -695,10 +710,10 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
             _currentBooking.isAwaitingTrainerAssignment
                 ? (AuthConfig.onlinePaymentsEnabled
                     ? 'Notified ${_currentBooking.notifiedCount != null && _currentBooking.notifiedCount! > 0 ? "${_currentBooking.notifiedCount} approved coaches" : "all approved coaches"} in your city. The first coach who accepts gets assigned automatically — you pay only after they accept.'
-                    : 'Notified ${_currentBooking.notifiedCount != null && _currentBooking.notifiedCount! > 0 ? "${_currentBooking.notifiedCount} approved coaches" : "all approved coaches"} in your city. The first coach who accepts gets assigned automatically — confirm your slot once accepted and pay after your session.')
+                    : 'Notified ${_currentBooking.notifiedCount != null && _currentBooking.notifiedCount! > 0 ? "${_currentBooking.notifiedCount} approved coaches" : "all approved coaches"} in your city. Once a coach accepts, your booking is confirmed automatically — no extra confirmation needed!')
                 : (AuthConfig.onlinePaymentsEnabled
                     ? 'Waiting for Coach ${effectiveTrainer.displayName} to accept your session request at ${_currentBooking.displayGymName}.\n\nOnce accepted, your 15-minute checkout hold begins. No payment has been charged yet.'
-                    : 'Waiting for Coach ${effectiveTrainer.displayName} to accept your session request at ${_currentBooking.displayGymName}.\n\nOnce accepted, confirm your booking in one tap and pay after your session.'),
+                    : 'Waiting for Coach ${effectiveTrainer.displayName} to accept your session request at ${_currentBooking.displayGymName}.\n\nOnce accepted, your booking is confirmed automatically.'),
             style: TextStyle(
               fontFamily: 'Outfit',
               fontSize: (11.5 * sf).clamp(10.5, 13.0),
@@ -976,14 +991,23 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
           Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 child: Container(
-                  width: 44,
-                  height: 44,
+                  width: 48,
+                  height: 48,
                   color: const Color(0xFFF3F4F6),
-                  child: (effectiveTrainer.photoUrl != null && effectiveTrainer.photoUrl!.isNotEmpty)
-                      ? Image.network(effectiveTrainer.photoUrl!, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(Iconsax.user))
-                      : const Icon(Iconsax.user),
+                  child: () {
+                    final provider =
+                        resolveAppImageProvider(effectiveTrainer.photoUrl);
+                    if (provider != null) {
+                      return Image(
+                        image: provider,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const Icon(Iconsax.user),
+                      );
+                    }
+                    return const Icon(Iconsax.user);
+                  }(),
                 ),
               ),
               const SizedBox(width: 12),
@@ -1001,7 +1025,7 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
                       ),
                     ),
                     Text(
-                      effectiveTrainer.category == TrainerCategory.advancedTrainer ? 'Advanced Trainer' : 'Personal Trainer',
+                      '${_currentBooking.displayTrainerGender} · ${effectiveTrainer.category == TrainerCategory.advancedTrainer ? 'Advanced Trainer' : 'Personal Trainer'}',
                       style: const TextStyle(fontFamily: 'Outfit', fontSize: 11, color: kGrey),
                     ),
                   ],

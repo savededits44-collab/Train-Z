@@ -550,6 +550,18 @@ service cloud.firestore {
               'notes',
               'updatedAt'
             ])
+          ) ||
+          // 6) Either assigned coach or client tracks completed sessions count
+          (
+            (resource.data.trainerId == request.auth.uid || resource.data.clientId == request.auth.uid) &&
+            resource.data.status == 'CONFIRMED' &&
+            request.resource.data.status == 'CONFIRMED' &&
+            request.resource.data.sessionsCompleted is int &&
+            request.resource.data.sessionsCompleted >= 0 &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'sessionsCompleted',
+              'updatedAt'
+            ])
           )
         )
       );
@@ -687,6 +699,18 @@ service cloud.firestore {
               'cancellationReason',
               'cancelledAt',
               'notes',
+              'updatedAt'
+            ])
+          ) ||
+          // 6) Either assigned trainer or client tracks completed sessions count
+          (
+            (resource.data.trainerId == request.auth.uid || resource.data.clientId == request.auth.uid) &&
+            resource.data.status == 'CONFIRMED' &&
+            request.resource.data.status == 'CONFIRMED' &&
+            request.resource.data.sessionsCompleted is int &&
+            request.resource.data.sessionsCompleted >= 0 &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'sessionsCompleted',
               'updatedAt'
             ])
           )
@@ -1079,6 +1103,10 @@ service cloud.firestore {
     }
 
     match /otp_rate_limits/{docId} {
+      allow read, write: if false;
+    }
+
+    match /otp_abuse_blocks/{docId} {
       allow read, write: if false;
     }
   }

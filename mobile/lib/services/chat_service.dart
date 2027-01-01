@@ -95,20 +95,27 @@ class ChatService {
     required String trainerId,
   }) async {
     if (_firestore == null) return null;
-    try {
-      final snap = await _firestore!
-          .collection(FirestoreCollections.bookings)
-          .where('clientId', isEqualTo: clientId)
-          .where('trainerId', isEqualTo: trainerId)
-          .where('status', whereIn: _acceptedBookingStatuses)
-          .limit(1)
-          .get();
-      if (snap.docs.isEmpty) return null;
-      return snap.docs.first.id;
-    } catch (e) {
-      debugPrint('Error checking accepted booking connection: $e');
-      return null;
+    for (final collectionName in [
+      FirestoreCollections.bookings,
+      FirestoreCollections.fixedBroadcasts,
+      FirestoreCollections.directRequests,
+    ]) {
+      try {
+        final snap = await _firestore!
+            .collection(collectionName)
+            .where('clientId', isEqualTo: clientId)
+            .where('trainerId', isEqualTo: trainerId)
+            .where('status', whereIn: _acceptedBookingStatuses)
+            .limit(1)
+            .get();
+        if (snap.docs.isNotEmpty) {
+          return snap.docs.first.id;
+        }
+      } catch (e) {
+        debugPrint('Error checking accepted booking in $collectionName: $e');
+      }
     }
+    return null;
   }
 
   /// Verifies whether a client is legitimately connected to a trainer via an accepted booking.
@@ -470,11 +477,41 @@ class ChatService {
     }
 
     if (_firestore != null && msgRef != null) {
+      final convRef = _firestore!.collection(FirestoreCollections.conversations).doc(conversationId);
+      final convSnap = await convRef.get();
+      if (!convSnap.exists) {
+        final clientId = isClient ? senderId : receiverId;
+        final trainerId = isClient ? receiverId : senderId;
+        final verifiedBookingId = await _findAcceptedBookingId(
+          clientId: clientId,
+          trainerId: trainerId,
+        );
+        if (verifiedBookingId == null || verifiedBookingId.isEmpty) {
+          throw const MessagingPermissionException(
+            'Messaging is restricted to trainers with an accepted booking on TRAIN Z.',
+          );
+        }
+        await convRef.set({
+          'id': conversationId,
+          'clientId': clientId,
+          'trainerId': trainerId,
+          'bookingId': verifiedBookingId,
+          'clientName': isClient ? senderName : 'Client',
+          'trainerName': isClient ? 'Coach' : senderName,
+          'lastMessage': '',
+          'lastMessageSenderId': '',
+          'lastMessageAt': FieldValue.serverTimestamp(),
+          'clientUnreadCount': 0,
+          'trainerUnreadCount': 0,
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+
       final batch = _firestore!.batch();
       batch.set(msgRef, chatMsg.toMap());
 
       // Update parent conversation
-      final convRef = _firestore!.collection(FirestoreCollections.conversations).doc(conversationId);
       final updateData = <String, dynamic>{
         'lastMessage': cleanText,
         'lastMessageSenderId': senderId,

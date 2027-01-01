@@ -584,5 +584,57 @@ describe('Trainz OTP backend — functional & security suite', () => {
       }),
       true,
     );
+    assert.equal(
+      hasRequiredEnvVars({
+        FIREBASE_PROJECT_ID: 'p',
+        FIREBASE_CLIENT_EMAIL: 'c@p.iam.gserviceaccount.com',
+        FIREBASE_PRIVATE_KEY: 'key',
+        BREVO_API_KEY: 'xkeysib',
+        BREVO_SENDER_EMAIL: 'no-reply@trainz.app',
+        OTP_SECRET: TEST_SECRET,
+      }),
+      true,
+    );
+  });
+
+  it('blocks disabled and MFA-enrolled accounts and returns success/resendAfter/expiresIn fields', async () => {
+    const db = createFakeFirestore();
+    const auth = createFakeAuth([
+      { uid: 'disabled_1', email: 'disabled@trainz.app', emailVerified: true, disabled: true },
+      {
+        uid: 'mfa_1',
+        email: 'mfa@trainz.app',
+        emailVerified: true,
+        multiFactor: { enrolledFactors: [{ factorId: 'phone' }] },
+      },
+    ]);
+    const nowMs = 1_700_000_000_000;
+
+    const sendDisabled = await processSendOtp(
+      { email: 'disabled@trainz.app', purpose: 'login', ip: '9.9.9.1', nowMs },
+      { db, auth, hmacSecret: TEST_SECRET, sendingEnabled: true, generateOtp: () => '112233', sendEmail: async () => {} },
+    );
+    assert.equal(sendDisabled.statusCode, 200);
+    assert.equal(sendDisabled.body.success, true);
+    assert.equal(sendDisabled.body.resendAfter, RESEND_COOLDOWN_SECONDS);
+    assert.equal(sendDisabled.body.expiresIn, OTP_EXPIRY_SECONDS);
+
+    const verifyDisabled = await processVerifyOtp(
+      { email: 'disabled@trainz.app', otp: '112233', purpose: 'login', ip: '9.9.9.1', nowMs: nowMs + 5000 },
+      { db, auth, hmacSecret: TEST_SECRET },
+    );
+    assert.equal(verifyDisabled.statusCode, 403);
+    assert.equal(verifyDisabled.body.code, 'account_disabled');
+
+    await processSendOtp(
+      { email: 'mfa@trainz.app', purpose: 'login', ip: '9.9.9.2', nowMs },
+      { db, auth, hmacSecret: TEST_SECRET, sendingEnabled: true, generateOtp: () => '445566', sendEmail: async () => {} },
+    );
+    const verifyMfa = await processVerifyOtp(
+      { email: 'mfa@trainz.app', otp: '445566', purpose: 'login', ip: '9.9.9.2', nowMs: nowMs + 5000 },
+      { db, auth, hmacSecret: TEST_SECRET },
+    );
+    assert.equal(verifyMfa.statusCode, 403);
+    assert.equal(verifyMfa.body.code, 'mfa_required');
   });
 });

@@ -229,9 +229,11 @@ class BookingModel {
       status == BookingStatus.expired ||
       (expiresAt != null && expiresAt!.isBefore(DateTime.now()) && status == BookingStatus.reserved);
 
-  /// Verified confirmed check
+  /// Verified confirmed check (supports completed payments & pay-after-session).
   bool get isConfirmed =>
-      status == BookingStatus.confirmed && paymentStatus == PaymentStatus.completed;
+      status == BookingStatus.confirmed &&
+      (paymentStatus == PaymentStatus.completed ||
+          paymentStatus == PaymentStatus.payAfterSession);
 
   /// Rescheduled check
   bool get isRescheduled => _isRescheduled || status == BookingStatus.rescheduled;

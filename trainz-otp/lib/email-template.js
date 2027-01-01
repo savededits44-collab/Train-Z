@@ -28,8 +28,8 @@ export function buildOtpEmailTemplate({ otp, purpose = 'auto', recipientName = '
   const subject = isSignup
     ? `${otp} is your TRAIN Z signup code`
     : isLogin
-      ? `${otp} is your TRAIN Z login code`
-      : `${otp} is your TRAIN Z verification code`;
+      ? 'Your Login Verification Code'
+      : 'Your Login Verification Code';
 
   const intro = safeName
     ? `Hi ${safeName}, use the 6-digit verification code below to continue to TRAIN Z.`

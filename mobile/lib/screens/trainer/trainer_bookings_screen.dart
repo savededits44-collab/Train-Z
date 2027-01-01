@@ -7,6 +7,7 @@ import '../../services/booking_service.dart';
 import '../../shared/models/booking_model.dart';
 import '../../widgets/apple_motion.dart';
 import '../../widgets/design_system.dart';
+import '../../widgets/session_progress_card.dart';
 
 const Color _kDark = Color(0xFF111111);
 const Color _kBg = Color(0xFFF9FAFB);
@@ -1002,6 +1003,43 @@ class _BookingDetailModal extends StatefulWidget {
 class _BookingDetailModalState extends State<_BookingDetailModal> {
   final BookingService _bookingService = BookingService.instance;
   bool _isLoading = false;
+  bool _isUpdatingSessions = false;
+  late int _sessionsCompleted;
+
+  @override
+  void initState() {
+    super.initState();
+    _sessionsCompleted = widget.booking.resolvedSessionsCompleted;
+  }
+
+  Future<void> _updateSessions(int delta) async {
+    if (_isUpdatingSessions) return;
+    final total = widget.booking.resolvedTotalSessions;
+    final next = (_sessionsCompleted + delta).clamp(0, total);
+    if (next == _sessionsCompleted) return;
+    final prev = _sessionsCompleted;
+    setState(() {
+      _isUpdatingSessions = true;
+      _sessionsCompleted = next;
+    });
+    try {
+      await _bookingService.updateSessionsCompleted(
+        bookingId: widget.booking.id,
+        sessionsCompleted: next,
+        totalSessions: total,
+      );
+      widget.onSessionCompleted();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _sessionsCompleted = prev);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update session count: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isUpdatingSessions = false);
+    }
+  }
 
   Future<void> _handleAcceptRequest() async {
     setState(() => _isLoading = true);
@@ -1338,6 +1376,16 @@ class _BookingDetailModalState extends State<_BookingDetailModal> {
               const Divider(height: 28, color: Color(0xFFEEEEEE)),
 
               // Details Sections
+              if (b.status == BookingStatus.confirmed ||
+                  b.status == BookingStatus.completed) ...[
+                SessionProgressCard(
+                  completed: _sessionsCompleted,
+                  total: b.resolvedTotalSessions,
+                  isUpdating: _isUpdatingSessions,
+                  onIncrement: () => _updateSessions(1),
+                ),
+                const SizedBox(height: 16),
+              ],
               _detailRow('Status', b.displayStatus, isHighlight: true),
               if (b.hasClientPaid)
                 _detailRow('Client Gender', b.displayClientGender),

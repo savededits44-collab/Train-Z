@@ -80,7 +80,8 @@ export async function processVerifyOtp(
   const db = deps.db ?? (await getDb());
   const auth = deps.auth ?? (await getAuth());
   const makeServerTimestamp = deps.serverTimestamp ?? (async () => getServerTimestamp());
-  const hmacSecret = deps.hmacSecret ?? process.env.OTP_HMAC_SECRET;
+  const secret = process.env.OTP_HMAC_SECRET || process.env.OTP_SECRET;
+  const hmacSecret = deps.hmacSecret ?? secret;
   const limits = deps.rateLimits ?? getRateLimits();
 
   // 2. Temporary abuse block check
@@ -309,7 +310,34 @@ export async function processVerifyOtp(
     logSecurityEvent('firestore_user_sync_failed', { level: 'warn' });
   }
 
-  // 6. Issue Firebase custom token for persistent client session
+  // 6. Issue Firebase custom token ONLY after disabled & MFA checks pass
+  if (userRecord.disabled === true) {
+    logSecurityEvent('disabled_account_blocked', { level: 'warn' });
+    return {
+      statusCode: 403,
+      body: {
+        ok: false,
+        success: false,
+        code: 'account_disabled',
+        error: 'This account has been disabled. Please contact support.',
+      },
+    };
+  }
+
+  if (Array.isArray(userRecord.multiFactor?.enrolledFactors) &&
+      userRecord.multiFactor.enrolledFactors.length > 0) {
+    logSecurityEvent('mfa_account_blocked', { level: 'warn' });
+    return {
+      statusCode: 403,
+      body: {
+        ok: false,
+        success: false,
+        code: 'mfa_required',
+        error: 'This account has multi-factor authentication enabled. Please sign in with your primary method.',
+      },
+    };
+  }
+
   const customToken = await auth.createCustomToken(userRecord.uid, {
     authMethod: 'email_otp',
     emailVerified: true,
@@ -319,6 +347,7 @@ export async function processVerifyOtp(
     statusCode: 200,
     body: {
       ok: true,
+      success: true,
       customToken,
       uid: userRecord.uid,
       email: userRecord.email || email,

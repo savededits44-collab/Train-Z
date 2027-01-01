@@ -12,6 +12,7 @@ import '../../services/auth_service.dart';
 import '../../services/unified_auth_resolver.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/apple_motion.dart';
+import 'email_otp_verification_screen.dart';
 import '../../widgets/luxury_google_auth_widgets.dart';
 import '../trainer/trainer_dashboard.dart';
 import 'role_selection_screen.dart';
@@ -95,6 +96,56 @@ class _GetInScreenState extends State<GetInScreen> {
             .toString()
             .replaceAll('AuthException: ', '')
             .replaceAll('RolePermissionException: ', '');
+      });
+    }
+  }
+
+  Future<void> _handleSendOtpLogin() async {
+    if (_isLoading || _isEmailLoading) return;
+    final email = _emailController.text.trim().toLowerCase();
+    if (email.isEmpty || !email.contains('@') || !email.contains('.')) {
+      setState(() {
+        _inlineError = 'Please enter a valid email address.';
+        _inlineInfo = null;
+      });
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isEmailLoading = true;
+      _inlineError = null;
+      _inlineInfo = null;
+    });
+
+    try {
+      final res = await _authService.sendEmailOtpForAuth(
+        email: email,
+        purpose: 'auto',
+      );
+      if (!mounted) return;
+      setState(() => _isEmailLoading = false);
+
+      final resolution = await Navigator.of(context).push<UnifiedAuthResolution>(
+        appleRoute(
+          EmailOtpVerificationScreen(
+            email: email,
+            initialCooldownSeconds: res.resendCooldownSeconds,
+            purpose: 'auto',
+          ),
+        ),
+      );
+      if (!mounted || resolution == null) return;
+      HapticFeedback.mediumImpact();
+      _navigateForResolution(resolution);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isEmailLoading = false;
+        _inlineError = e
+            .toString()
+            .replaceAll('EmailOtpException: ', '')
+            .replaceAll('AuthException: ', '');
       });
     }
   }
@@ -794,6 +845,32 @@ class _GetInScreenState extends State<GetInScreen> {
                                               color: kLime,
                                             ),
                                           ),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  height: 44,
+                                  child: OutlinedButton(
+                                    onPressed: (_isLoading || _isEmailLoading)
+                                        ? null
+                                        : _handleSendOtpLogin,
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: kDark,
+                                      side: const BorderSide(
+                                        color: Color(0xFFD1D5DB),
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(13),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      'Send OTP (Passwordless)',
+                                      style: TextStyle(
+                                        fontFamily: 'Outfit',
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],

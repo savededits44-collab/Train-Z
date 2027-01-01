@@ -8,12 +8,10 @@ import '../../../../services/client_address_service.dart';
 import '../../../../services/firestore_service.dart';
 import '../../../../services/location_service.dart';
 import '../../../../services/notification_service.dart';
-import '../../../../services/support_service.dart';
 import '../../../../shared/models/booking_model.dart';
 import '../../../../shared/models/client_address_model.dart';
 import '../../../../shared/models/client_profile_model.dart';
 import '../../../../shared/models/conversation_model.dart';
-import '../../../../shared/models/support_ticket_model.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../shared/models/training_plan_model.dart';
 import '../../../../shared/models/user_model.dart';
@@ -22,7 +20,6 @@ import '../../../../widgets/apple_motion.dart';
 import '../../../../widgets/design_system.dart';
 import '../../../../widgets/logout_dialog.dart';
 import '../widgets/client_bottom_nav.dart';
-import '../widgets/client_location_sheet.dart';
 import '../widgets/client_trainer_card.dart';
 import '../widgets/client_upcoming_session_card.dart';
 import '../widgets/trainer_filter_sheet.dart';
@@ -35,7 +32,6 @@ import 'client_notifications_screen.dart';
 import 'client_plan_booking_flow_screen.dart';
 import 'client_profile_setup_screen.dart';
 import 'client_settings_screen.dart';
-import 'client_support_tickets_screen.dart';
 import 'saved_locations_screen.dart';
 
 /// Comprehensive Client Home Dashboard for TRAIN Z.
@@ -77,7 +73,6 @@ class _ClientHomeScreenState extends State<ClientHomeScreen>
   Stream<List<BookingModel>>? _clientBookingsStream;
   Stream<int>? _unreadCountStream;
   Stream<List<ConversationModel>>? _conversationsStream;
-  Stream<List<SupportTicketModel>>? _supportTicketsStream;
 
   Stream<List<TrainingPlanModel>>? _plansStream;
 
@@ -99,7 +94,6 @@ class _ClientHomeScreenState extends State<ClientHomeScreen>
       _clientBookingsStream = FirestoreService().streamClientBookings(uid);
       _unreadCountStream = ChatService.instance.streamClientTotalUnreadCount(uid);
       _conversationsStream = ChatService.instance.streamClientConversations(uid);
-      _supportTicketsStream = SupportService.instance.streamClientTickets(uid);
     } else {
       _clientProfileStream ??= FirestoreService().streamClientProfile(uid);
       _addressesStream ??= ClientAddressService.instance.streamAddresses(uid);
@@ -592,18 +586,20 @@ class _ClientHomeScreenState extends State<ClientHomeScreen>
 
           const SizedBox(height: 16),
 
-          // ── 2. Active & Upcoming Bookings (Confirmed, Rescheduled, Pending, or Reserved) ──
+          // ── 2. Active Booking vs Discovery Home ──
           StreamBuilder<List<BookingModel>>(
             stream: _clientBookingsStream,
             builder: (context, bookingSnap) {
-              if (!bookingSnap.hasData) return const SizedBox.shrink();
-
               final now = DateTime.now();
               final todayStart = DateTime(now.year, now.month, now.day);
 
               final activeBookings = (bookingSnap.data ?? [])
                   .where((b) {
                     if (b.sessionDate.isBefore(todayStart)) return false;
+                    // Once all sessions are completed, return Home to normal booking view
+                    if (b.resolvedSessionsCompleted >= b.resolvedTotalSessions) {
+                      return false;
+                    }
                     if (b.status == BookingStatus.confirmed ||
                         b.status == BookingStatus.rescheduled ||
                         b.status == BookingStatus.pending) {
@@ -617,8 +613,6 @@ class _ClientHomeScreenState extends State<ClientHomeScreen>
                   })
                   .toList();
 
-              if (activeBookings.isEmpty) return const SizedBox.shrink();
-
               final hasConfirmed = activeBookings.any(
                 (b) =>
                     b.status == BookingStatus.confirmed ||
@@ -628,44 +622,113 @@ class _ClientHomeScreenState extends State<ClientHomeScreen>
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _SectionHeader(
-                    title: hasConfirmed ? 'UPCOMING SESSIONS' : 'YOUR BOOKINGS',
-                    actionLabel: 'View All',
-                    sf: sf,
-                    onAction: () => _switchTab(2),
-                  ),
-                  const SizedBox(height: 12),
-                  ...activeBookings.take(2).map((booking) {
-                    final isPendingOrHold =
-                        booking.status == BookingStatus.pending ||
-                        booking.status == BookingStatus.reserved;
-                    return ClientUpcomingSessionCard(
-                      booking: booking,
-                      clientId: uid,
-                      onCancelled: () => setState(() {}),
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => isPendingOrHold
-                                ? ClientBookingConfirmationScreen(
-                                    booking: booking,
-                                  )
-                                : ClientBookingDetailScreen(
-                                    booking: booking,
-                                  ),
+                  if (hasConfirmed) ...[
+                    // Clear luxury confirmation banner
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 18),
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF111318),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: const Color(0xFF22C55E).withValues(alpha: 0.45),
+                          width: 1.2,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF22C55E).withValues(alpha: 0.08),
+                            blurRadius: 18,
+                            offset: const Offset(0, 6),
                           ),
-                        );
-                      },
-                    );
-                  }),
-                  const SizedBox(height: 22),
-                ],
-              );
-            },
-          ),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF22C55E).withValues(alpha: 0.16),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Iconsax.tick_circle,
+                              color: Color(0xFF4ADE80),
+                              size: 24,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Your booking is confirmed',
+                                  style: TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: 16.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                SizedBox(height: 3),
+                                Text(
+                                  'Your coach has accepted and is assigned for your sessions.',
+                                  style: TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: 12,
+                                    color: Colors.white70,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
 
-          // ── 2a. Editorial Luxury Hero Card ──
+                  if (activeBookings.isNotEmpty) ...[
+                    _SectionHeader(
+                      title: hasConfirmed ? 'YOUR CONFIRMED BOOKING' : 'YOUR BOOKINGS',
+                      actionLabel: 'View All',
+                      sf: sf,
+                      onAction: () => _switchTab(2),
+                    ),
+                    const SizedBox(height: 12),
+                    ...(hasConfirmed ? activeBookings : activeBookings.take(2))
+                        .map((booking) {
+                      final isPendingOrHold =
+                          booking.status == BookingStatus.pending ||
+                          booking.status == BookingStatus.reserved;
+                      return ClientUpcomingSessionCard(
+                        booking: booking,
+                        clientId: uid,
+                        onCancelled: () => setState(() {}),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => isPendingOrHold
+                                  ? ClientBookingConfirmationScreen(
+                                      booking: booking,
+                                    )
+                                  : ClientBookingDetailScreen(
+                                      booking: booking,
+                                    ),
+                            ),
+                          );
+                        },
+                      );
+                    }),
+                    const SizedBox(height: 22),
+                  ],
+
+                  // When the client has a confirmed booking, hide Plans & Choose Specific Trainer
+                  if (!hasConfirmed) ...[
+                    // ── 2a. Editorial Luxury Hero Card ──
           AppleEntrance(
             index: 0,
             offsetY: 0.03,
@@ -1126,7 +1189,12 @@ class _ClientHomeScreenState extends State<ClientHomeScreen>
             ),
           ),
 
-          const SizedBox(height: 28),
+                  ],
+                  const SizedBox(height: 28),
+                ],
+              );
+            },
+          ),
         ],
       ),
     );
@@ -2193,88 +2261,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen>
 
           const SizedBox(height: 14),
 
-          // Location & Preferences
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFEEEEEE)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Location & Workout Venue',
-                      style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, fontSize: 13, color: kDark),
-                    ),
-                    InkWell(
-                      onTap: () {
-                        ClientLocationSheet.show(
-                          context,
-                          clientId: uid,
-                          currentCityId: LocationService.instance.currentCityId,
-                          currentVenue: preferredVenue,
-                        );
-                      },
-                      child: const Text(
-                        'Change',
-                        style: TextStyle(fontFamily: 'Outfit', fontSize: 11, fontWeight: FontWeight.w700, color: kDark, decoration: TextDecoration.underline),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text('City: $cityName', style: const TextStyle(fontFamily: 'Outfit', fontSize: 12, color: Color(0xFF444444))),
-                const SizedBox(height: 4),
-                Text('Preferred Venue: $preferredVenue', style: const TextStyle(fontFamily: 'Outfit', fontSize: 12, color: Color(0xFF444444))),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 14),
-
-          // Fitness Targets
-          if (clientProfile != null && clientProfile.fitnessGoals.isNotEmpty) ...[
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFEEEEEE)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Fitness Goals & Focus',
-                    style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, fontSize: 13, color: kDark),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: clientProfile.fitnessGoals.map((g) {
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF7F7F7),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(g, style: const TextStyle(fontFamily: 'Outfit', fontSize: 11, color: kDark)),
-                      );
-                    }).toList(),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-          ],
-
-          // ── Support & Help Center ──
+          // Clean, minimal menu (Saved Locations, Help & Support, Settings)
           Material(
             color: Colors.white,
             shape: RoundedRectangleBorder(
@@ -2290,17 +2277,44 @@ class _ClientHomeScreenState extends State<ClientHomeScreen>
                       color: const Color(0xFFF9FAFB),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(Iconsax.info_circle, size: 20, color: kDark),
+                    child: const Icon(Iconsax.location, size: 19, color: kDark),
                   ),
                   title: const Text(
-                    'Help & Support Center',
-                    style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, fontSize: 13, color: kDark),
+                    'Saved Locations',
+                    style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600, fontSize: 13.5, color: kDark),
+                  ),
+                  subtitle: Text(
+                    cityName.isNotEmpty ? cityName : 'Manage workout address',
+                    style: const TextStyle(fontFamily: 'Outfit', fontSize: 11.5, color: Color(0xFF6B7280)),
+                  ),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 13, color: Color(0xFF9CA3AF)),
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    Navigator.push(
+                      context,
+                      appleRoute(SavedLocationsScreen(clientId: uid)),
+                    );
+                  },
+                ),
+                const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF3F4F6)),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF9FAFB),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Iconsax.info_circle, size: 19, color: kDark),
+                  ),
+                  title: const Text(
+                    'Help & Support',
+                    style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600, fontSize: 13.5, color: kDark),
                   ),
                   subtitle: const Text(
-                    'FAQs, booking guides, and policy information',
-                    style: TextStyle(fontFamily: 'Outfit', fontSize: 11, color: Color(0xFF6B7280)),
+                    'FAQs and support requests',
+                    style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, color: Color(0xFF6B7280)),
                   ),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Color(0xFF9CA3AF)),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 13, color: Color(0xFF9CA3AF)),
                   onTap: () {
                     HapticFeedback.lightImpact();
                     Navigator.push(
@@ -2316,148 +2330,39 @@ class _ClientHomeScreenState extends State<ClientHomeScreen>
                   },
                 ),
                 const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF3F4F6)),
-                StreamBuilder<List<SupportTicketModel>>(
-                  stream: _supportTicketsStream,
-                  builder: (context, snap) {
-                    final tickets = snap.data ?? [];
-                    final activeCount = tickets.where((t) => t.isActive).length;
-
-                    return ListTile(
-                      leading: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF9FAFB),
-                          borderRadius: BorderRadius.circular(10),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF9FAFB),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Iconsax.setting_2, size: 19, color: kDark),
+                  ),
+                  title: const Text(
+                    'Settings',
+                    style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600, fontSize: 13.5, color: kDark),
+                  ),
+                  subtitle: const Text(
+                    'Notifications, security & privacy',
+                    style: TextStyle(fontFamily: 'Outfit', fontSize: 11.5, color: Color(0xFF6B7280)),
+                  ),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 13, color: Color(0xFF9CA3AF)),
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ClientSettingsScreen(
+                          clientId: uid,
+                          clientName: displayName,
+                          clientEmail: clientUser?.email,
                         ),
-                        child: const Icon(Iconsax.ticket, size: 20, color: kDark),
                       ),
-                      title: const Text(
-                        'Support Requests & Complaints',
-                        style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, fontSize: 13, color: kDark),
-                      ),
-                      subtitle: Text(
-                        activeCount > 0 ? '$activeCount active request${activeCount == 1 ? '' : 's'}' : 'Track your tickets and complaints',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: 11,
-                          color: activeCount > 0 ? const Color(0xFF2563EB) : const Color(0xFF6B7280),
-                          fontWeight: activeCount > 0 ? FontWeight.w600 : FontWeight.w400,
-                        ),
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (activeCount > 0)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                              margin: const EdgeInsets.only(right: 6),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF2563EB),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                '$activeCount',
-                                style: const TextStyle(fontFamily: 'Outfit', fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white),
-                              ),
-                            ),
-                          const Icon(Icons.arrow_forward_ios, size: 14, color: Color(0xFF9CA3AF)),
-                        ],
-                      ),
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => ClientSupportTicketsScreen(
-                              clientId: uid,
-                              clientName: displayName,
-                              clientEmail: clientUser?.email,
-                            ),
-                          ),
-                        );
-                      },
                     );
                   },
                 ),
               ],
-            ),
-          ),
-
-          // ── Saved Workout Locations ──
-          Material(
-            color: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: const BorderSide(color: Color(0xFFEEEEEE)),
-            ),
-            child: ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF9FAFB),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Iconsax.location, size: 20, color: kDark),
-              ),
-              title: const Text(
-                'Saved Locations',
-                style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, fontSize: 13, color: kDark),
-              ),
-              subtitle: const Text(
-                'Add, edit, or set default workout address',
-                style: TextStyle(fontFamily: 'Outfit', fontSize: 11, color: Color(0xFF6B7280)),
-              ),
-              trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Color(0xFF9CA3AF)),
-              onTap: () {
-                HapticFeedback.lightImpact();
-                Navigator.push(
-                  context,
-                  appleRoute(SavedLocationsScreen(clientId: uid)),
-                );
-              },
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          // ── Settings & Account Preferences ──
-          Material(
-            color: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: const BorderSide(color: Color(0xFFEEEEEE)),
-            ),
-            child: ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF9FAFB),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Iconsax.setting_2, size: 20, color: kDark),
-              ),
-              title: const Text(
-                'Settings & Account Management',
-                style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w700, fontSize: 13, color: kDark),
-              ),
-              subtitle: const Text(
-                'Security, notifications, privacy & account controls',
-                style: TextStyle(fontFamily: 'Outfit', fontSize: 11, color: Color(0xFF6B7280)),
-              ),
-              trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Color(0xFF9CA3AF)),
-              onTap: () {
-                HapticFeedback.lightImpact();
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ClientSettingsScreen(
-                      clientId: uid,
-                      clientName: displayName,
-                      clientEmail: clientUser?.email,
-                    ),
-                  ),
-                );
-              },
             ),
           ),
 

@@ -177,5 +177,7 @@ export function getSecurityConfig(env = process.env) {
  * Returns true when all mandatory deployment environment variables are set.
  */
 export function hasRequiredEnvVars(env = process.env) {
-  return REQUIRED_ENV_VARS.every((name) => Boolean(env[name]?.trim()));
+  const hasSecret = Boolean(env.OTP_HMAC_SECRET?.trim() || env.OTP_SECRET?.trim());
+  const others = REQUIRED_ENV_VARS.filter((name) => name !== 'OTP_HMAC_SECRET');
+  return hasSecret && others.every((name) => Boolean(env[name]?.trim()));
 }

@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../core/config/app_env.dart';
 import '../core/config/auth_config.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/errors/app_exceptions.dart';
@@ -124,12 +127,62 @@ class BookingService extends ChangeNotifier {
       if (bResolvedName.isNotEmpty) bResolvedName,
     };
 
+    if (tTokens.isEmpty || bTokens.isEmpty) return true;
     for (final t in tTokens) {
       for (final b in bTokens) {
         if (t == b || t.contains(b) || b.contains(t)) return true;
       }
     }
     return false;
+  }
+
+  /// Sends a fire-and-forget server-side FCM push via the Vercel backend so
+  /// trainers (siren) and clients ("Booking Confirmed") get notified even when
+  /// the app is completely closed/killed.
+  void _triggerBookingPushAsync({
+    required String type,
+    required String bookingId,
+  }) {
+    if (kIsWeb || bookingId.trim().isEmpty) return;
+    unawaited(() async {
+      try {
+        final baseUrl = await AppEnv.otpApiBaseUrl;
+        if (baseUrl.isEmpty) return;
+        final user = FirebaseAuth.instance.currentUser;
+        if (user == null) return;
+        final idToken = await user.getIdToken();
+        if (idToken == null || idToken.isEmpty) return;
+        String? appCheckToken;
+        try {
+          appCheckToken = await FirebaseAppCheck.instance
+              .getToken(false)
+              .timeout(const Duration(seconds: 6));
+        } catch (_) {}
+
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 10);
+        try {
+          final uri = Uri.parse('$baseUrl/api/notify-booking');
+          final req = await client.postUrl(uri).timeout(const Duration(seconds: 10));
+          req.headers.contentType = ContentType.json;
+          req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+          req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+          if (appCheckToken != null && appCheckToken.isNotEmpty) {
+            req.headers.set('X-Firebase-AppCheck', appCheckToken);
+          }
+          req.add(utf8.encode(jsonEncode({
+            'type': type,
+            'bookingId': bookingId,
+          })));
+          final resp = await req.close().timeout(const Duration(seconds: 10));
+          await resp.drain<void>();
+        } finally {
+          client.close();
+        }
+      } catch (e) {
+        debugPrint('Booking push notification notice ($type): $e');
+      }
+    }());
   }
   List<BookingModel> get allBookings => List.unmodifiable(_bookings);
 
@@ -190,6 +243,34 @@ class BookingService extends ChangeNotifier {
   List<BookingModel> reservedBookingsForClient(String clientId) {
     if (clientId.isEmpty) return const [];
     return _bookings.where((b) => b.clientId == clientId && b.status == BookingStatus.reserved && !b.isReservationExpired).toList();
+  }
+
+  /// Updates `sessionsCompleted` in real time for both Trainer and Client.
+  /// Works across `fixed_broadcasts`, `direct_requests`, and `bookings`.
+  Future<void> updateSessionsCompleted({
+    required String bookingId,
+    required int sessionsCompleted,
+    int? totalSessions,
+  }) async {
+    final safeTotal = (totalSessions != null && totalSessions > 0) ? totalSessions : 1;
+    final clamped = sessionsCompleted.clamp(0, safeTotal);
+    final idx = _bookings.indexWhere((b) => b.id == bookingId);
+    if (idx >= 0) {
+      _bookings[idx] = _bookings[idx].copyWith(
+        sessionsCompleted: clamped,
+        updatedAt: DateTime.now(),
+      );
+      _notify();
+      await _persistClientBookings(_bookings[idx].clientId);
+    }
+
+    final sparkRef = await _resolveSparkBookingDocRef(bookingId);
+    if (sparkRef != null) {
+      await sparkRef.update({
+        'sessionsCompleted': clamped,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
   }
 
   List<BookingModel> todaySessionsForTrainer(String trainerId) {
@@ -1103,6 +1184,10 @@ class BookingService extends ChangeNotifier {
           'createdAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
         });
+        _triggerBookingPushAsync(
+          type: 'BOOKING_CREATED',
+          bookingId: booking.id,
+        );
       } catch (e) {
         debugPrint('Spark fixed_broadcasts write notice: $e');
       }
@@ -1202,14 +1287,21 @@ class BookingService extends ChangeNotifier {
         final idx = _bookings.indexWhere((b) => b.id == bookingId);
         if (idx >= 0) {
           final resolvedName = (data['trainerName'] ?? trainerName ?? 'Coach').toString();
+          final returnedStatus = (data['status'] ?? '').toString().trim().toUpperCase();
+          final confirmNow = returnedStatus == 'CONFIRMED' ||
+              !AuthConfig.onlinePaymentsEnabled ||
+              _bookings[idx].paymentStatus == PaymentStatus.payAfterSession;
           _bookings[idx] = _bookings[idx].copyWith(
             trainerId: effectiveTrainerId,
             trainerName: resolvedName,
-            trainerPhotoUrl: trainerPhotoUrl,
+            trainerPhotoUrl: trainerPhotoUrl ?? _bookings[idx].trainerPhotoUrl,
             trainerGender: trainerGender ?? _bookings[idx].trainerGender,
-            status: BookingStatus.reserved,
-            reservedAt: DateTime.now(),
-            expiresAt: DateTime.now().add(const Duration(minutes: 15)),
+            status: confirmNow ? BookingStatus.confirmed : BookingStatus.reserved,
+            reservedAt: confirmNow ? null : DateTime.now(),
+            expiresAt: confirmNow
+                ? null
+                : DateTime.now().add(const Duration(minutes: 15)),
+            confirmedAt: confirmNow ? DateTime.now() : null,
             updatedAt: DateTime.now(),
           );
           _notify();
@@ -1296,10 +1388,13 @@ class BookingService extends ChangeNotifier {
                         .trim();
               }
               if (resolvedPhoto == null || resolvedPhoto.isEmpty) {
-                final rawPhoto =
-                    (pData['photoUrl'] ?? pData['selfieUrl'] ?? '')
-                        .toString()
-                        .trim();
+                final rawPhoto = (pData['photoUrl'] ??
+                        pData['profilePhotoUrl'] ??
+                        pData['avatarUrl'] ??
+                        pData['selfieUrl'] ??
+                        '')
+                    .toString()
+                    .trim();
                 if (rawPhoto.isNotEmpty) resolvedPhoto = rawPhoto;
               }
               resolvedGender =
@@ -1335,7 +1430,8 @@ class BookingService extends ChangeNotifier {
           final preData = preSnap.data() ?? const <String, dynamic>{};
           final isPayAfterSession =
               (preData['paymentStatus'] ?? '').toString().trim().toUpperCase() ==
-                  'PAY_AFTER_SESSION';
+                  'PAY_AFTER_SESSION' ||
+              !AuthConfig.onlinePaymentsEnabled;
           await fs.runTransaction((tx) async {
             final snap = await tx.get(docRef);
             if (!snap.exists) {
@@ -1351,7 +1447,8 @@ class BookingService extends ChangeNotifier {
                     .toString()
                     .trim()
                     .toUpperCase() ==
-                'PAY_AFTER_SESSION';
+                'PAY_AFTER_SESSION' ||
+                !AuthConfig.onlinePaymentsEnabled;
             tx.update(docRef, {
               'status': docPayAfter ? 'CONFIRMED' : 'RESERVED',
               'trainerId': effectiveTrainerId,
@@ -1372,6 +1469,10 @@ class BookingService extends ChangeNotifier {
           _localBroadcastRequests.removeWhere((r) => r.bookingId == bookingId);
           _broadcastStreamController.add(
             List.unmodifiable(_localBroadcastRequests),
+          );
+          _triggerBookingPushAsync(
+            type: 'BOOKING_ACCEPTED',
+            bookingId: bookingId,
           );
           final idx = _bookings.indexWhere((b) => b.id == bookingId);
           if (idx >= 0) {

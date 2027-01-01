@@ -125,57 +125,6 @@ class _ClientFlexibleBookingStatusScreenState
     _toast('Payment not completed (${response.message ?? 'cancelled'}). You can retry before the hold expires.');
   }
 
-  Future<void> _cancelWholeOrSession(
-    FlexibleBookingModel booking, {
-    BookingSessionModel? session,
-  }) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text(
-          session == null ? 'Cancel Booking?' : 'Cancel Session?',
-          style: const TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600),
-        ),
-        content: Text(
-          session == null
-              ? 'No payment has been charged yet. Your request and slot holds will be released.'
-              : 'Full refund if cancelled more than 24 hours before the session start. No refund within 24 hours.',
-          style: const TextStyle(fontFamily: 'Outfit', fontSize: 13, color: Color(0xFF555555)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep', style: TextStyle(fontFamily: 'Outfit', color: kGrey)),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
-            child: const Text('Cancel', style: TextStyle(fontFamily: 'Outfit', color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-    if (confirm != true) return;
-
-    setState(() => _busy = true);
-    try {
-      final res = await _service.cancelSession(
-        bookingId: booking.id,
-        sessionId: session?.id,
-      );
-      final refund = (res['refundAmount'] as num?)?.toInt() ?? 0;
-      _toast(refund > 0
-          ? 'Cancelled. Refund of ₹$refund initiated.'
-          : 'Cancelled successfully.');
-    } catch (e) {
-      _toast('Cancel failed: $e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _confirmSession(BookingSessionModel session) async {
     setState(() => _busy = true);
     try {
@@ -474,25 +423,6 @@ class _ClientFlexibleBookingStatusScreenState
                         ),
                       ),
                     ],
-                    if (booking.status == 'PENDING' ||
-                        booking.status == 'ACCEPTED_AWAITING_PAYMENT') ...[
-                      const SizedBox(height: 8),
-                      Center(
-                        child: TextButton(
-                          onPressed: _busy
-                              ? null
-                              : () => _cancelWholeOrSession(booking),
-                          child: const Text(
-                            'Cancel Request',
-                            style: TextStyle(
-                              fontFamily: 'Outfit',
-                              fontSize: 12.5,
-                              color: Colors.white60,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -604,26 +534,6 @@ class _ClientFlexibleBookingStatusScreenState
                               Wrap(
                                 spacing: 8,
                                 children: [
-                                  if (s.status == 'CONFIRMED')
-                                    OutlinedButton(
-                                      onPressed: _busy
-                                          ? null
-                                          : () => _cancelWholeOrSession(
-                                                booking,
-                                                session: s,
-                                              ),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor:
-                                            const Color(0xFFDC2626),
-                                        side: const BorderSide(
-                                            color: Color(0xFFFECACA)),
-                                        minimumSize: const Size(0, 34),
-                                      ),
-                                      child: const Text('Cancel',
-                                          style: TextStyle(
-                                              fontFamily: 'Outfit',
-                                              fontSize: 12)),
-                                    ),
                                   if (s.status == 'TRAINER_MARKED_COMPLETE')
                                     ElevatedButton(
                                       onPressed: _busy

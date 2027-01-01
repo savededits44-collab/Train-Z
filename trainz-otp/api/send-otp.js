@@ -91,7 +91,8 @@ export async function processSendOtp(
   const auth = deps.auth ?? (await getAuth());
   const sendEmail = deps.sendEmail ?? sendOtpEmailViaBrevo;
   const otpGenerator = deps.generateOtp ?? generateOtp;
-  const hmacSecret = deps.hmacSecret ?? process.env.OTP_HMAC_SECRET;
+  const secret = process.env.OTP_HMAC_SECRET || process.env.OTP_SECRET;
+  const hmacSecret = deps.hmacSecret ?? secret;
   const limits = deps.rateLimits ?? getRateLimits();
 
   // 2. Check temporary abuse blocks (IP and email)
@@ -329,9 +330,12 @@ export async function processSendOtp(
     statusCode: 200,
     body: {
       ok: true,
+      success: true,
       message: GENERIC_SEND_MESSAGE,
       expiresInSeconds: OTP_EXPIRY_SECONDS,
+      expiresIn: OTP_EXPIRY_SECONDS,
       resendCooldownSeconds: RESEND_COOLDOWN_SECONDS,
+      resendAfter: RESEND_COOLDOWN_SECONDS,
     },
   };
 }

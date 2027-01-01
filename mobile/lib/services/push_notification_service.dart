@@ -43,6 +43,18 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   } else if (type == 'INSTANT_BOOKING_CANCELLED') {
     final bookingId = (data['bookingId'] ?? '').toString();
     await SirenAlertService.instance.stopSiren(bookingId: bookingId);
+  } else if (type == 'BOOKING_CONFIRMED') {
+    await SirenAlertService.instance.showBookingConfirmedNotification(
+      bookingId: (data['bookingId'] ?? '').toString(),
+      trainerName: (data['trainerName'] ?? 'Your coach').toString(),
+      planName: (data['planName'] ?? data['packageName'] ?? 'training').toString(),
+    );
+  } else if (type == 'CHAT_MESSAGE') {
+    await SirenAlertService.instance.showChatMessageNotification(
+      conversationId: (data['conversationId'] ?? '').toString(),
+      senderName: (data['senderName'] ?? 'TRAIN Z').toString(),
+      messageText: (data['messageText'] ?? message.notification?.body ?? '').toString(),
+    );
   }
 }
 
@@ -121,23 +133,33 @@ class PushNotificationService {
         sound: true,
       );
 
-      // Modern FCM registration (bounded with timeouts so slow networks never stall)
-      _tokenRefreshSub = fcm.onRegistered.listen((newToken) {
-        _currentToken = newToken;
-        unawaited(_syncTokenWithCurrentUser(newToken));
-      });
+      // Always obtain a real FCM registration token (140+ chars) so server-side
+      // Admin SDK sendEachForMulticast can wake backgrounded / closed apps.
       try {
-        await fcm.register().timeout(const Duration(seconds: 6));
+        // ignore: deprecated_member_use
+        final token = await fcm.getToken().timeout(const Duration(seconds: 6));
+        if (token != null && token.trim().isNotEmpty) {
+          _currentToken = token.trim();
+        }
       } catch (e) {
-        debugPrint('FCM register notice: $e');
+        debugPrint('FCM getToken notice: $e');
       }
 
-      // Fallback for environments where register() has completed
-      if (_currentToken == null) {
+      // Listen for token refresh / registration updates
+      // ignore: deprecated_member_use
+      _tokenRefreshSub = fcm.onTokenRefresh.listen((newToken) {
+        if (newToken.trim().isNotEmpty) {
+          _currentToken = newToken.trim();
+          unawaited(_syncTokenWithCurrentUser(_currentToken!));
+        }
+      });
+
+      if (_currentToken == null || _currentToken!.isEmpty) {
         try {
-          // ignore: deprecated_member_use
-          _currentToken = await fcm.getToken().timeout(const Duration(seconds: 6));
-        } catch (_) {}
+          await fcm.register().timeout(const Duration(seconds: 6));
+        } catch (e) {
+          debugPrint('FCM register notice: $e');
+        }
       }
       if (_currentToken != null) {
         debugPrint('FCM Device Token registered (length: ${_currentToken!.length})');
@@ -184,16 +206,14 @@ class PushNotificationService {
   Future<void> registerDeviceToken(String uid, {String? token}) async {
     if (uid.trim().isEmpty) return;
     String? fcmToken = token ?? _currentToken;
-    if (fcmToken == null || fcmToken.isEmpty) {
-      try {
-        await _messaging?.register();
-        fcmToken = _currentToken;
-      } catch (_) {}
-    }
-    if (fcmToken == null || fcmToken.isEmpty) {
+    if (fcmToken == null || fcmToken.isEmpty || fcmToken.length < 50) {
       try {
         // ignore: deprecated_member_use
-        fcmToken = await _messaging?.getToken();
+        final fresh = await _messaging?.getToken();
+        if (fresh != null && fresh.trim().isNotEmpty) {
+          fcmToken = fresh.trim();
+          _currentToken = fcmToken;
+        }
       } catch (_) {}
     }
     if (fcmToken == null || fcmToken.isEmpty) return;
@@ -239,6 +259,24 @@ class PushNotificationService {
 
     // TrainerDashboard's live Firestore listener pops the full-screen siren overlay.
     if (type == 'INSTANT_BOOKING_ALERT') {
+      return;
+    }
+
+    if (type == 'BOOKING_CONFIRMED') {
+      SirenAlertService.instance.showBookingConfirmedNotification(
+        bookingId: (data['bookingId'] ?? '').toString(),
+        trainerName: (data['trainerName'] ?? 'Your coach').toString(),
+        planName: (data['planName'] ?? data['packageName'] ?? 'training').toString(),
+      );
+      return;
+    }
+
+    if (type == 'CHAT_MESSAGE') {
+      SirenAlertService.instance.showChatMessageNotification(
+        conversationId: (data['conversationId'] ?? '').toString(),
+        senderName: (data['senderName'] ?? 'TRAIN Z').toString(),
+        messageText: (data['messageText'] ?? message.notification?.body ?? '').toString(),
+      );
       return;
     }
 

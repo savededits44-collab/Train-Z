@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/config/auth_config.dart';
+import '../../../../services/booking_service.dart';
 import '../../../../services/firestore_service.dart';
 import '../../../../services/review_service.dart';
 import '../../../../shared/models/booking_model.dart';
@@ -13,6 +14,7 @@ import '../../../../shared/models/payment_model.dart';
 import '../../../../shared/models/review_model.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../../../widgets/design_system.dart';
+import '../../../../widgets/session_progress_card.dart';
 import '../widgets/client_reschedule_modal.dart';
 import '../widgets/client_review_modal.dart';
 import 'client_booking_confirmation_screen.dart';
@@ -38,164 +40,38 @@ class ClientBookingDetailScreen extends StatefulWidget {
 class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
   final _firestoreService = FirestoreService();
   late BookingModel _currentBooking;
-  bool _isCancelling = false;
+  bool _isUpdatingSessions = false;
+
+  Future<void> _updateSessions(int delta) async {
+    if (_isUpdatingSessions) return;
+    final total = _currentBooking.resolvedTotalSessions;
+    final next = (_currentBooking.resolvedSessionsCompleted + delta).clamp(0, total);
+    if (next == _currentBooking.resolvedSessionsCompleted) return;
+    setState(() {
+      _isUpdatingSessions = true;
+      _currentBooking = _currentBooking.copyWith(sessionsCompleted: next);
+    });
+    try {
+      await BookingService.instance.updateSessionsCompleted(
+        bookingId: _currentBooking.id,
+        sessionsCompleted: next,
+        totalSessions: total,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update session count: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isUpdatingSessions = false);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _currentBooking = widget.booking;
-  }
-
-  /// Cancels booking per Section 8:
-  /// >= 12 hours: credit returned
-  /// < 12 hours: credit forfeited
-  Future<void> _handleCancelBooking() async {
-    final hoursUntil = _currentBooking.hoursUntilSession;
-    final isEarly = _currentBooking.isCancellationCreditRefundable;
-
-    final shouldCancel = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: isEarly ? const Color(0xFFFEF3C7) : const Color(0xFFFEE2E2),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                isEarly ? Iconsax.info_circle : Iconsax.warning_2,
-                color: isEarly ? const Color(0xFFD97706) : const Color(0xFFDC2626),
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Text(
-                'Cancel Session?',
-                style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600, fontSize: 17),
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              isEarly
-                  ? 'You are cancelling ${hoursUntil.toStringAsFixed(1)} hours before your workout.'
-                  : 'You are cancelling only ${hoursUntil.toStringAsFixed(1)} hours before your workout.',
-              style: const TextStyle(fontFamily: 'Outfit', fontSize: 12.5, fontWeight: FontWeight.w600, color: kDark),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isEarly ? const Color(0xFFF0FDF4) : const Color(0xFFFEF2F2),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isEarly ? const Color(0xFFBBF7D0) : const Color(0xFFFECACA),
-                ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    isEarly ? Iconsax.tick_circle : Icons.error_outline,
-                    size: 16,
-                    color: isEarly ? const Color(0xFF16A34A) : const Color(0xFFDC2626),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      isEarly
-                          ? 'Full Credit Return: Since this is >= 12h before start, 1 session credit will be returned to your account balance.'
-                          : 'Late Cancellation Penalty: Cancellations within 12h forfeit the session credit per Section 8 policy.',
-                      style: TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: 11.5,
-                        color: isEarly ? const Color(0xFF15803D) : const Color(0xFFB91C1C),
-                        height: 1.35,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'Your trainer will be notified immediately.',
-              style: TextStyle(fontFamily: 'Outfit', fontSize: 11, color: kGrey),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep Booking', style: TextStyle(fontFamily: 'Outfit', color: kDark)),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFDC2626),
-              elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            child: const Text(
-              'Confirm Cancel',
-              style: TextStyle(fontFamily: 'Outfit', color: Colors.white, fontWeight: FontWeight.w500),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (shouldCancel != true) return;
-
-    setState(() => _isCancelling = true);
-    HapticFeedback.mediumImpact();
-
-    try {
-      final returned = await _firestoreService.cancelBookingAsClient(
-        bookingId: _currentBooking.id,
-        clientId: _currentBooking.clientId,
-      );
-
-      if (!mounted) return;
-
-      setState(() {
-        _isCancelling = false;
-        _currentBooking = _currentBooking.copyWith(
-          status: returned ? BookingStatus.cancelledClientEarly : BookingStatus.cancelledClientLate,
-        );
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            returned
-                ? 'Booking cancelled. 1 session credit returned to your balance.'
-                : 'Booking cancelled. Credit forfeited due to late cancellation (<12h).',
-            style: const TextStyle(fontFamily: 'Outfit', color: Colors.white, fontWeight: FontWeight.w600),
-          ),
-          backgroundColor: returned ? const Color(0xFF16A34A) : const Color(0xFFDC2626),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isCancelling = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Cancellation failed: $e'),
-          backgroundColor: const Color(0xFFDC2626),
-        ),
-      );
-    }
   }
 
   void _handleReschedule() {
@@ -288,6 +164,18 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
                 // ── 1. TRAINER IDENTITY CARD ──
                 _buildTrainerCard(sf),
                 const SizedBox(height: 16),
+
+                // ── 1b. LIVE SESSION PROGRESS TRACKER ──
+                if (_currentBooking.status == BookingStatus.confirmed ||
+                    _currentBooking.status == BookingStatus.completed) ...[
+                  SessionProgressCard(
+                    completed: _currentBooking.resolvedSessionsCompleted,
+                    total: _currentBooking.resolvedTotalSessions,
+                    isUpdating: _isUpdatingSessions,
+                    onIncrement: () => _updateSessions(1),
+                  ),
+                  const SizedBox(height: 16),
+                ],
 
                 // ── 2. DATE, TIME & 60-MIN DURATION CARD ──
                 _buildTimingCard(sf),
@@ -1616,43 +1504,6 @@ class _ClientBookingDetailScreenState extends State<ClientBookingDetailScreen> {
       child: Row(
         children: [
           if (canModify) ...[
-            // Cancel button
-            Expanded(
-              child: OutlinedButton(
-                onPressed: _isCancelling ? null : _handleCancelBooking,
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Color(0xFFDC2626)),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 14,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: _isCancelling
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Color(0xFFDC2626),
-                        ),
-                      )
-                    : const Text(
-                        'Cancel Session',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                          color: Color(0xFFDC2626),
-                        ),
-                      ),
-              ),
-            ),
-            const SizedBox(width: 12),
             // Reschedule button
             Expanded(
               child: ElevatedButton(
