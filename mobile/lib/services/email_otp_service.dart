@@ -81,26 +81,19 @@ class EmailOtpService {
     return url;
   }
 
-  Future<String> _getAppCheckToken() async {
+  /// Fetches a Firebase App Check token when available.
+  /// Enforcement is always controlled server-side (`REQUIRE_APP_CHECK` on Vercel),
+  /// so debug devices without a registered debug token can still test when
+  /// server-side App Check is temporarily disabled.
+  Future<String?> _getAppCheckToken() async {
     try {
       final token = await FirebaseAppCheck.instance
           .getToken(false)
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 6));
       final cleaned = token?.trim() ?? '';
-      if (cleaned.isEmpty) {
-        throw const EmailOtpException(
-          'Unable to verify this app instance. Please update the app and try again.',
-          code: 'app_check_missing',
-        );
-      }
-      return cleaned;
-    } on EmailOtpException {
-      rethrow;
+      return cleaned.isNotEmpty ? cleaned : null;
     } catch (_) {
-      throw const EmailOtpException(
-        'App verification failed. Please check your connection and try again.',
-        code: 'app_check_error',
-      );
+      return null;
     }
   }
 
@@ -117,7 +110,9 @@ class EmailOtpService {
       final request = await client.postUrl(uri).timeout(_requestTimeout);
       request.headers.contentType = ContentType.json;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      request.headers.set('X-Firebase-AppCheck', appCheckToken);
+      if (appCheckToken != null && appCheckToken.isNotEmpty) {
+        request.headers.set('X-Firebase-AppCheck', appCheckToken);
+      }
       request.add(utf8.encode(jsonEncode(body)));
 
       final response = await request.close().timeout(_requestTimeout);

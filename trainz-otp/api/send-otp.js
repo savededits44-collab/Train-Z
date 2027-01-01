@@ -385,8 +385,13 @@ export default async function handler(req, res) {
       ip: getClientIp(req),
     });
     return sendJson(res, result.statusCode, result.body);
-  } catch {
-    logSecurityEvent('internal_error', { level: 'error', endpoint: 'send-otp' });
+  } catch (err) {
+    logSecurityEvent('internal_error', {
+      level: 'error',
+      endpoint: 'send-otp',
+      errorName: err?.name || 'Error',
+      errorCode: err?.code || 'unknown',
+    });
     return sendJson(res, 500, {
       ok: false,
       error: 'Unable to process request right now. Please try again.',

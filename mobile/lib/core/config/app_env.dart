@@ -62,6 +62,7 @@ class AppEnv {
     final raw = await get(
       'OTP_API_BASE_URL',
       dartDefineValue: const String.fromEnvironment('OTP_API_BASE_URL'),
+      fallback: 'https://trainz-otp.vercel.app',
     );
     return raw.replaceAll(RegExp(r'/+$'), '');
   }

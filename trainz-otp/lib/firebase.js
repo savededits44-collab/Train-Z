@@ -10,8 +10,11 @@ function getRequiredEnv(name) {
 }
 
 function formatPrivateKey(rawKey) {
-  // Handle both literal "\n" escapes from .env / Vercel UI and real newlines
-  return rawKey.replace(/\\n/g, '\n');
+  // Strip accidental surrounding quotes and convert literal "\n" escapes to real newlines
+  return rawKey
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/\\n/g, '\n');
 }
 
 async function loadAdmin() {
