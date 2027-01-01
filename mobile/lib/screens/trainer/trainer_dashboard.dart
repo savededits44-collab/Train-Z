@@ -743,8 +743,8 @@ class _TrainerHomeTab extends StatelessWidget {
                                   const SizedBox(height: 2),
                                   Text(
                                     onDuty
-                                        ? 'Live in background · Receiving booking sirens'
-                                        : 'Turn ON to start receiving bookings',
+                                        ? 'Online • Receiving nearby fixed-plan alerts'
+                                        : 'Offline • Go ON DUTY to accept bookings',
                                     style: TextStyle(
                                       fontFamily: 'Outfit',
                                       fontSize: 11.5,
@@ -774,6 +774,36 @@ class _TrainerHomeTab extends StatelessWidget {
                         ),
                       );
                     },
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFBBF7D0)),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Iconsax.shield_tick, size: 13.5, color: Color(0xFF047857)),
+                        SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Verified Partner • Fixed Plan Rates • Instant Alerts',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 10.8,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF065F46),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
 
@@ -808,38 +838,44 @@ class _TrainerHomeTab extends StatelessWidget {
                               children: [
                                 Row(
                                   children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFF121318),
-                                        borderRadius: BorderRadius.circular(999),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const Icon(
-                                            Iconsax.flash_1,
-                                            size: 11,
-                                            color: kLime,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            'LIVE REQUESTS (${broadcasts.length}) · FIRST TO ACCEPT',
-                                            style: const TextStyle(
-                                              fontFamily: 'Outfit',
-                                              fontSize: 9.5,
-                                              fontWeight: FontWeight.w700,
+                                    Flexible(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 9,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF121318),
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(
+                                              Iconsax.flash_1,
+                                              size: 11,
                                               color: kLime,
-                                              letterSpacing: 0.6,
                                             ),
-                                          ),
-                                        ],
+                                            const SizedBox(width: 4),
+                                            Flexible(
+                                              child: Text(
+                                                'NEARBY REQUESTS (${broadcasts.length})',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontFamily: 'Outfit',
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: kLime,
+                                                  letterSpacing: 0.6,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                    const Spacer(),
+                                    const SizedBox(width: 8),
                                     GestureDetector(
                                       onTap: () => Navigator.of(context).push(
                                         appleRoute(

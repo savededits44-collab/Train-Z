@@ -55,6 +55,19 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       senderName: (data['senderName'] ?? 'TRAIN Z').toString(),
       messageText: (data['messageText'] ?? message.notification?.body ?? '').toString(),
     );
+  } else if (type.startsWith('TRAINER_') ||
+      type.startsWith('BOOKING_') ||
+      type.startsWith('SESSION_')) {
+    final title = (data['title'] ?? message.notification?.title ?? 'TRAIN Z Update').toString();
+    final body = (data['body'] ?? message.notification?.body ?? '').toString();
+    if (body.isNotEmpty) {
+      await SirenAlertService.instance.showUpdateNotification(
+        tag: 'update_${type}_${data['trainerId'] ?? data['bookingId'] ?? message.messageId ?? ''}',
+        title: title,
+        body: body,
+        payload: type,
+      );
+    }
   }
 }
 
@@ -277,6 +290,22 @@ class PushNotificationService {
         senderName: (data['senderName'] ?? 'TRAIN Z').toString(),
         messageText: (data['messageText'] ?? message.notification?.body ?? '').toString(),
       );
+      return;
+    }
+
+    if (type.startsWith('TRAINER_') ||
+        type.startsWith('BOOKING_') ||
+        type.startsWith('SESSION_')) {
+      final title = (data['title'] ?? message.notification?.title ?? 'TRAIN Z Update').toString();
+      final body = (data['body'] ?? message.notification?.body ?? '').toString();
+      if (body.isNotEmpty) {
+        SirenAlertService.instance.showUpdateNotification(
+          tag: 'update_${type}_${data['trainerId'] ?? data['bookingId'] ?? message.messageId ?? ''}',
+          title: title,
+          body: body,
+          payload: type,
+        );
+      }
       return;
     }
 

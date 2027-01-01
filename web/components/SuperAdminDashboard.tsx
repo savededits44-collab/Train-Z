@@ -499,8 +499,21 @@ export const SuperAdminDashboard: React.FC = () => {
             </div>
           )}
 
+          {/* Trust & Live Operations Strip */}
+          <div className="rounded-2xl px-3.5 py-2.5 bg-gradient-to-r from-emerald-50 to-green-50/70 border border-emerald-200/90 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+              <p className="text-[11px] font-semibold text-emerald-900 truncate">
+                Fixed Plans Only • ID-Verified Coaches • Real-Time Push Alerts
+              </p>
+            </div>
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white text-emerald-800 border border-emerald-200">
+              {isFirebaseActive && syncStatus === 'live' ? 'Live Synced' : 'Admin Console'}
+            </span>
+          </div>
+
           {/* Compact 4-Section Summary Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             {[
               {
                 tab: 'bookings' as Tab,
@@ -538,10 +551,10 @@ export const SuperAdminDashboard: React.FC = () => {
                 <button
                   key={item.tab}
                   onClick={() => setActiveTab(item.tab)}
-                  className={`text-left rounded-2xl p-3.5 border transition-all flex items-start justify-between gap-2 ${
+                  className={`text-left rounded-[20px] p-4 border transition-all flex items-start justify-between gap-2 ${
                     isSelected
-                      ? 'bg-[#111111] text-white border-[#111111] shadow-sm'
-                      : 'bg-white text-[#111111] border-gray-200/80 hover:border-gray-300'
+                      ? 'bg-gradient-to-br from-[#0D0F14] to-[#1A1E28] text-white border-[#B2FF59]/50 shadow-lg shadow-black/15'
+                      : 'bg-white text-[#111111] border-gray-200/80 shadow-sm hover:shadow-md hover:border-gray-300'
                   }`}
                 >
                   <div className="min-w-0">
@@ -568,12 +581,12 @@ export const SuperAdminDashboard: React.FC = () => {
                     </p>
                   </div>
                   <div
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
                       isSelected
-                        ? 'bg-white/10 text-[#B2FF59]'
+                        ? 'bg-[#B2FF59]/15 border-[#B2FF59]/30 text-[#B2FF59]'
                         : item.highlight
-                          ? 'bg-amber-50 text-amber-700'
-                          : 'bg-[#F5F6F8] text-gray-700'
+                          ? 'bg-amber-50 border-amber-200 text-amber-700'
+                          : 'bg-[#F5F6F8] border-gray-200/70 text-gray-700'
                     }`}
                   >
                     <Icon className="w-4 h-4" />

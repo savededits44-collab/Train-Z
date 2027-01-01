@@ -123,20 +123,54 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
       children: [
         if (widget.isEmbedded)
           Padding(
-            padding: EdgeInsets.fromLTRB(hPad, 6, hPad, 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'My Bookings',
-                  style: TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: (20.0 * sf).clamp(18.0, 24.0),
-                    fontWeight: FontWeight.w600,
-                    color: kDark,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'My Bookings',
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: (22.0 * sf).clamp(19.0, 25.0),
+                        fontWeight: FontWeight.w700,
+                        color: kDark,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF0FDF4),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFBBF7D0)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Iconsax.shield_tick, size: 13.5, color: Color(0xFF047857)),
+                      SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'ID-verified coach • Fixed price • Pay after session',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: 10.8,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF065F46),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                _buildNotificationBell(),
               ],
             ),
           ),
@@ -220,8 +254,8 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
                       children: [
                         _buildBookingsList(
                           bookings: upcoming,
-                          emptyTitle: 'No Upcoming Sessions',
-                          emptySubtitle: 'Your confirmed 60-min personal training workouts will appear here.',
+                          emptyTitle: 'No Active Bookings Yet',
+                          emptySubtitle: 'Your confirmed fixed-plan sessions and assigned coach details will appear here.',
                           isUpcomingTab: true,
                           sf: sf,
                           hPad: hPad,
@@ -229,24 +263,24 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
                         ),
                         _buildBookingsList(
                           bookings: pending,
-                          emptyTitle: 'No Pending Bookings',
-                          emptySubtitle: 'Sessions pending trainer confirmation or checkout reservation appear here.',
+                          emptyTitle: 'No Pending Requests',
+                          emptySubtitle: 'Requests waiting for an ID-verified coach to accept appear here.',
                           isUpcomingTab: false,
                           sf: sf,
                           hPad: hPad,
                         ),
                         _buildBookingsList(
                           bookings: completed,
-                          emptyTitle: 'No Completed Sessions Yet',
-                          emptySubtitle: 'Your workout history and completed training sessions will be saved here.',
+                          emptyTitle: 'No Completed Plans Yet',
+                          emptySubtitle: 'Your finished plans and workout history will be saved right here.',
                           isUpcomingTab: false,
                           sf: sf,
                           hPad: hPad,
                         ),
                         _buildBookingsList(
                           bookings: cancelled,
-                          emptyTitle: 'No Cancelled Sessions',
-                          emptySubtitle: 'Cancelled sessions and refund credit audit logs appear here.',
+                          emptyTitle: 'No Cancelled Bookings',
+                          emptySubtitle: 'Any expired or cancelled requests will appear here for reference.',
                           isUpcomingTab: false,
                           sf: sf,
                           hPad: hPad,
@@ -282,34 +316,41 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
           ),
         ),
         actions: [
-          Container(
-            margin: const EdgeInsets.symmetric(vertical: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF3F4F6),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.location_on, size: 13, color: kDark),
-                const SizedBox(width: 4),
-                Text(
-                  LocationService.instance.currentFormattedLocation,
-                  style: const TextStyle(
-                    fontFamily: 'Outfit',
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: kDark,
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: w * 0.42),
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF3F4F6),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFE5E7EB)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.location_on, size: 13, color: kDark),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      LocationService.instance.currentFormattedLocation,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: kDark,
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           _buildNotificationBell(),
-          SizedBox(width: hPad - 8),
+          const SizedBox(width: 8),
         ],
       ),
       body: content,
@@ -466,18 +507,23 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
           ),
         );
       },
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(20),
       child: Container(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFEEEEEE)),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: booking.status == BookingStatus.confirmed
+                ? const Color(0xFF86EFAC)
+                : const Color(0xFFE5E7EB),
+            width: booking.status == BookingStatus.confirmed ? 1.3 : 1,
+          ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
             ),
           ],
         ),
@@ -756,8 +802,8 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
                     Expanded(
                       child: Text(
                         booking.isAwaitingTrainerAssignment
-                            ? 'Sent to approved coaches in your city. First coach to accept gets assigned!'
-                            : 'Request sent to coach. Awaiting coach acceptance.',
+                            ? 'Alerted ID-verified coaches nearby. You’ll hear a chime as soon as one accepts.'
+                            : 'Request sent to coach. Waiting for confirmation.',
                         style: TextStyle(
                           fontFamily: 'Outfit',
                           fontSize: (10.0 * sf).clamp(9.0, 11.0),
@@ -989,11 +1035,18 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '60-Min Training',
+                  booking.status == BookingStatus.confirmed
+                      ? 'Tap for details →'
+                      : '60-Min Session',
                   style: TextStyle(
                     fontFamily: 'Outfit',
-                    fontSize: 10,
-                    color: kGrey.withValues(alpha: 0.8),
+                    fontSize: 10.5,
+                    fontWeight: booking.status == BookingStatus.confirmed
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                    color: booking.status == BookingStatus.confirmed
+                        ? const Color(0xFF047857)
+                        : kGrey.withValues(alpha: 0.8),
                   ),
                 ),
               ],
@@ -1132,8 +1185,8 @@ class _ClientMyBookingsScreenState extends State<ClientMyBookingsScreen>
               elevation: 0,
             ),
             child: const Text(
-              'Find a Trainer',
-              style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w500, fontSize: 13),
+              'View Fixed Plans',
+              style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600, fontSize: 13),
             ),
           ),
         ],

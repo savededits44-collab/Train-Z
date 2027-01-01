@@ -36,8 +36,8 @@ class ClientBottomNav extends StatelessWidget {
 
     final items = const [
       (Iconsax.home, Iconsax.home_1, 'Home'),
-      (Iconsax.search_normal_1, Iconsax.search_normal, 'Explore'),
       (Iconsax.calendar_1, Iconsax.calendar, 'Bookings'),
+      (Iconsax.chart_2, Iconsax.chart_21, 'Progress'),
       (Iconsax.message, Iconsax.message_text, 'Messages'),
       (Iconsax.user, Iconsax.profile_circle, 'Profile'),
     ];

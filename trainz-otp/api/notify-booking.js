@@ -11,8 +11,23 @@ import {
   validateAllowedKeys,
 } from '../lib/http.js';
 
-const ALLOWED_KEYS = ['type', 'bookingId'];
+const ALLOWED_KEYS = [
+  'type',
+  'bookingId',
+  'conversationId',
+  'messageText',
+  'senderName',
+  'trainerId',
+  'status',
+  'reason',
+];
 const BROADCAST_COLLECTION = 'fixed_broadcasts';
+const ALLOWED_TYPES = new Set([
+  'BOOKING_CREATED',
+  'BOOKING_ACCEPTED',
+  'CHAT_MESSAGE',
+  'TRAINER_STATUS',
+]);
 
 function extractTokens(userData = {}) {
   const out = new Set();
@@ -126,8 +141,16 @@ export default async function handler(req, res) {
   }
 
   const type = String(body.type || '').trim().toUpperCase();
+  if (!ALLOWED_TYPES.has(type)) {
+    return sendJson(res, 400, {
+      ok: false,
+      code: 'invalid_request',
+      error: 'Valid notification type is required.',
+    });
+  }
+
   const bookingId = String(body.bookingId || '').trim();
-  if ((type !== 'BOOKING_CREATED' && type !== 'BOOKING_ACCEPTED') || !bookingId) {
+  if ((type === 'BOOKING_CREATED' || type === 'BOOKING_ACCEPTED') && !bookingId) {
     return sendJson(res, 400, {
       ok: false,
       code: 'invalid_request',
@@ -149,6 +172,178 @@ export default async function handler(req, res) {
     const db = await getDb();
     const app = await getFirebaseAdmin();
     const messaging = app.messaging();
+
+    // ── CHAT_MESSAGE: notify the other participant in a conversation ──
+    if (type === 'CHAT_MESSAGE') {
+      const conversationId = String(body.conversationId || '').trim();
+      if (!conversationId) {
+        return sendJson(res, 400, {
+          ok: false,
+          code: 'invalid_request',
+          error: 'conversationId is required.',
+        });
+      }
+      const convSnap = await db.collection('conversations').doc(conversationId).get();
+      if (!convSnap.exists) {
+        return sendJson(res, 404, {
+          ok: false,
+          code: 'conversation_not_found',
+          error: 'Conversation not found.',
+        });
+      }
+      const conv = convSnap.data() || {};
+      const isClientSender = conv.clientId === caller.uid;
+      const isTrainerSender = conv.trainerId === caller.uid;
+      if (!isClientSender && !isTrainerSender) {
+        return sendJson(res, 403, { ok: false, code: 'forbidden', error: 'Not authorized.' });
+      }
+      const recipientId = String(isClientSender ? conv.trainerId : conv.clientId || '').trim();
+      if (!recipientId) {
+        return sendJson(res, 200, { ok: true, sent: 0 });
+      }
+      const recipientSnap = await db.collection('users').doc(recipientId).get();
+      const recipientTokens = recipientSnap.exists ? extractTokens(recipientSnap.data() || {}) : [];
+      const fallbackName = isClientSender ? conv.clientName || 'Client' : conv.trainerName || 'Coach';
+      const senderName = String(body.senderName || fallbackName).trim() || 'TRAIN Z';
+      const messageText = String(body.messageText || conv.lastMessage || 'Sent you a message')
+        .trim()
+        .slice(0, 240);
+
+      const stats = await sendMulticast(messaging, recipientTokens, (chunk) => ({
+        tokens: chunk,
+        notification: {
+          title: `${senderName} • TRAIN Z`,
+          body: messageText,
+        },
+        data: {
+          type: 'CHAT_MESSAGE',
+          conversationId,
+          senderId: caller.uid,
+          senderName,
+          messageText,
+          clientId: String(conv.clientId || ''),
+          trainerId: String(conv.trainerId || ''),
+          clientName: String(conv.clientName || ''),
+          trainerName: String(conv.trainerName || ''),
+        },
+        android: {
+          priority: 'high',
+          notification: {
+            channelId: 'trainz_updates',
+            priority: 'max',
+            visibility: 'public',
+            tag: `chat_${conversationId}`,
+          },
+        },
+        apns: {
+          headers: { 'apns-priority': '10' },
+          payload: {
+            aps: {
+              sound: 'default',
+              interruptionLevel: 'time-sensitive',
+            },
+          },
+        },
+      }));
+      return sendJson(res, 200, { ok: true, ...stats });
+    }
+
+    // ── TRAINER_STATUS: notify trainer when Admin approves/rejects/requests changes/suspends ──
+    if (type === 'TRAINER_STATUS') {
+      const isAdmin = caller.role === 'ADMIN' || caller.admin === true;
+      if (!isAdmin) {
+        return sendJson(res, 403, { ok: false, code: 'forbidden', error: 'Admin access required.' });
+      }
+      const trainerId = String(body.trainerId || '').trim();
+      const status = String(body.status || '').trim().toUpperCase();
+      const reason = String(body.reason || '').trim().slice(0, 240);
+      if (!trainerId || !status) {
+        return sendJson(res, 400, {
+          ok: false,
+          code: 'invalid_request',
+          error: 'trainerId and status are required.',
+        });
+      }
+
+      const statusMeta = {
+        APPROVED: {
+          notifType: 'TRAINER_APPROVED',
+          title: 'Welcome to TRAIN Z • Approved',
+          body: 'Your profile is verified and live. Switch ON DUTY anytime to receive fixed-plan bookings nearby.',
+        },
+        REJECTED: {
+          notifType: 'TRAINER_REJECTED',
+          title: 'Application Update • TRAIN Z',
+          body: reason
+            ? `We couldn't approve your application yet: ${reason}`
+            : 'We couldn\'t approve your application at this time. Contact support for guidance.',
+        },
+        CHANGES_REQUESTED: {
+          notifType: 'TRAINER_CHANGES_REQUESTED',
+          title: 'One Quick Update Needed',
+          body: reason
+            ? `${reason} — update your profile to complete verification.`
+            : 'Please update your trainer profile details so we can verify you right away.',
+        },
+        SUSPENDED: {
+          notifType: 'TRAINER_SUSPENDED',
+          title: 'Account Paused • TRAIN Z',
+          body: reason
+            ? `Your trainer account is temporarily paused: ${reason}`
+            : 'Your trainer account is temporarily paused. Contact support for details.',
+        },
+        REACTIVATED: {
+          notifType: 'TRAINER_REACTIVATED',
+          title: 'You\'re Back Live • TRAIN Z',
+          body: 'Your verified trainer account is active again. Switch ON DUTY to receive nearby bookings.',
+        },
+      }[status];
+
+      if (!statusMeta) {
+        return sendJson(res, 400, {
+          ok: false,
+          code: 'invalid_status',
+          error: 'Unsupported trainer status.',
+        });
+      }
+
+      const trainerSnap = await db.collection('users').doc(trainerId).get();
+      const trainerTokens = trainerSnap.exists ? extractTokens(trainerSnap.data() || {}) : [];
+
+      const stats = await sendMulticast(messaging, trainerTokens, (chunk) => ({
+        tokens: chunk,
+        notification: {
+          title: statusMeta.title,
+          body: statusMeta.body,
+        },
+        data: {
+          type: statusMeta.notifType,
+          trainerId,
+          title: statusMeta.title,
+          body: statusMeta.body,
+          status,
+        },
+        android: {
+          priority: 'high',
+          notification: {
+            channelId: 'trainz_updates',
+            priority: 'max',
+            visibility: 'public',
+            tag: `trainer_status_${trainerId}`,
+          },
+        },
+        apns: {
+          headers: { 'apns-priority': '10' },
+          payload: {
+            aps: {
+              sound: 'default',
+              interruptionLevel: 'time-sensitive',
+            },
+          },
+        },
+      }));
+      return sendJson(res, 200, { ok: true, ...stats });
+    }
 
     const snap = await db.collection(BROADCAST_COLLECTION).doc(bookingId).get();
     if (!snap.exists) {
@@ -206,8 +401,8 @@ export default async function handler(req, res) {
       const stats = await sendMulticast(messaging, tokens, (chunk) => ({
         tokens: chunk,
         notification: {
-          title: price ? `New Request • ₹${price}` : 'New Booking Request',
-          body: `${packageName} in ${locationLabel} • Tap to accept first!`,
+          title: price ? `New Booking • ₹${price}` : 'New Booking Request',
+          body: `${packageName} • ${locationLabel} — Review details & accept to confirm.`,
         },
         data: {
           type: 'INSTANT_BOOKING_ALERT',
@@ -259,8 +454,8 @@ export default async function handler(req, res) {
     const stats = await sendMulticast(messaging, clientTokens, (chunk) => ({
       tokens: chunk,
       notification: {
-        title: 'Your booking is confirmed!',
-        body: `${trainerName} accepted your ${packageName} booking and is assigned to you.`,
+        title: 'Coach Assigned • Booking Confirmed',
+        body: `${trainerName} is confirmed for your ${packageName} plan. View photo, call & chat anytime. ₹0 upfront.`,
       },
       data: {
         type: 'BOOKING_CONFIRMED',
@@ -271,6 +466,8 @@ export default async function handler(req, res) {
       android: {
         priority: 'high',
         notification: {
+          channelId: 'booking_confirmed_chime',
+          sound: 'booking_confirmed_chime',
           priority: 'max',
           visibility: 'public',
           tag: `booking_confirmed_${bookingId}`,
@@ -280,7 +477,7 @@ export default async function handler(req, res) {
         headers: { 'apns-priority': '10' },
         payload: {
           aps: {
-            sound: 'default',
+            sound: 'booking_confirmed_chime.wav',
             interruptionLevel: 'time-sensitive',
           },
         },

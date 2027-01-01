@@ -1362,6 +1362,7 @@ class BookingService extends ChangeNotifier {
           String? resolvedPhoto = trainerPhotoUrl?.trim();
           Gender resolvedGender =
               trainerGender ?? TrainerProfileService.instance.gender ?? Gender.male;
+          String? resolvedPhone;
           if (resolvedName.isEmpty ||
               resolvedPhoto == null ||
               resolvedPhoto.isEmpty) {
@@ -1373,36 +1374,41 @@ class BookingService extends ChangeNotifier {
                 (tProfile.photoUrl ?? '').trim().isNotEmpty) {
               resolvedPhoto = tProfile.photoUrl!.trim();
             }
-            if (resolvedName.isEmpty ||
-                resolvedPhoto == null ||
-                resolvedPhoto.isEmpty) {
-              final profSnap = await fs
-                  .collection(FirestoreCollections.trainerProfiles)
-                  .doc(effectiveTrainerId)
-                  .get();
-              final pData = profSnap.data() ?? const <String, dynamic>{};
-              if (resolvedName.isEmpty) {
-                resolvedName =
-                    (pData['fullName'] ?? pData['displayName'] ?? '')
-                        .toString()
-                        .trim();
-              }
-              if (resolvedPhoto == null || resolvedPhoto.isEmpty) {
-                final rawPhoto = (pData['photoUrl'] ??
-                        pData['profilePhotoUrl'] ??
-                        pData['avatarUrl'] ??
-                        pData['selfieUrl'] ??
-                        '')
-                    .toString()
-                    .trim();
-                if (rawPhoto.isNotEmpty) resolvedPhoto = rawPhoto;
-              }
-              resolvedGender =
-                  Gender.fromFirestore(pData['gender']) ?? resolvedGender;
+            final profSnap = await fs
+                .collection(FirestoreCollections.trainerProfiles)
+                .doc(effectiveTrainerId)
+                .get();
+            final pData = profSnap.data() ?? const <String, dynamic>{};
+            if (resolvedName.isEmpty) {
+              resolvedName =
+                  (pData['fullName'] ?? pData['displayName'] ?? '')
+                      .toString()
+                      .trim();
             }
+            if (resolvedPhoto == null || resolvedPhoto.isEmpty) {
+              final rawPhoto = (pData['photoUrl'] ??
+                      pData['profilePhotoUrl'] ??
+                      pData['avatarUrl'] ??
+                      pData['selfieUrl'] ??
+                      '')
+                  .toString()
+                  .trim();
+              if (rawPhoto.isNotEmpty) resolvedPhoto = rawPhoto;
+            }
+            final rawPhone = (pData['phoneNumber'] ??
+                    pData['mobileNumber'] ??
+                    pData['phone'] ??
+                    '')
+                .toString()
+                .trim();
+            if (rawPhone.isNotEmpty) resolvedPhone = rawPhone;
+            resolvedGender =
+                Gender.fromFirestore(pData['gender']) ?? resolvedGender;
             if (resolvedName.isEmpty ||
                 resolvedPhoto == null ||
-                resolvedPhoto.isEmpty) {
+                resolvedPhoto.isEmpty ||
+                resolvedPhone == null ||
+                resolvedPhone.isEmpty) {
               try {
                 final uSnap = await fs
                     .collection(FirestoreCollections.users)
@@ -1417,6 +1423,12 @@ class BookingService extends ChangeNotifier {
                 if (resolvedPhoto == null || resolvedPhoto.isEmpty) {
                   final rawPhoto = (uData['photoUrl'] ?? '').toString().trim();
                   if (rawPhoto.isNotEmpty) resolvedPhoto = rawPhoto;
+                }
+                if (resolvedPhone == null || resolvedPhone.isEmpty) {
+                  final rawPhone = (uData['phoneNumber'] ?? uData['phone'] ?? '')
+                      .toString()
+                      .trim();
+                  if (rawPhone.isNotEmpty) resolvedPhone = rawPhone;
                 }
                 resolvedGender =
                     Gender.fromFirestore(uData['gender']) ?? resolvedGender;
@@ -1455,6 +1467,8 @@ class BookingService extends ChangeNotifier {
               'trainerName': resolvedName,
               if (resolvedPhoto != null && resolvedPhoto.isNotEmpty)
                 'trainerPhotoUrl': resolvedPhoto,
+              if (resolvedPhone != null && resolvedPhone.isNotEmpty)
+                'trainerPhone': resolvedPhone,
               'trainerGender': resolvedGender.toFirestore(),
               if (docPayAfter)
                 'confirmedAt': FieldValue.serverTimestamp()
@@ -1480,6 +1494,7 @@ class BookingService extends ChangeNotifier {
               trainerId: effectiveTrainerId,
               trainerName: resolvedName,
               trainerPhotoUrl: resolvedPhoto,
+              trainerPhone: resolvedPhone,
               trainerGender: resolvedGender,
               status: isPayAfterSession
                   ? BookingStatus.confirmed

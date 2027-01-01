@@ -460,7 +460,7 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
                             Navigator.pushAndRemoveUntil(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => const ClientHomeScreen(initialTab: 2),
+                                builder: (_) => const ClientHomeScreen(initialTab: 1),
                               ),
                               (r) => false,
                             );
@@ -486,7 +486,7 @@ class _ClientBookingConfirmationScreenState extends State<ClientBookingConfirmat
                                 Navigator.pushAndRemoveUntil(
                                   context,
                                   MaterialPageRoute(
-                                    builder: (_) => const ClientHomeScreen(initialTab: 2),
+                                    builder: (_) => const ClientHomeScreen(initialTab: 1),
                                   ),
                                   (r) => false,
                                 );

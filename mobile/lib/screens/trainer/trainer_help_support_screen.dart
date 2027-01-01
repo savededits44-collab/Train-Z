@@ -16,9 +16,9 @@ class TrainerHelpSupportScreen extends StatelessWidget {
 
   static const List<Map<String, String>> _faqs = [
     {
-      'question': 'How do Fixed Plans vs Direct Coach bookings work?',
+      'question': 'How do Fixed Plan bookings work?',
       'answer':
-          'With Fixed Plans, requests from nearby clients open to eligible coaches and the first coach to accept secures the slot. Direct Coach bookings let clients pick you from the coach directory at your Admin-approved session rate.',
+          'When a client nearby books a Fixed Plan, all eligible ON DUTY trainers in the area get an instant alert. The first trainer to accept secures the booking at the fixed plan price.',
     },
     {
       'question': 'How do payouts and platform fees work?',

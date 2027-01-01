@@ -282,16 +282,9 @@ class _TrainerPendingApprovalScreenState
                     const SizedBox(height: 12),
                     _buildUnlockRow(
                       icon: Iconsax.flash_1,
-                      title: 'Fixed Plan Broadcasts ("First Coach Wins")',
+                      title: 'Quick Nearby Bookings (Fixed Price)',
                       subtitle:
-                          'Live requests from clients in $areaLabel open to nearby matched coaches.',
-                    ),
-                    const SizedBox(height: 12),
-                    _buildUnlockRow(
-                      icon: Iconsax.user_tick,
-                      title: 'Direct Specific Coach Profile',
-                      subtitle:
-                          'Clients browse your selfie, schedule, bio & approved rate to book you directly.',
+                          'Clients in $areaLabel book fixed plans. The first trainer to accept gets the session.',
                     ),
                   ],
                 ),

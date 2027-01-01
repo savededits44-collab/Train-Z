@@ -471,7 +471,7 @@ class _ClientInstantBookingStatusScreenState
                 child: ElevatedButton(
                   onPressed: () {
                     Navigator.of(context).pushAndRemoveUntil(
-                      appleRoute(const ClientHomeScreen(initialTab: 2)),
+                      appleRoute(const ClientHomeScreen(initialTab: 1)),
                       (route) => false,
                     );
                   },
@@ -594,7 +594,7 @@ class _ClientInstantBookingStatusScreenState
                 child: OutlinedButton(
                   onPressed: () {
                     Navigator.of(context).pushAndRemoveUntil(
-                      appleRoute(const ClientHomeScreen(initialTab: 1)),
+                      appleRoute(const ClientHomeScreen(initialTab: 0)),
                       (route) => false,
                     );
                   },

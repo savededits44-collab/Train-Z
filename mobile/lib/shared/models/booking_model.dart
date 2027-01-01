@@ -90,6 +90,7 @@ class BookingModel {
   final int? totalSessions;
   final String? trainerName;
   final String? trainerPhotoUrl;
+  final String? trainerPhone;
   final String? workoutType;
   final String? meetingLocation;
   final String? locationReference;
@@ -157,6 +158,7 @@ class BookingModel {
     this.totalSessions,
     this.trainerName,
     this.trainerPhotoUrl,
+    this.trainerPhone,
     this.workoutType,
     this.creditTransactionId,
     this.paymentTransactionId,
@@ -605,6 +607,7 @@ class BookingModel {
     int? totalSessions,
     String? trainerName,
     String? trainerPhotoUrl,
+    String? trainerPhone,
     String? workoutType,
     String? creditTransactionId,
     String? paymentTransactionId,
@@ -667,6 +670,7 @@ class BookingModel {
       totalSessions: totalSessions ?? this.totalSessions,
       trainerName: trainerName ?? this.trainerName,
       trainerPhotoUrl: trainerPhotoUrl ?? this.trainerPhotoUrl,
+      trainerPhone: trainerPhone ?? this.trainerPhone,
       workoutType: workoutType ?? this.workoutType,
       creditTransactionId: creditTransactionId ?? this.creditTransactionId,
       paymentTransactionId: paymentTransactionId ?? this.paymentTransactionId,
@@ -735,6 +739,7 @@ class BookingModel {
       'totalSessions': totalSessions,
       'trainerName': trainerName,
       'trainerPhotoUrl': trainerPhotoUrl,
+      'trainerPhone': trainerPhone,
       'workoutType': workoutType,
       'creditTransactionId': creditTransactionId,
       'paymentTransactionId': paymentTransactionId,
@@ -801,6 +806,7 @@ class BookingModel {
       'totalSessions': totalSessions,
       'trainerName': trainerName,
       'trainerPhotoUrl': trainerPhotoUrl,
+      'trainerPhone': trainerPhone,
       'workoutType': workoutType,
       'creditTransactionId': creditTransactionId,
       'paymentTransactionId': paymentTransactionId,
@@ -872,6 +878,9 @@ class BookingModel {
       totalSessions: (map['totalSessions'] as num?)?.toInt(),
       trainerName: map['trainerName'] as String?,
       trainerPhotoUrl: map['trainerPhotoUrl'] as String?,
+      trainerPhone: (map['trainerPhone'] ?? '').toString().trim().isNotEmpty
+          ? (map['trainerPhone'] ?? '').toString().trim()
+          : null,
       workoutType: map['workoutType'] as String?,
       creditTransactionId: map['creditTransactionId'] as String?,
       paymentTransactionId: map['paymentTransactionId'] as String?,

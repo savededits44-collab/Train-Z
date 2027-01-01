@@ -96,9 +96,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
     ),
   ];
 
-  static const List<int> _ratePresets = [500, 700, 1000, 1500];
-
-  int _step = 0; // 0 = Profile & Bio; 1 = Area, Schedule & Hybrid Pricing; 2 = Hybrid Guide & Submit
+  int _step = 0; // 0 = Profile & Bio; 1 = Area, Schedule & Fixed Plans; 2 = Preview & Submit
   bool _movingForward = true;
   final ImagePicker _imagePicker = ImagePicker();
   File? _selfieFile;
@@ -594,9 +592,9 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
         'Clients see your selfie, experience, and coaching style when choosing a trainer.',
       ),
       1 => (
-        'STEP 2 OF 3 • SCHEDULE & RATES',
-        'Set your hours,\narea & rate.',
-        'Choose when and where you train, plus your preferred direct 1-on-1 session rate.',
+        'STEP 2 OF 3 • SCHEDULE & PAY',
+        'Set your hours,\narea & price.',
+        'Pick where and when you work, and see how you earn from each booking.',
       ),
       _ => (
         'STEP 3 OF 3 • REVIEW & SUBMIT',
@@ -990,7 +988,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
           ),
         ),
         const SizedBox(height: 14),
-        // Hybrid Pricing & Fixed Plans Card
+        // How You Earn Card (Fixed Price & Personal Rate)
         _buildCardContainer(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -999,8 +997,8 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                 children: [
                   Expanded(
                     child: _buildSectionTitle(
-                      'Hybrid Pricing & Fixed Plans',
-                      'Standard broadcasts + your Admin-reviewed session rate',
+                      'Fixed Plans',
+                      'How you get bookings and get paid',
                       sf,
                     ),
                   ),
@@ -1015,7 +1013,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                       border: Border.all(color: const Color(0xFFBBF7D0)),
                     ),
                     child: const Text(
-                      'Admin Reviewed',
+                      'Team Reviewed',
                       style: TextStyle(
                         fontFamily: 'Outfit',
                         fontSize: 10.5,
@@ -1039,7 +1037,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      '1. Fixed Plans ("First Coach Wins")',
+                      'Quick Nearby Bookings (Fixed Price)',
                       style: TextStyle(
                         fontFamily: 'Outfit',
                         fontSize: 12.5,
@@ -1049,7 +1047,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                     ),
                     const SizedBox(height: 4),
                     const Text(
-                      'Matched nearby requests use standardized platform rates—the first coach to accept claims the session.',
+                      'When a client nearby books a standard plan, we alert trainers in the area. The first trainer to accept gets the job at the fixed price below.',
                       style: TextStyle(
                         fontFamily: 'Outfit',
                         fontSize: 11.5,
@@ -1086,50 +1084,6 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                '2. Preferred Session Price (₹ / 60-min)',
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: kDark,
-                ),
-              ),
-              const SizedBox(height: 3),
-              const Text(
-                'Requested 60-minute rate for Direct Coach bookings, reviewed by Admin (standard rate is ₹500).',
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: 11.5,
-                  color: kGrey,
-                  height: 1.35,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _ratePresets.map((preset) {
-                  final active = _parsedHourlyRate == preset;
-                  return _buildSelectablePill(
-                    label: '₹$preset',
-                    selected: active,
-                    onTap: () => setState(() {
-                      _inlineError = null;
-                      _rateController.text = '$preset';
-                    }),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 10),
-              AppTextField(
-                controller: _rateController,
-                label: 'Preferred Session Rate in ₹ (300–5000)',
-                icon: Iconsax.wallet_2,
-                keyboardType: TextInputType.number,
-                validator: TrainerAuthController.validatePreferredRateStatic,
               ),
             ],
           ),
@@ -1302,7 +1256,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
               borderRadius: BorderRadius.circular(999),
             ),
             child: const Text(
-              'TRAIN Z HYBRID MODEL',
+              'HOW BOOKINGS WORK',
               style: TextStyle(
                 fontFamily: 'Outfit',
                 fontSize: 10,
@@ -1314,7 +1268,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
           ),
           const SizedBox(height: 12),
           Text(
-            'Two ways clients train with you.',
+            'Fixed-price bookings\nnear you.',
             style: TextStyle(
               fontFamily: 'Outfit',
               fontSize: (19.0 * sf).clamp(17.0, 22.0),
@@ -1325,16 +1279,9 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
           const SizedBox(height: 12),
           _buildHybridGuideRow(
             icon: Iconsax.flash_1,
-            title: '1. Fixed Plan Broadcasts',
+            title: 'Quick Nearby Bookings (Fixed Price)',
             body:
-                'Nearby requests go to verified coaches. The first coach to accept secures the client.',
-          ),
-          const SizedBox(height: 10),
-          _buildHybridGuideRow(
-            icon: Iconsax.user_tick,
-            title: '2. Direct Coach Bookings',
-            body:
-                'Clients explore your profile & hours and book you directly at your approved rate.',
+                'When a client nearby books a fixed plan, we alert trainers in the area. The first trainer to accept gets the job.',
           ),
         ],
       ),

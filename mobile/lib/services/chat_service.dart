@@ -1,6 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import '../core/config/app_env.dart';
 import '../core/constants/firestore_collections.dart';
 import '../core/utils/firestore_id_generator.dart';
 import '../core/utils/stream_helpers.dart';
@@ -527,9 +532,63 @@ class ChatService {
 
       batch.update(convRef, updateData);
       await batch.commit();
+      _triggerChatPushAsync(
+        conversationId: conversationId,
+        senderName: senderName,
+        messageText: cleanText,
+      );
     }
 
     return chatMsg;
+  }
+
+  void _triggerChatPushAsync({
+    required String conversationId,
+    required String senderName,
+    required String messageText,
+  }) {
+    if (kIsWeb || conversationId.trim().isEmpty) return;
+    unawaited(() async {
+      try {
+        final baseUrl = await AppEnv.otpApiBaseUrl;
+        if (baseUrl.isEmpty) return;
+        final user = FirebaseAuth.instance.currentUser;
+        if (user == null) return;
+        final idToken = await user.getIdToken();
+        if (idToken == null || idToken.isEmpty) return;
+        String? appCheckToken;
+        try {
+          appCheckToken = await FirebaseAppCheck.instance
+              .getToken(false)
+              .timeout(const Duration(seconds: 6));
+        } catch (_) {}
+
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 10);
+        try {
+          final uri = Uri.parse('$baseUrl/api/notify-booking');
+          final req = await client.postUrl(uri).timeout(const Duration(seconds: 10));
+          req.headers.contentType = ContentType.json;
+          req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+          req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+          if (appCheckToken != null && appCheckToken.isNotEmpty) {
+            req.headers.set('X-Firebase-AppCheck', appCheckToken);
+          }
+          req.add(utf8.encode(jsonEncode({
+            'type': 'CHAT_MESSAGE',
+            'conversationId': conversationId,
+            'senderName': senderName,
+            'messageText': messageText,
+          })));
+          final resp = await req.close().timeout(const Duration(seconds: 10));
+          await resp.drain<void>();
+        } finally {
+          client.close(force: true);
+        }
+      } catch (e) {
+        debugPrint('Chat push trigger notice: $e');
+      }
+    }());
   }
 
   /// Marks a conversation and its messages as read for the current user.

@@ -1,5 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/config/auth_config.dart';
 import '../../../../shared/models/booking_model.dart';
 import '../../../../widgets/app_widgets.dart';
@@ -22,6 +25,53 @@ class ClientUpcomingSessionCard extends StatelessWidget {
   String _formatDate(DateTime dt) {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     return '${dt.day.toString().padLeft(2, '0')} ${months[(dt.month - 1).clamp(0, 11)]} ${dt.year}';
+  }
+
+  Future<String?> _resolveTrainerPhone() async {
+    final direct = (booking.trainerPhone ?? '').trim();
+    if (direct.isNotEmpty) return direct;
+    if (booking.trainerId.trim().isEmpty) return null;
+    try {
+      final fs = FirebaseFirestore.instance;
+      final pSnap = await fs
+          .collection('trainer_profiles')
+          .doc(booking.trainerId)
+          .get();
+      final p = pSnap.data() ?? const <String, dynamic>{};
+      final pPhone = (p['phoneNumber'] ?? p['mobileNumber'] ?? p['phone'] ?? '')
+          .toString()
+          .trim();
+      if (pPhone.isNotEmpty) return pPhone;
+      final uSnap = await fs.collection('users').doc(booking.trainerId).get();
+      final u = uSnap.data() ?? const <String, dynamic>{};
+      final uPhone = (u['phoneNumber'] ?? u['phone'] ?? '').toString().trim();
+      if (uPhone.isNotEmpty) return uPhone;
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _callTrainer(BuildContext context, String phone) async {
+    HapticFeedback.mediumImpact();
+    final digits = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (digits.isEmpty) return;
+    final uri = Uri(scheme: 'tel', path: digits);
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (launched) return;
+    } catch (_) {}
+    await Clipboard.setData(ClipboardData(text: phone));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Coach number $phone copied to clipboard',
+            style: const TextStyle(fontFamily: 'Outfit', color: Colors.white),
+          ),
+          backgroundColor: kDark,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   @override
@@ -143,7 +193,7 @@ class ClientUpcomingSessionCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   booking.isAwaitingTrainerAssignment
-                      ? 'Broadcast · First coach to accept wins'
+                      ? 'Alerted ID-verified coaches nearby'
                       : 'Coach: ${booking.displayTrainerName}',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -198,6 +248,97 @@ class ClientUpcomingSessionCard extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+          ],
+
+          if ((isConfirmed || isRescheduled) &&
+              booking.trainerId.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            FutureBuilder<String?>(
+              future: _resolveTrainerPhone(),
+              builder: (context, snap) {
+                final phone = (snap.data ?? '').trim();
+                if (phone.isEmpty) return const SizedBox.shrink();
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF0FDF4),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFBBF7D0)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Iconsax.call,
+                        size: 16,
+                        color: Color(0xFF047857),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Coach Contact',
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF047857),
+                              ),
+                            ),
+                            Text(
+                              phone,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF064E3B),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        onPressed: () => _callTrainer(context, phone),
+                        icon: const Icon(
+                          Iconsax.call_calling,
+                          size: 14,
+                          color: kLime,
+                        ),
+                        label: const Text(
+                          'Call Coach',
+                          style: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: kDark,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
           ],
 

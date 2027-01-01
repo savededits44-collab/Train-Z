@@ -20,6 +20,13 @@ class SirenAlertService {
   static const String updatesChannelName = 'Booking & Chat Updates';
   static const String updatesChannelDescription =
       'Instant notifications for confirmed bookings and incoming chat messages.';
+  static const String confirmedChannelId = 'booking_confirmed_chime';
+  static const String confirmedChannelName = 'Booking Confirmed Alerts';
+  static const String confirmedChannelDescription =
+      'Distinct confirmation chime when a trainer is assigned to your booking.';
+  static const String confirmedSoundResourceName = 'booking_confirmed_chime';
+  static final Int64List _confirmedVibrationPattern =
+      Int64List.fromList([0, 140, 80, 220]);
 
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
@@ -96,6 +103,21 @@ class SirenAlertService {
           showBadge: true,
         );
         await androidPlugin.createNotificationChannel(updatesChannel);
+        final confirmedChannel = AndroidNotificationChannel(
+          confirmedChannelId,
+          confirmedChannelName,
+          description: confirmedChannelDescription,
+          importance: Importance.max,
+          playSound: true,
+          sound: const RawResourceAndroidNotificationSound(
+            confirmedSoundResourceName,
+          ),
+          audioAttributesUsage: AudioAttributesUsage.notification,
+          enableVibration: true,
+          vibrationPattern: _confirmedVibrationPattern,
+          showBadge: true,
+        );
+        await androidPlugin.createNotificationChannel(confirmedChannel);
       }
     } catch (e) {
       debugPrint('SirenAlertService init notice: $e');
@@ -191,14 +213,14 @@ class SirenAlertService {
       final location = [area.trim(), city.trim()].where((e) => e.isNotEmpty).join(', ');
       final title = (customTitle != null && customTitle.trim().isNotEmpty)
           ? customTitle.trim()
-          : 'New Booking Request • ₹$priceRupees';
+          : 'New Booking • ₹$priceRupees';
       final lines = <String>[
         if (clientSummary != null && clientSummary.trim().isNotEmpty)
           '$goal • ${clientSummary.trim()}'
         else
           goal,
         if (location.isNotEmpty) location,
-        'Tap to review and accept first',
+        'Review details & accept to confirm this booking',
       ];
       final fullBody = lines.join('\n');
       final shortBody = [
@@ -262,16 +284,21 @@ class SirenAlertService {
     if (kIsWeb) return;
     try {
       await initialize();
-      const title = 'Your Booking is Confirmed!';
-      final body = '$trainerName accepted your $planName booking and is assigned to you.';
+      const title = 'Coach Assigned • Booking Confirmed';
+      final body = '$trainerName is confirmed for your $planName plan. View photo, call & chat anytime. ₹0 upfront.';
       final androidDetails = AndroidNotificationDetails(
-        updatesChannelId,
-        updatesChannelName,
-        channelDescription: updatesChannelDescription,
+        confirmedChannelId,
+        confirmedChannelName,
+        channelDescription: confirmedChannelDescription,
         importance: Importance.max,
         priority: Priority.max,
         playSound: true,
+        sound: const RawResourceAndroidNotificationSound(
+          confirmedSoundResourceName,
+        ),
+        audioAttributesUsage: AudioAttributesUsage.notification,
         enableVibration: true,
+        vibrationPattern: _confirmedVibrationPattern,
         visibility: NotificationVisibility.public,
         styleInformation: BigTextStyleInformation(
           body,
@@ -284,6 +311,7 @@ class SirenAlertService {
         presentAlert: true,
         presentBadge: true,
         presentSound: true,
+        sound: '$confirmedSoundResourceName.wav',
         interruptionLevel: InterruptionLevel.timeSensitive,
       );
       await _localNotifications.show(
@@ -311,17 +339,17 @@ class SirenAlertService {
     try {
       await initialize();
       final cleanSender = senderName.trim().isNotEmpty ? senderName.trim() : 'TRAIN Z';
-      final title = 'New message from $cleanSender';
+      final title = '$cleanSender • TRAIN Z';
       final body = messageText.trim().isNotEmpty ? messageText.trim() : 'Sent you a message';
       final androidDetails = AndroidNotificationDetails(
         updatesChannelId,
         updatesChannelName,
         channelDescription: updatesChannelDescription,
-        importance: Importance.high,
-        priority: Priority.high,
+        importance: Importance.max,
+        priority: Priority.max,
         playSound: true,
         enableVibration: true,
-        visibility: NotificationVisibility.private,
+        visibility: NotificationVisibility.public,
         styleInformation: BigTextStyleInformation(
           body,
           contentTitle: title,
@@ -347,6 +375,54 @@ class SirenAlertService {
       );
     } catch (e) {
       debugPrint('Chat notification notice: $e');
+    }
+  }
+
+  /// Shows a clean, expandable lock-screen notification for any TRAIN Z update
+  /// (e.g., trainer approved/rejected/changes requested/suspended by Admin).
+  Future<void> showUpdateNotification({
+    required String tag,
+    required String title,
+    required String body,
+    String? payload,
+  }) async {
+    if (kIsWeb) return;
+    try {
+      await initialize();
+      final androidDetails = AndroidNotificationDetails(
+        updatesChannelId,
+        updatesChannelName,
+        channelDescription: updatesChannelDescription,
+        importance: Importance.max,
+        priority: Priority.max,
+        playSound: true,
+        enableVibration: true,
+        visibility: NotificationVisibility.public,
+        styleInformation: BigTextStyleInformation(
+          body,
+          contentTitle: title,
+          summaryText: 'TRAIN Z',
+        ),
+        tag: tag,
+      );
+      const iosDetails = DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+        interruptionLevel: InterruptionLevel.timeSensitive,
+      );
+      await _localNotifications.show(
+        id: tag.hashCode & 0x7fffffff,
+        title: title,
+        body: body,
+        notificationDetails: NotificationDetails(
+          android: androidDetails,
+          iOS: iosDetails,
+        ),
+        payload: payload,
+      );
+    } catch (e) {
+      debugPrint('Update notification notice: $e');
     }
   }
 

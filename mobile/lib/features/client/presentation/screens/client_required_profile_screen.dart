@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
@@ -40,6 +41,7 @@ class _ClientRequiredProfileScreenState
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _ageController = TextEditingController();
+  final _phoneController = TextEditingController();
 
   final AuthService _authService = AuthService();
   final FirestoreService _firestoreService = FirestoreService();
@@ -65,6 +67,7 @@ class _ClientRequiredProfileScreenState
   void dispose() {
     _nameController.dispose();
     _ageController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -136,6 +139,11 @@ class _ClientRequiredProfileScreenState
         _ageController.text = existingAge.toString();
       }
 
+      final existingPhone = (user.phoneNumber ?? '').trim();
+      if (existingPhone.isNotEmpty) {
+        _phoneController.text = existingPhone;
+      }
+
       _selectedGender = user.gender;
       _genderLocked = user.gender != null;
 
@@ -198,6 +206,7 @@ class _ClientRequiredProfileScreenState
 
     final cleanName = Validators.sanitizeName(_nameController.text);
     final age = int.parse(_ageController.text.trim());
+    final cleanPhone = _phoneController.text.trim();
 
     setState(() => _isSaving = true);
     try {
@@ -208,6 +217,12 @@ class _ClientRequiredProfileScreenState
         gender: _selectedGender!,
         preferredWorkoutTime: _selectedWorkoutTime!.trim(),
       );
+      if (cleanPhone.isNotEmpty) {
+        await FirebaseFirestore.instance.collection('users').doc(uid).set({
+          'phoneNumber': cleanPhone,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
 
       if (!mounted) return;
       HapticFeedback.mediumImpact();
@@ -546,7 +561,7 @@ class _ClientRequiredProfileScreenState
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'GOOGLE VERIFIED',
+                                          'VERIFIED ACCOUNT',
                                           style: TextStyle(
                                             fontFamily: 'Outfit',
                                             fontSize:
@@ -649,6 +664,29 @@ class _ClientRequiredProfileScreenState
                                       label: 'Age *',
                                       hint: 'Enter your age (12 - 100)',
                                       icon: Iconsax.cake,
+                                      sf: sf,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextFormField(
+                                    controller: _phoneController,
+                                    keyboardType: TextInputType.phone,
+                                    textInputAction: TextInputAction.done,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                      LengthLimitingTextInputFormatter(10),
+                                    ],
+                                    validator: Validators.validatePhone,
+                                    style: TextStyle(
+                                      fontFamily: 'Outfit',
+                                      fontSize: (13.0 * sf).clamp(11.0, 15.0),
+                                      fontWeight: FontWeight.w500,
+                                      color: kDark,
+                                    ),
+                                    decoration: _fieldDecoration(
+                                      label: 'Contact Number *',
+                                      hint: '10-digit mobile number',
+                                      icon: Iconsax.call,
                                       sf: sf,
                                     ),
                                   ),

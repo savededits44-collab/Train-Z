@@ -1,7 +1,9 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/config/auth_config.dart';
 import '../../services/booking_service.dart';
 import '../../shared/models/booking_model.dart';
@@ -105,16 +107,51 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (!widget.showAppBar)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 14, 20, 10),
-              child: Text(
-                'My Bookings',
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: 22,
-                  fontWeight: FontWeight.w600,
-                  color: _kDark,
-                ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'My Bookings',
+                    style: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: _kDark,
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFBBF7D0)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Iconsax.shield_tick, size: 13.5, color: Color(0xFF047857)),
+                        SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Fixed plan payouts • Call & chat confirmed clients',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 10.8,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF065F46),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           Padding(
@@ -1288,9 +1325,34 @@ class _BookingDetailModalState extends State<_BookingDetailModal> {
     }
   }
 
-  void _callClient(String phone) {
+  Future<String?> _resolveClientPhone(BookingModel b) async {
+    final direct = (b.clientPhone ?? '').trim();
+    if (direct.isNotEmpty) return direct;
+    if (b.clientId.trim().isEmpty) return null;
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(b.clientId)
+          .get();
+      final u = snap.data() ?? const <String, dynamic>{};
+      final phone = (u['phoneNumber'] ?? u['phone'] ?? '').toString().trim();
+      if (phone.isNotEmpty) return phone;
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _callClient(String phone) async {
     HapticFeedback.mediumImpact();
-    Clipboard.setData(ClipboardData(text: phone));
+    final digits = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (digits.isNotEmpty) {
+      final uri = Uri(scheme: 'tel', path: digits);
+      try {
+        final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+        if (launched) return;
+      } catch (_) {}
+    }
+    await Clipboard.setData(ClipboardData(text: phone));
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -1365,11 +1427,36 @@ class _BookingDetailModalState extends State<_BookingDetailModal> {
                       ],
                     ),
                   ),
-                  if (b.hasClientPaid && b.clientPhone != null && b.clientPhone!.isNotEmpty)
-                    IconButton(
-                      icon: const Icon(Iconsax.call, color: _kDark, size: 20),
-                      tooltip: 'Call Client',
-                      onPressed: () => _callClient(b.clientPhone!),
+                  if (b.hasClientPaid || b.status == BookingStatus.confirmed)
+                    FutureBuilder<String?>(
+                      future: _resolveClientPhone(b),
+                      builder: (context, snap) {
+                        final phone = (snap.data ?? '').trim();
+                        if (phone.isEmpty) return const SizedBox.shrink();
+                        return ElevatedButton.icon(
+                          onPressed: () => _callClient(phone),
+                          icon: const Icon(Iconsax.call_calling, size: 15, color: Color(0xFFCCFF00)),
+                          label: const Text(
+                            'Call',
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _kDark,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                 ],
               ),

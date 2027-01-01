@@ -20,8 +20,6 @@ class TrainerApprovedScreen extends StatelessWidget {
     final h = MediaQuery.of(context).size.height;
     final hPad = (w * 0.072).clamp(18.0, 32.0);
 
-    final isAdvanced = profile.category == TrainerCategory.advancedTrainer;
-
     return Scaffold(
       backgroundColor: const Color(0xFFF9FAFB),
       body: SafeArea(
@@ -79,7 +77,7 @@ class TrainerApprovedScreen extends StatelessWidget {
                     const SizedBox(height: 8),
 
                     Text(
-                      'Welcome to Train Z. Your profile is live for both Fixed Plan requests and Direct Coach bookings.',
+                      'Welcome to Train Z. You are now live to receive fixed-plan booking requests from clients nearby.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontFamily: 'Outfit',
@@ -166,15 +164,8 @@ class TrainerApprovedScreen extends StatelessWidget {
                     ),
                     const Divider(height: 20, color: Color(0xFFF3F4F6)),
                     _buildFeatureLine(
-                      'Fixed Plan Broadcasts',
-                      'First Coach Wins Active',
-                    ),
-                    const Divider(height: 20, color: Color(0xFFF3F4F6)),
-                    _buildFeatureLine(
-                      'Direct Coach Bookings',
-                      isAdvanced
-                          ? 'Custom Plans & Flexible Rates'
-                          : '₹${profile.hourlyRate} / session · Fixed Plans',
+                      'Booking Mode',
+                      'Fixed Plans (Nearby Alerts)',
                     ),
                   ],
                 ),

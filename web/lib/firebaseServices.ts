@@ -243,11 +243,44 @@ const isFunctionsUnavailable = (err: unknown): boolean => {
   );
 };
 
+const triggerTrainerStatusPush = (
+  trainerId: string,
+  status: 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED' | 'SUSPENDED' | 'REACTIVATED',
+  reason: string
+) => {
+  if (typeof window === 'undefined' || !auth?.currentUser) return;
+  const apiBase =
+    (process.env.NEXT_PUBLIC_NOTIFY_API_BASE_URL || 'https://trainz-otp.vercel.app').replace(/\/+$/, '');
+  void (async () => {
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) return;
+      await fetch(`${apiBase}/api/notify-booking`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          type: 'TRAINER_STATUS',
+          trainerId,
+          status,
+          reason,
+        }),
+      });
+    } catch {
+      // Non-blocking: Firestore status update already succeeded
+    }
+  })();
+};
+
 const writeAdminTrainerStatusDirect = async (
   id: string,
   verificationStatus: 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED' | 'SUSPENDED',
   notes: string,
-  commissionRate?: number
+  commissionRate?: number,
+  notifyStatus?: 'APPROVED' | 'REJECTED' | 'CHANGES_REQUESTED' | 'SUSPENDED' | 'REACTIVATED'
 ) => {
   if (!db) throw new Error('Firestore not initialized.');
   const isoNow = new Date().toISOString();
@@ -333,6 +366,8 @@ const writeAdminTrainerStatusDirect = async (
       { merge: true }
     ),
   ]);
+
+  triggerTrainerStatusPush(id, notifyStatus || verificationStatus, notes);
 };
 
 export const approveTrainerInFirestore = async (
@@ -432,7 +467,9 @@ export const setTrainerSuspensionInFirestore = async (
   await writeAdminTrainerStatusDirect(
     id,
     action === 'SUSPEND' ? 'SUSPENDED' : 'APPROVED',
-    reason
+    reason,
+    undefined,
+    action === 'SUSPEND' ? 'SUSPENDED' : 'REACTIVATED'
   );
   return { cancelledRequests: 0, flaggedBookings: 0 };
 };

@@ -329,7 +329,7 @@ class _TrainerPackageManagementScreenState extends State<TrainerPackageManagemen
           const SizedBox(height: 12),
           Text(
             isAdvanced
-                ? 'Fixed Broadcasts + Custom Plans'
+                ? 'Fixed-Price Plans'
                 : 'One Clean Rate Structure',
             style: const TextStyle(
               fontFamily: 'Outfit',
@@ -341,8 +341,8 @@ class _TrainerPackageManagementScreenState extends State<TrainerPackageManagemen
           const SizedBox(height: 6),
           Text(
             isAdvanced
-                ? 'Receive Fixed Plan broadcasts alongside your Admin-approved custom packages for Direct bookings.'
-                : 'Earn transparently across all 6 platform plans for both live broadcasts and Direct Coach bookings (requested direct rate: ₹$rate/session).',
+                ? 'Receive Fixed Plan bookings from nearby clients with clear, upfront pricing.'
+                : 'Earn transparently across all platform fixed plans with upfront pricing (reference rate: ₹$rate/session).',
             style: TextStyle(
               fontFamily: 'Outfit',
               fontSize: 12,
