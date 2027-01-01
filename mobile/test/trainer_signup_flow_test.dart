@@ -124,26 +124,22 @@ void main() {
       expect(find.text('Your Specialties'), findsOneWidget);
       expect(find.text('Working Days'), findsOneWidget);
       expect(find.text('Working Hours'), findsOneWidget);
-      expect(find.text('Hybrid Pricing & Fixed Plans'), findsOneWidget);
+      expect(find.text('Fixed Plans'), findsOneWidget);
 
       final step2Fields = find.byType(TextFormField);
-      expect(step2Fields, findsNWidgets(2));
+      expect(step2Fields, findsOneWidget);
       await tester.enterText(step2Fields.at(0), 'Kalyani Nagar, Pune');
-      await tester.ensureVisible(find.text('₹700'));
-      await tester.tap(find.text('₹700'));
-      await tester.pumpAndSettle();
 
       await tester.ensureVisible(find.text('Review & Preview'));
       await tester.tap(find.text('Review & Preview'));
       await tester.pumpAndSettle();
 
-      // Step 3 visible (Hybrid Model Guide + Preview + Submit)
+      // Step 3 visible (Fixed Plans Guide + Preview + Submit)
       expect(find.text('Step 3 of 3'), findsOneWidget);
-      expect(find.text('TRAIN Z HYBRID MODEL'), findsOneWidget);
+      expect(find.text('HOW BOOKINGS WORK'), findsOneWidget);
       expect(find.text('CLIENT-FACING PREVIEW'), findsOneWidget);
       expect(find.text('Ayan Shaikh'), findsOneWidget);
       expect(find.text('Kalyani Nagar, Pune'), findsOneWidget);
-      expect(find.text('₹700 / session req.'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       if (AuthConfig.googleOnlyMode) {

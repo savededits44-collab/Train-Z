@@ -706,7 +706,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen>
                       ),
                       const SizedBox(width: 7),
                       Text(
-                        '1-ON-1 PRIVATE COACHING',
+                        'EK NUMBER • 1-ON-1 COACHING',
                         style: TextStyle(
                           fontFamily: 'Outfit',
                           fontSize: 10,
@@ -804,12 +804,12 @@ class _ClientHomeScreenState extends State<ClientHomeScreen>
                   .reduce((a, b) => a > b ? a : b);
 
               String planOutcomeHeadline(TrainingPlanModel p) {
-                if (p.validityDays <= 1) return 'TRY ZERO-COMMITMENT';
-                if (p.validityDays <= 3) return 'EXPERIENCE THE METHOD';
-                if (p.validityDays <= 7) return 'BUILD YOUR FIRST HABIT';
-                if (p.validityDays <= 30) return 'MOST CHOSEN • BEST VALUE';
-                if (p.validityDays <= 90) return 'VISIBLE TRANSFORMATION';
-                return 'PEAK LIFESTYLE COMMITMENT';
+                if (p.validityDays <= 1) return 'TRIAL SCENE • ZERO RISK';
+                if (p.validityDays <= 3) return 'START HO JA • 3 DAYS';
+                if (p.validityDays <= 7) return 'JHAKAS 7-DAY RESET';
+                if (p.validityDays <= 30) return 'KADAK • BEST VALUE';
+                if (p.validityDays <= 90) return 'BHAARI TRANSFORMATION';
+                return 'VISHAY KHATAM • PEAK FORM';
               }
 
               String planAudienceHint(TrainingPlanModel p) {

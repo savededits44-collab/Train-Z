@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "510693119124-2tdd91a3dfj8b7ar36rt4o39a57cqisf.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.trainz.app",
+            "certificate_hash": "55db02898c4176d597ecf8ead54fd5bb16c38839"
+          }
+        },
+        {
           "client_id": "510693119124-fpo7c67r0a1041rr6dgj4hura4aq2fo6.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

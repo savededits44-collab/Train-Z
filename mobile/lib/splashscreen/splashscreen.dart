@@ -9,7 +9,6 @@ import '../features/client/presentation/screens/client_home_screen.dart';
 import '../features/client/presentation/screens/client_required_profile_screen.dart';
 import '../features/client/presentation/screens/workout_location_screen.dart';
 import '../features/trainer/presentation/screens/trainer_email_verification_screen.dart';
-import '../features/trainer/presentation/screens/trainer_pending_approval_screen.dart';
 import '../features/trainer/presentation/screens/trainer_rejected_screen.dart';
 import '../routing/auth_entry.dart';
 import '../screens/trainer/trainer_dashboard.dart';
@@ -180,7 +179,7 @@ class _SplashScreenState extends State<SplashScreen>
             await _fetchTrainerProfileWithCacheFallback(refreshedUser.uid);
         if (prof == null ||
             prof.verificationStatus == TrainerVerificationStatus.pending) {
-          return (_) => const TrainerPendingApprovalScreen();
+          return (_) => const TrainerDashboard();
         } else if (prof.verificationStatus ==
             TrainerVerificationStatus.rejected) {
           return (_) => TrainerRejectedScreen(profile: prof);

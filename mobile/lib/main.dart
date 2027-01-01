@@ -68,7 +68,7 @@ class TrainusproApp extends StatelessWidget {
       navigatorKey: PushNotificationService.navigatorKey,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
-      themeMode: ThemeMode.system,
+      themeMode: ThemeMode.light,
       scrollBehavior: const _SmoothScrollBehavior(),
       builder: (context, child) {
         final isDark = Theme.of(context).brightness == Brightness.dark;

@@ -4,6 +4,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../../../core/config/auth_config.dart';
 import '../../../../routing/auth_entry.dart';
 import '../../../../services/trainer_profile_service.dart';
+import '../../../../screens/trainer/trainer_dashboard.dart';
 import '../../../../shared/models/trainer_profile_model.dart';
 import '../../../../widgets/app_widgets.dart';
 import '../../../../widgets/apple_motion.dart';
@@ -388,6 +389,35 @@ class _TrainerPendingApprovalScreenState
                     label: 'Check Approval Status',
                     loading: _isRefreshing,
                     onTap: _refreshStatus,
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: OutlinedButton(
+                  onPressed: () {
+                    Navigator.of(context).pushReplacement(
+                      appleRoute(const TrainerDashboard()),
+                    );
+                  },
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Color(0xFFD1D5DB)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: const Text(
+                    'Explore App While Waiting',
+                    style: TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: kDark,
+                    ),
                   ),
                 ),
               ),

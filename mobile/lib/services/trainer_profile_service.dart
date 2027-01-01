@@ -647,6 +647,7 @@ class TrainerProfileService extends ChangeNotifier {
         'phoneNumber': _mobileNumber,
         'gender': _gender?.toFirestore(),
         'dateOfBirth': _dateOfBirth,
+        'experienceYears': _experienceYears,
         if (_photoUrl != null) 'photoUrl': _photoUrl,
         if (submitForReview) 'onboarded': true,
         'updatedAt': FieldValue.serverTimestamp(),

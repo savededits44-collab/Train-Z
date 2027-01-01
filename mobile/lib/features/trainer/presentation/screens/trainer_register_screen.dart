@@ -16,7 +16,7 @@ import '../../../../widgets/luxury_google_auth_widgets.dart';
 import '../../controllers/trainer_auth_controller.dart';
 import 'trainer_category_selection_screen.dart';
 import 'trainer_login_screen.dart';
-import 'trainer_pending_approval_screen.dart';
+import '../../../../screens/trainer/trainer_dashboard.dart';
 
 class TrainerRegisterScreen extends StatefulWidget {
   final bool fromUnifiedGetIn;
@@ -375,7 +375,7 @@ class _TrainerRegisterScreenState extends State<TrainerRegisterScreen> {
 
     if (success) {
       Navigator.of(context).pushAndRemoveUntil(
-        appleRoute(const TrainerPendingApprovalScreen()),
+        appleRoute(const TrainerDashboard()),
         (route) => false,
       );
     } else if (_trainerAuthController.errorMessage != null) {

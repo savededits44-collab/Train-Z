@@ -137,7 +137,7 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
                         SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            'Fixed plan payouts • Call & chat confirmed clients',
+                            'Pakka payout • Call & chat your squad',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -161,7 +161,7 @@ class _TrainerBookingsScreenState extends State<TrainerBookingsScreen> with Sing
               style: const TextStyle(fontFamily: 'Outfit', color: _kDark, fontSize: 13),
               onChanged: (val) => setState(() => _searchQuery = val),
               decoration: InputDecoration(
-                hintText: 'Search by client, plan, or booking ID...',
+                hintText: 'Client, plan ya booking ID dhoondo...',
                 hintStyle: const TextStyle(
                   fontFamily: 'Outfit',
                   fontSize: 12.5,

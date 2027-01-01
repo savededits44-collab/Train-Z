@@ -22,7 +22,6 @@ const Color _kCardBg = Colors.white;
 const Color _kCardSubBg = Color(0xFFF3F4F6);
 const Color _kGrey = Color(0xFF6B7280);
 const Color _kBorder = Color(0xFFE5E7EB);
-const Color _kDanger = Color(0xFFEF4444);
 
 /// Dedicated Trainer Settings & Account Management Screen
 class TrainerSettingsScreen extends StatefulWidget {
@@ -209,12 +208,12 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
           _buildSectionHeader('Account & Security'),
           _buildSettingsGroup([
             _SettingsTile(
-              icon: Iconsax.lock,
-              title: 'Account & Security',
-              subtitle: 'Google sign-in, email status & active sessions',
+              icon: Iconsax.trash,
+              title: 'Delete Account',
+              subtitle: 'Deactivate profile and request closure of coaching account',
               onTap: () {
                 Navigator.of(context).push(
-                  appleRoute(const TrainerAccountSecurityScreen()),
+                  appleRoute(TrainerAccountDeletionScreen(trainerId: _trainerId)),
                 );
               },
             ),
@@ -299,23 +298,23 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
 
           const SizedBox(height: 16),
 
-          // ── Section 5: Danger Zone (Account Deletion) ────────
+          // ── Section 5: Account & Security ───────────────────
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFFEE2E2)),
+              border: Border.all(color: const Color(0xFFE5E7EB)),
             ),
             child: Row(
               children: [
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: const BoxDecoration(
-                    color: Color(0xFFFEE2E2),
+                    color: Color(0xFFF3F4F6),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Iconsax.trash, color: _kDanger, size: 18),
+                  child: const Icon(Iconsax.lock, color: _kDark, size: 18),
                 ),
                 const SizedBox(width: 12),
                 const Expanded(
@@ -323,17 +322,17 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Delete Account',
+                        'Account & Security',
                         style: TextStyle(
                           fontFamily: 'Outfit',
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
-                          color: _kDanger,
+                          color: _kDark,
                         ),
                       ),
                       SizedBox(height: 2),
                       Text(
-                        'Deactivate profile and request closure of coaching account',
+                        'Google sign-in, email status & active sessions',
                         style: TextStyle(fontFamily: 'Outfit', fontSize: 11, color: _kGrey),
                       ),
                     ],
@@ -342,15 +341,15 @@ class _TrainerSettingsScreenState extends State<TrainerSettingsScreen> {
                 TextButton(
                   onPressed: () {
                     Navigator.of(context).push(
-                      appleRoute(TrainerAccountDeletionScreen(trainerId: _trainerId)),
+                      appleRoute(const TrainerAccountSecurityScreen()),
                     );
                   },
                   child: const Text(
-                    'Delete',
+                    'Open',
                     style: TextStyle(
                       fontFamily: 'Outfit',
-                      color: _kDanger,
-                      fontWeight: FontWeight.w500,
+                      color: _kDark,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),

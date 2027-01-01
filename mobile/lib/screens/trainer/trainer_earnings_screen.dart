@@ -31,6 +31,7 @@ class _TrainerEarningsScreenState extends State<TrainerEarningsScreen> with Sing
   DateRangeFilter _dateRange = DateRangeFilter.allTime;
   TrainerPayoutStatus? _selectedStatus;
   String _searchQuery = '';
+  bool _showFilters = false;
   bool _isLoading = true;
   TrainerEarningsSummaryModel _summary = const TrainerEarningsSummaryModel();
 
@@ -185,80 +186,246 @@ class _TrainerEarningsScreenState extends State<TrainerEarningsScreen> with Sing
                   ),
                   const SizedBox(height: 8),
 
-                  // Search Bar
-                  TextField(
-                    controller: _searchCtrl,
-                    style: const TextStyle(fontFamily: 'Outfit', color: _kDark, fontSize: 13),
-                    onChanged: (val) => setState(() => _searchQuery = val),
-                    decoration: InputDecoration(
-                      hintText: 'Search by client, package, or reference...',
-                      hintStyle: TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: 12.5,
-                        color: _kGrey,
+                  // Search Bar + Single Filter Toggle Button
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _searchCtrl,
+                          style: const TextStyle(fontFamily: 'Outfit', color: _kDark, fontSize: 13),
+                          onChanged: (val) => setState(() => _searchQuery = val),
+                          decoration: InputDecoration(
+                            hintText: 'Search client, package, or ID...',
+                            hintStyle: const TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 12.5,
+                              color: _kGrey,
+                            ),
+                            prefixIcon: const Icon(Iconsax.search_normal, color: _kDark, size: 18),
+                            suffixIcon: _searchQuery.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear, color: _kGrey, size: 16),
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      setState(() => _searchQuery = '');
+                                    },
+                                  )
+                                : null,
+                            filled: true,
+                            fillColor: Colors.white,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(color: _kBorder),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(color: _kBorder),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(color: _kDark),
+                            ),
+                          ),
+                        ),
                       ),
-                      prefixIcon: const Icon(Iconsax.search_normal, color: _kDark, size: 18),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear, color: _kGrey, size: 16),
-                              onPressed: () {
-                                _searchCtrl.clear();
-                                setState(() => _searchQuery = '');
-                              },
-                            )
-                          : null,
-                      filled: true,
-                      fillColor: Colors.white,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: _kBorder),
+                      const SizedBox(width: 10),
+                      Builder(
+                        builder: (context) {
+                          final activeCount =
+                              (_dateRange != DateRangeFilter.allTime ? 1 : 0) +
+                              (_selectedStatus != null ? 1 : 0);
+                          final isHighlighted = _showFilters || activeCount > 0;
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => setState(() => _showFilters = !_showFilters),
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 200),
+                                  width: 46,
+                                  height: 46,
+                                  decoration: BoxDecoration(
+                                    color: isHighlighted ? _kDark : Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: isHighlighted ? _kDark : _kBorder,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    Iconsax.setting_4,
+                                    size: 19,
+                                    color: isHighlighted
+                                        ? const Color(0xFFB2FF59)
+                                        : _kDark,
+                                  ),
+                                ),
+                                if (activeCount > 0)
+                                  Positioned(
+                                    top: -4,
+                                    right: -4,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                        vertical: 1.5,
+                                      ),
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFF15803D),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Text(
+                                        '$activeCount',
+                                        style: const TextStyle(
+                                          fontFamily: 'Outfit',
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: _kBorder),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: _kDark),
-                      ),
-                    ),
+                    ],
                   ),
-                  const SizedBox(height: 10),
 
-                  // Date Range Filter Chips
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _dateFilterChip('All Time', DateRangeFilter.allTime),
-                        const SizedBox(width: 8),
-                        _dateFilterChip('This Month', DateRangeFilter.thisMonth),
-                        const SizedBox(width: 8),
-                        _dateFilterChip('Last 30 Days', DateRangeFilter.last30Days),
-                        const SizedBox(width: 8),
-                        _dateFilterChip('Last 90 Days', DateRangeFilter.last90Days),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-
-                  // Payout Status Filter Chips
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _statusFilterChip('All Statuses', null),
-                        const SizedBox(width: 8),
-                        _statusFilterChip('Eligible for Payout', TrainerPayoutStatus.eligibleForPayout),
-                        const SizedBox(width: 8),
-                        _statusFilterChip('Payout Pending', TrainerPayoutStatus.payoutPending),
-                        const SizedBox(width: 8),
-                        _statusFilterChip('Paid', TrainerPayoutStatus.paid),
-                        const SizedBox(width: 8),
-                        _statusFilterChip('Refunded', TrainerPayoutStatus.refunded),
-                      ],
-                    ),
+                  // Slide-down Compact Filter Card
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topCenter,
+                    child: _showFilters
+                        ? Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(top: 10),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: _kBorder),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.04),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Text(
+                                      'Filter History',
+                                      style: TextStyle(
+                                        fontFamily: 'Outfit',
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: _kDark,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    if (_dateRange != DateRangeFilter.allTime ||
+                                        _selectedStatus != null)
+                                      TextButton(
+                                        onPressed: () {
+                                          setState(() {
+                                            _dateRange = DateRangeFilter.allTime;
+                                            _selectedStatus = null;
+                                          });
+                                        },
+                                        style: TextButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                        ),
+                                        child: const Text(
+                                          'Reset',
+                                          style: TextStyle(
+                                            fontFamily: 'Outfit',
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: Color(0xFFDC2626),
+                                          ),
+                                        ),
+                                      ),
+                                    const SizedBox(width: 6),
+                                    TextButton(
+                                      onPressed: () => setState(() => _showFilters = false),
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text(
+                                        'Done',
+                                        style: TextStyle(
+                                          fontFamily: 'Outfit',
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: _kDark,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                const Text(
+                                  'DATE RANGE',
+                                  style: TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: _kGrey,
+                                    letterSpacing: 0.7,
+                                  ),
+                                ),
+                                const SizedBox(height: 7),
+                                Wrap(
+                                  spacing: 7,
+                                  runSpacing: 7,
+                                  children: [
+                                    _dateFilterChip('All Time', DateRangeFilter.allTime),
+                                    _dateFilterChip('This Month', DateRangeFilter.thisMonth),
+                                    _dateFilterChip('Last 30 Days', DateRangeFilter.last30Days),
+                                    _dateFilterChip('Last 90 Days', DateRangeFilter.last90Days),
+                                  ],
+                                ),
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 11),
+                                  child: Divider(height: 1, color: Color(0xFFF3F4F6)),
+                                ),
+                                const Text(
+                                  'PAYOUT STATUS',
+                                  style: TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: _kGrey,
+                                    letterSpacing: 0.7,
+                                  ),
+                                ),
+                                const SizedBox(height: 7),
+                                Wrap(
+                                  spacing: 7,
+                                  runSpacing: 7,
+                                  children: [
+                                    _statusFilterChip('All Statuses', null),
+                                    _statusFilterChip('Eligible for Payout', TrainerPayoutStatus.eligibleForPayout),
+                                    _statusFilterChip('Payout Pending', TrainerPayoutStatus.payoutPending),
+                                    _statusFilterChip('Paid', TrainerPayoutStatus.paid),
+                                    _statusFilterChip('Refunded', TrainerPayoutStatus.refunded),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                   const SizedBox(height: 14),
                 ],

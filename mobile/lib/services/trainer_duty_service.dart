@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/firestore_collections.dart';
+import 'siren_alert_service.dart';
 
 /// Manages Ola/Uber-style **ON DUTY / OFF DUTY** state for approved trainers.
 ///
@@ -23,6 +24,7 @@ class TrainerDutyService extends ChangeNotifier {
       'Shows when you are ON DUTY and actively listening for incoming bookings.';
   static const int _dutyNotificationId = 990101;
   static const String _prefsKeyPrefix = 'trainer_on_duty_';
+  static const String _lastDutyKey = 'trainer_last_on_duty_v1';
   static const String _promptShownKey = 'trainer_duty_perm_prompted_v1';
 
   final FlutterLocalNotificationsPlugin _localNotifications =
@@ -54,6 +56,7 @@ class TrainerDutyService extends ChangeNotifier {
         _isOnDuty = true;
         await prefs.setBool('$_prefsKeyPrefix$cleaned', true);
       }
+      await prefs.setBool(_lastDutyKey, _isOnDuty);
       notifyListeners();
     } catch (e) {
       debugPrint('TrainerDutyService prefs notice: $e');
@@ -78,6 +81,9 @@ class TrainerDutyService extends ChangeNotifier {
     try {
       if (onDuty) {
         await requestBackgroundAlertPermissions();
+      } else {
+        // Immediately silence any active booking siren when trainer goes OFF DUTY
+        await SirenAlertService.instance.stopSiren();
       }
 
       _activeTrainerId = cleaned;
@@ -86,6 +92,7 @@ class TrainerDutyService extends ChangeNotifier {
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setBool('$_prefsKeyPrefix$cleaned', onDuty);
+        await prefs.setBool(_lastDutyKey, onDuty);
       } catch (_) {}
 
       await _syncDutyNotification();
@@ -216,16 +223,32 @@ class TrainerDutyService extends ChangeNotifier {
     }
   }
 
-  /// Clears persistent duty notification on logout.
+  /// Clears persistent duty notification and silences any active alarm on logout.
   Future<void> clearOnLogout() async {
     _isOnDuty = false;
     _initialized = false;
     _activeTrainerId = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_lastDutyKey, false);
+    } catch (_) {}
     if (!kIsWeb) {
       try {
+        await SirenAlertService.instance.stopSiren();
         await _localNotifications.cancel(id: _dutyNotificationId);
       } catch (_) {}
     }
     notifyListeners();
+  }
+
+  /// Fast local check used by headless FCM background isolates before ringing
+  /// a booking siren when the app is completely closed.
+  static Future<bool> isLastKnownOnDuty() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_lastDutyKey) ?? true;
+    } catch (_) {
+      return true;
+    }
   }
 }

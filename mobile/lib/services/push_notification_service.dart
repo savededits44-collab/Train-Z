@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import '../core/constants/firestore_collections.dart';
@@ -24,15 +25,26 @@ import '../screens/trainer/trainer_reviews_screen.dart';
 import '../shared/models/conversation_model.dart';
 import 'firestore_service.dart';
 import 'siren_alert_service.dart';
+import 'trainer_duty_service.dart';
 
 /// Top-level background message handler for FCM.
 /// Must be outside of any class and annotated with @pragma('vm:entry-point').
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  try {
+    WidgetsFlutterBinding.ensureInitialized();
+    await Firebase.initializeApp();
+  } catch (_) {}
   debugPrint('FCM background message received: ${message.messageId} - ${message.data}');
   final data = message.data;
   final type = (data['type'] ?? '').toString().toUpperCase();
   if (type == 'INSTANT_BOOKING_ALERT') {
+    // Respect OFF DUTY even for an in-flight push arriving right after toggle
+    final onDuty = await TrainerDutyService.isLastKnownOnDuty();
+    if (!onDuty) {
+      debugPrint('Trainer is OFF DUTY locally — skipping background booking siren.');
+      return;
+    }
     await SirenAlertService.instance.showBackgroundSirenNotification(
       bookingId: (data['bookingId'] ?? '').toString(),
       area: (data['area'] ?? '').toString(),

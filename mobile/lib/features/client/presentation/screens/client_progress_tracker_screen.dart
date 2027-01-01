@@ -297,7 +297,7 @@ class _ClientProgressTrackerScreenState
                     SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        'Consistency builds results • Tap + after each session',
+                        'Full kadak consistency • Har rep ek number!',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -511,7 +511,7 @@ class _ClientProgressTrackerScreenState
                                     ),
                                   ),
                                   Text(
-                                    '$total/$total sessions completed',
+                                    '$total/$total done — Vishay khatam, boss!',
                                     style: const TextStyle(
                                       fontFamily: 'Outfit',
                                       fontSize: 12,

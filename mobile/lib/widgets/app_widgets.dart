@@ -96,6 +96,7 @@ class AppTextField extends StatelessWidget {
       maxLines: obscure ? 1 : maxLines,
       keyboardType: keyboardType,
       validator: validator,
+      cursorColor: textColor,
       style: TextStyle(
         fontFamily: 'Outfit',
         fontSize: fontSize,

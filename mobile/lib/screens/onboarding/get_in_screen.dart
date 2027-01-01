@@ -5,7 +5,6 @@ import '../../core/config/auth_config.dart';
 import '../../features/client/presentation/screens/client_home_screen.dart';
 import '../../features/client/presentation/screens/client_required_profile_screen.dart';
 import '../../features/client/presentation/screens/workout_location_screen.dart';
-import '../../features/trainer/presentation/screens/trainer_pending_approval_screen.dart';
 import '../../features/trainer/presentation/screens/trainer_register_screen.dart';
 import '../../features/trainer/presentation/screens/trainer_rejected_screen.dart';
 import '../../services/auth_service.dart';
@@ -280,7 +279,7 @@ class _GetInScreenState extends State<GetInScreen> {
 
       case UnifiedAuthNextStep.trainerPendingApproval:
         Navigator.of(context).pushAndRemoveUntil(
-          appleRoute(const TrainerPendingApprovalScreen()),
+          appleRoute(const TrainerDashboard()),
           (route) => false,
         );
         break;

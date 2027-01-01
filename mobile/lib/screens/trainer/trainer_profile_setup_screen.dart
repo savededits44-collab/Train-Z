@@ -166,7 +166,11 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
     _phoneController = TextEditingController(text: service.mobileNumber ?? '');
     _bioController = TextEditingController(text: service.bio ?? '');
     _experienceController = TextEditingController(
-      text: service.experienceYears > 0 ? service.experienceYears.toString() : '',
+      text: service.experienceYears > 0
+          ? (service.experienceYears % 1 == 0
+              ? service.experienceYears.toInt().toString()
+              : service.experienceYears.toString())
+          : '',
     );
     _professionalExperienceController = TextEditingController(
       text: service.professionalExperience ?? '',
@@ -278,8 +282,20 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
 
   // ── Completion Calculation ──
 
+  double _parseExperienceYears(String raw) {
+    final normalized = raw.trim().replaceAll(',', '.');
+    final direct = double.tryParse(normalized);
+    if (direct != null && direct >= 0) return direct;
+    final match = RegExp(r'\d+(?:\.\d+)?').firstMatch(normalized);
+    if (match != null) {
+      final extracted = double.tryParse(match.group(0)!);
+      if (extracted != null && extracted >= 0) return extracted;
+    }
+    return TrainerProfileService.instance.experienceYears;
+  }
+
   TrainerProfileCompletion _evaluateCompletion() {
-    final exp = double.tryParse(_experienceController.text.trim()) ?? 0.0;
+    final exp = _parseExperienceYears(_experienceController.text);
     final dobStr = _selectedDob != null
         ? '${_selectedDob!.year}-${_selectedDob!.month.toString().padLeft(2, '0')}-${_selectedDob!.day.toString().padLeft(2, '0')}'
         : null;
@@ -522,7 +538,7 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
     HapticFeedback.lightImpact();
 
     try {
-      final exp = double.tryParse(_experienceController.text.trim()) ?? 0.0;
+      final exp = _parseExperienceYears(_experienceController.text);
       final dobStr = _selectedDob != null
           ? '${_selectedDob!.year}-${_selectedDob!.month.toString().padLeft(2, '0')}-${_selectedDob!.day.toString().padLeft(2, '0')}'
           : null;
@@ -702,7 +718,7 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
     HapticFeedback.mediumImpact();
 
     try {
-      final exp = double.tryParse(_experienceController.text.trim()) ?? 0.0;
+      final exp = _parseExperienceYears(_experienceController.text);
       final dobStr = _selectedDob != null
           ? '${_selectedDob!.year}-${_selectedDob!.month.toString().padLeft(2, '0')}-${_selectedDob!.day.toString().padLeft(2, '0')}'
           : '';
@@ -1114,9 +1130,11 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
                       const SizedBox(height: 8),
                       TextField(
                         controller: _primaryGymNameController,
-                        style: const TextStyle(fontFamily: 'Outfit', fontSize: 12.5),
+                        cursorColor: kDark,
+                        style: const TextStyle(fontFamily: 'Outfit', fontSize: 12.5, color: kDark),
                         decoration: InputDecoration(
                           hintText: 'Primary Gym Name (e.g. Gold\'s Gym Kalyani Nagar)',
+                          hintStyle: const TextStyle(fontFamily: 'Outfit', fontSize: 12, color: Color(0xFF9CA3AF)),
                           filled: true,
                           fillColor: Colors.white,
                           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1126,9 +1144,11 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
                       const SizedBox(height: 8),
                       TextField(
                         controller: _primaryGymAddressController,
-                        style: const TextStyle(fontFamily: 'Outfit', fontSize: 12.5),
+                        cursorColor: kDark,
+                        style: const TextStyle(fontFamily: 'Outfit', fontSize: 12.5, color: kDark),
                         decoration: InputDecoration(
                           hintText: 'Primary Gym Address & Locality',
+                          hintStyle: const TextStyle(fontFamily: 'Outfit', fontSize: 12, color: Color(0xFF9CA3AF)),
                           filled: true,
                           fillColor: Colors.white,
                           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1177,9 +1197,11 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
                           Expanded(
                             child: TextField(
                               controller: _newOtherLocationController,
-                              style: const TextStyle(fontFamily: 'Outfit', fontSize: 12.5),
+                              cursorColor: kDark,
+                              style: const TextStyle(fontFamily: 'Outfit', fontSize: 12.5, color: kDark),
                               decoration: InputDecoration(
                                 hintText: 'e.g. Gold\'s Gym Kalyani Nagar, Cult.fit',
+                                hintStyle: const TextStyle(fontFamily: 'Outfit', fontSize: 12, color: Color(0xFF9CA3AF)),
                                 filled: true,
                                 fillColor: Colors.white,
                                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1263,9 +1285,11 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
                           Expanded(
                             child: TextField(
                               controller: _newAreaController,
-                              style: const TextStyle(fontFamily: 'Outfit', fontSize: 12.5),
+                              cursorColor: kDark,
+                              style: const TextStyle(fontFamily: 'Outfit', fontSize: 12.5, color: kDark),
                               decoration: InputDecoration(
                                 hintText: 'Enter locality (e.g. Koregaon Park, Baner, Indiranagar)',
+                                hintStyle: const TextStyle(fontFamily: 'Outfit', fontSize: 12, color: Color(0xFF9CA3AF)),
                                 filled: true,
                                 fillColor: Colors.white,
                                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

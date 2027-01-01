@@ -212,10 +212,6 @@ class _TrainerDashboardState extends State<TrainerDashboard>
           return TrainerOnboardingStatusScreen(trainerId: uid);
         }
 
-        if (profileService.isPendingApproval) {
-          return const TrainerPendingApprovalScreen();
-        }
-
         if (profileService.isRejected) {
           return TrainerRejectedScreen(
             profile: profileService.toModel(uid: uid),
@@ -503,7 +499,7 @@ class _TrainerHomeTab extends StatelessWidget {
                           _buildCoachAvatar(
                             profileService,
                             trainerName,
-                            (26.0 * sf).clamp(22.0, 30.0),
+                            (22.0 * sf).clamp(20.0, 26.0),
                           ),
                           Positioned(
                             bottom: 0,
@@ -520,7 +516,7 @@ class _TrainerHomeTab extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -529,7 +525,7 @@ class _TrainerHomeTab extends StatelessWidget {
                             '${_trainerGreeting()},',
                             style: TextStyle(
                               fontFamily: 'Outfit',
-                              fontSize: (11.5 * sf).clamp(10.5, 13.0),
+                              fontSize: (11.0 * sf).clamp(10.0, 12.5),
                               color: const Color(0xFF71717A),
                               fontWeight: FontWeight.w500,
                             ),
@@ -539,51 +535,144 @@ class _TrainerHomeTab extends StatelessWidget {
                               Flexible(
                                 child: Text(
                                   trainerName,
+                                  maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontFamily: 'Outfit',
-                                    fontSize: (20.0 * sf).clamp(17.0, 24.0),
+                                    fontSize: (18.0 * sf).clamp(15.5, 21.0),
                                     fontWeight: FontWeight.w700,
                                     color: kDark,
                                     letterSpacing: -0.3,
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 4),
                               const Icon(
                                 Icons.verified_rounded,
-                                size: 16,
+                                size: 15,
                                 color: Color(0xFF15803D),
                               ),
-                              if (isAdvanced) ...[
-                                const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: kDark,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: const Text(
-                                    'PRO',
-                                    style: TextStyle(
-                                      fontFamily: 'Outfit',
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w700,
-                                      color: kLime,
-                                      letterSpacing: 0.6,
-                                    ),
-                                  ),
-                                ),
-                              ],
                             ],
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(width: 8),
+                    if (effectiveUid.isNotEmpty) ...[
+                      ListenableBuilder(
+                        listenable: TrainerDutyService.instance,
+                        builder: (context, _) {
+                          final duty = TrainerDutyService.instance;
+                          final isPending =
+                              TrainerProfileService.instance.isPendingApproval;
+                          final onDuty = !isPending && duty.isOnDuty;
+                          return Tooltip(
+                            message: isPending
+                                ? 'Unlocks after Admin approval'
+                                : onDuty
+                                    ? 'ON DUTY — tap to go off duty'
+                                    : 'OFF DUTY — tap to go on duty',
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: (isPending || duty.isToggling)
+                                  ? () {
+                                      if (isPending) {
+                                        HapticFeedback.lightImpact();
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'Pending approval — ON DUTY Admin verification ke baad khulega, tension mat lo!',
+                                              style: TextStyle(
+                                                fontFamily: 'Outfit',
+                                              ),
+                                            ),
+                                            backgroundColor: kDark,
+                                            behavior: SnackBarBehavior.floating,
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  : () async {
+                                      HapticFeedback.mediumImpact();
+                                      await duty.setOnDuty(
+                                        trainerId: effectiveUid,
+                                        onDuty: !onDuty,
+                                      );
+                                    },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                height: 34,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 13,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: onDuty ? kDark : Colors.white,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: onDuty
+                                        ? kDark
+                                        : const Color(0xFFE5E7EB),
+                                    width: 1,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: onDuty ? 0.14 : 0.04,
+                                      ),
+                                      blurRadius: onDuty ? 10 : 6,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    AnimatedContainer(
+                                      duration: const Duration(milliseconds: 220),
+                                      width: 7,
+                                      height: 7,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: onDuty
+                                            ? kLime
+                                            : isPending
+                                                ? const Color(0xFFF59E0B)
+                                                : const Color(0xFF9CA3AF),
+                                        boxShadow: onDuty
+                                            ? [
+                                                BoxShadow(
+                                                  color: kLime.withValues(alpha: 0.6),
+                                                  blurRadius: 6,
+                                                  spreadRadius: 1,
+                                                ),
+                                              ]
+                                            : null,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Text(
+                                      onDuty ? 'ON' : 'OFF',
+                                      style: TextStyle(
+                                        fontFamily: 'Outfit',
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.9,
+                                        color: onDuty
+                                            ? Colors.white
+                                            : const Color(0xFF374151),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     StreamBuilder<List<NotificationModel>>(
                       stream: nService.streamNotificationsForTrainer(effectiveUid),
                       builder: (context, notifSnap) {
@@ -655,160 +744,61 @@ class _TrainerHomeTab extends StatelessWidget {
                   ],
                 ),
 
-                // ── 1b. Ola/Uber-style ON DUTY / OFF DUTY Toggle ──
-                if (effectiveUid.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  ListenableBuilder(
-                    listenable: TrainerDutyService.instance,
-                    builder: (context, _) {
-                      final duty = TrainerDutyService.instance;
-                      final onDuty = duty.isOnDuty;
-                      return AnimatedContainer(
-                        duration: const Duration(milliseconds: 260),
-                        curve: kAppleCurve,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 14,
-                        ),
-                        decoration: BoxDecoration(
-                          color: onDuty ? const Color(0xFF111318) : Colors.white,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                            color: onDuty
-                                ? kLime.withValues(alpha: 0.45)
-                                : const Color(0xFFE5E7EB),
-                            width: onDuty ? 1.4 : 1.0,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: onDuty
-                                  ? kLime.withValues(alpha: 0.10)
-                                  : Colors.black.withValues(alpha: 0.03),
-                              blurRadius: 16,
-                              offset: const Offset(0, 5),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: onDuty
-                                    ? kLime.withValues(alpha: 0.16)
-                                    : const Color(0xFFF3F4F6),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                onDuty ? Iconsax.radar_2 : Iconsax.moon,
-                                size: 20,
-                                color: onDuty ? kLime : kGrey,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Container(
-                                        width: 8,
-                                        height: 8,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: onDuty
-                                              ? const Color(0xFF22C55E)
-                                              : const Color(0xFF9CA3AF),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Flexible(
-                                        child: Text(
-                                          onDuty ? 'ON DUTY' : 'OFF DUTY',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontFamily: 'Outfit',
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: 0.6,
-                                            color: onDuty ? Colors.white : kDark,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    onDuty
-                                        ? 'Online • Receiving nearby fixed-plan alerts'
-                                        : 'Offline • Go ON DUTY to accept bookings',
-                                    style: TextStyle(
-                                      fontFamily: 'Outfit',
-                                      fontSize: 11.5,
-                                      color: onDuty ? Colors.white70 : kGrey,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Switch.adaptive(
-                              value: onDuty,
-                              activeThumbColor: kDark,
-                              activeTrackColor: kLime,
-                              inactiveThumbColor: Colors.white,
-                              inactiveTrackColor: const Color(0xFFD1D5DB),
-                              onChanged: duty.isToggling
-                                  ? null
-                                  : (val) async {
-                                      HapticFeedback.mediumImpact();
-                                      await duty.setOnDuty(
-                                        trainerId: effectiveUid,
-                                        onDuty: val,
-                                      );
-                                    },
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF0FDF4),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFBBF7D0)),
+                // ── 1a. Compact Pending Approval Notice (allows exploring without requests) ──
+                if (TrainerProfileService.instance.isPendingApproval) ...[
+                  const SizedBox(height: 14),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => Navigator.of(context).push(
+                      appleRoute(const TrainerPendingApprovalScreen()),
                     ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Iconsax.shield_tick, size: 13.5, color: Color(0xFF047857)),
-                        SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            'Verified Partner • Fixed Plan Rates • Instant Alerts',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.hourglass_top_rounded,
+                            size: 16,
+                            color: Color(0xFFB45309),
+                          ),
+                          SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              'Thoda ruko boss — Pending Approval • Explore bindass, requests Admin approval ke baad aayenge.',
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF92400E),
+                                height: 1.3,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: 6),
+                          Text(
+                            'Status →',
                             style: TextStyle(
                               fontFamily: 'Outfit',
-                              fontSize: 10.8,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF065F46),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF92400E),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ],
 
-                // ── 2. Live Open Client Requests ("First Coach Wins") ──
-                if (effectiveUid.isNotEmpty)
+                // ── 2. Live Open Client Requests (approved trainers only) ──
+                if (effectiveUid.isNotEmpty &&
+                    TrainerProfileService.instance.isApproved)
                   StreamBuilder<List<BroadcastBookingRequestModel>>(
                     stream: bService.streamTrainerFixedBroadcastRequests(effectiveUid),
                     builder: (context, broadcastSnap) {
@@ -859,7 +849,7 @@ class _TrainerHomeTab extends StatelessWidget {
                                             const SizedBox(width: 4),
                                             Flexible(
                                               child: Text(
-                                                'NEARBY REQUESTS (${broadcasts.length})',
+                                                'BHAARI SCENE (${broadcasts.length})',
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: const TextStyle(
@@ -982,133 +972,9 @@ class _TrainerHomeTab extends StatelessWidget {
                   ),
                 ],
 
-                const SizedBox(height: 18),
+                const SizedBox(height: 14),
 
-                // ── 3. Editorial Luxury Coach Hero Card (Client Mirror) ──
-                TrainerFadeSlide(
-                  delayMs: 40,
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF121318), Color(0xFF1B1D24)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.08),
-                        width: 1,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.14),
-                          blurRadius: 22,
-                          offset: const Offset(0, 10),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: const BoxDecoration(
-                                color: kLime,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 7),
-                            Text(
-                              '1-ON-1 PRIVATE COACHING',
-                              style: TextStyle(
-                                fontFamily: 'Outfit',
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white.withValues(alpha: 0.72),
-                                letterSpacing: 1.2,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Coach with precision,\ngrow every session.',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: (23.0 * sf).clamp(20.0, 27.0),
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                            height: 1.15,
-                            letterSpacing: -0.5,
-                          ),
-                        ),
-                        const SizedBox(height: 7),
-                        Text(
-                          'Accept live client requests, manage your weekly hours, and track session earnings.',
-                          style: TextStyle(
-                            fontFamily: 'Outfit',
-                            fontSize: (12.0 * sf).clamp(11.0, 13.5),
-                            color: Colors.white.withValues(alpha: 0.68),
-                            height: 1.45,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.06),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.08),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              _HeroStatPill(
-                                value: '${todaySessions.length}',
-                                label: 'Today',
-                                onTap: onGoToBookings,
-                              ),
-                              Container(
-                                width: 1,
-                                height: 22,
-                                color: Colors.white.withValues(alpha: 0.12),
-                              ),
-                              _HeroStatPill(
-                                value: '${upcoming.length}',
-                                label: 'Upcoming',
-                                onTap: onGoToBookings,
-                              ),
-                              Container(
-                                width: 1,
-                                height: 22,
-                                color: Colors.white.withValues(alpha: 0.12),
-                              ),
-                              _HeroStatPill(
-                                value: '$activeClientsCount',
-                                label: 'Clients',
-                                onTap: onGoToClients,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 22),
-
-                // ── 4. Earnings & Essentials ──
+                // ── Earnings & Essentials ──
                 _TrainerSectionHeader(
                   title: 'OVERVIEW',
                   actionLabel: 'Earnings',
@@ -1133,6 +999,108 @@ class _TrainerHomeTab extends StatelessWidget {
                     totalEarnings,
                     completed,
                     upcoming,
+                  ),
+                ),
+
+                const SizedBox(height: 14),
+
+                // ── Compact 1-on-1 Stats Hero Card (Today / Upcoming / Clients) ──
+                TrainerFadeSlide(
+                  delayMs: 40,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF0D0F14), Color(0xFF1A1E28)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: kLime.withValues(alpha: 0.35),
+                        width: 1,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.14),
+                          blurRadius: 18,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: const BoxDecoration(
+                                color: kLime,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              '1-ON-1 PRIVATE COACHING',
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white.withValues(alpha: 0.78),
+                                letterSpacing: 1.1,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 11,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.08),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              _HeroStatPill(
+                                value: '${todaySessions.length}',
+                                label: 'Today',
+                                onTap: onGoToBookings,
+                              ),
+                              Container(
+                                width: 1,
+                                height: 24,
+                                color: Colors.white.withValues(alpha: 0.12),
+                              ),
+                              _HeroStatPill(
+                                value: '${upcoming.length}',
+                                label: 'Upcoming',
+                                onTap: onGoToBookings,
+                              ),
+                              Container(
+                                width: 1,
+                                height: 24,
+                                color: Colors.white.withValues(alpha: 0.12),
+                              ),
+                              _HeroStatPill(
+                                value: '$activeClientsCount',
+                                label: 'Clients',
+                                onTap: onGoToClients,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
 
@@ -1168,7 +1136,7 @@ class _TrainerHomeTab extends StatelessWidget {
                       child: _LuxuryActionTile(
                         icon: Iconsax.box_1,
                         title: 'Packages',
-                        subtitle: isAdvanced ? 'Custom plans' : 'Fixed tiers',
+                        subtitle: 'Fixed Plans',
                         sf: sf,
                         onTap: () {
                           Navigator.of(context).push(
@@ -1203,7 +1171,7 @@ class _TrainerHomeTab extends StatelessWidget {
                   ],
                 ),
 
-                const SizedBox(height: 24),
+                const SizedBox(height: 18),
 
                 // ── 5. Upcoming Sessions ──
                 _TrainerSectionHeader(
@@ -1230,59 +1198,11 @@ class _TrainerHomeTab extends StatelessWidget {
                   ),
                 ],
 
-                const SizedBox(height: 28),
+                const SizedBox(height: 16),
               ],
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class _HeroStatPill extends StatelessWidget {
-  final String value;
-  final String label;
-  final VoidCallback onTap;
-
-  const _HeroStatPill({
-    required this.value,
-    required this.label,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Column(
-            children: [
-              Text(
-                value,
-                style: const TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: kLime,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                style: TextStyle(
-                  fontFamily: 'Outfit',
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.white.withValues(alpha: 0.72),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -1308,7 +1228,7 @@ class _LuxuryActionTile extends StatelessWidget {
     return TrainerPressScale(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(15),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(18),
@@ -1324,15 +1244,15 @@ class _LuxuryActionTile extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: 38,
-              height: 38,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 color: kDark,
-                borderRadius: BorderRadius.circular(11),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(icon, size: 18, color: kLime),
+              child: Icon(icon, size: 17, color: kLime),
             ),
-            const SizedBox(width: 11),
+            const SizedBox(width: 9),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1351,11 +1271,12 @@ class _LuxuryActionTile extends StatelessWidget {
                   const SizedBox(height: 1),
                   Text(
                     subtitle,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontFamily: 'Outfit',
                       fontSize: 10.5,
+                      height: 1.2,
                       color: Color(0xFF71717A),
                     ),
                   ),
@@ -1450,6 +1371,8 @@ class _TrainerTodaysIncomeCard extends StatelessWidget {
                           children: [
                             Text(
                               "CURRENT EARNINGS",
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontFamily: 'Outfit',
                                 fontSize: (11.0 * sf).clamp(9.5, 12.5),
@@ -1461,6 +1384,8 @@ class _TrainerTodaysIncomeCard extends StatelessWidget {
                             const SizedBox(height: 1),
                             Text(
                               'Confirmed & completed sessions',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontFamily: 'Outfit',
                                 fontSize: (11.0 * sf).clamp(9.5, 12.0),
@@ -1470,6 +1395,7 @@ class _TrainerTodaysIncomeCard extends StatelessWidget {
                           ],
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
@@ -1506,30 +1432,41 @@ class _TrainerTodaysIncomeCard extends StatelessWidget {
 
                   // Big Revenue Display + Rate Badge
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Text(
-                        '₹',
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (22.0 * sf).clamp(18.0, 26.0),
-                          fontWeight: FontWeight.w600,
-                          color: kDark,
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Text(
+                                '₹',
+                                style: TextStyle(
+                                  fontFamily: 'Outfit',
+                                  fontSize: (22.0 * sf).clamp(18.0, 26.0),
+                                  fontWeight: FontWeight.w600,
+                                  color: kDark,
+                                ),
+                              ),
+                              const SizedBox(width: 3),
+                              TrainerCountUp(
+                                value: income,
+                                style: TextStyle(
+                                  fontFamily: 'Outfit',
+                                  fontSize: (34.0 * sf).clamp(28.0, 40.0),
+                                  fontWeight: FontWeight.w600,
+                                  color: kDark,
+                                  height: 1.0,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 3),
-                      TrainerCountUp(
-                        value: income,
-                        style: TextStyle(
-                          fontFamily: 'Outfit',
-                          fontSize: (34.0 * sf).clamp(28.0, 40.0),
-                          fontWeight: FontWeight.w600,
-                          color: kDark,
-                          height: 1.0,
-                        ),
-                      ),
-                      const Spacer(),
+                      const SizedBox(width: 10),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(
@@ -1541,6 +1478,8 @@ class _TrainerTodaysIncomeCard extends StatelessWidget {
                         ),
                         child: Text(
                           '₹$rate / Session',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontFamily: 'Outfit',
                             fontSize: (11.0 * sf).clamp(9.5, 12.5),
@@ -2871,7 +2810,7 @@ class _TrainerProfileTab extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 16),
               ],
             ),
           );
@@ -3094,6 +3033,56 @@ class _TrainerBottomNav extends StatelessWidget {
                 }),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeroStatPill extends StatelessWidget {
+  final String value;
+  final String label;
+  final VoidCallback onTap;
+
+  const _HeroStatPill({
+    required this.value,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Column(
+            children: [
+              Text(
+                value,
+                style: const TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: kLime,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white.withValues(alpha: 0.75),
+                ),
+              ),
+            ],
           ),
         ),
       ),
