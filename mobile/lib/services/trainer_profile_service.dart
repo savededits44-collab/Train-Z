@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'siren_alert_service.dart';
 import '../core/constants/firestore_collections.dart';
 import '../shared/models/trainer_profile_model.dart';
 import '../shared/models/user_model.dart';
@@ -30,6 +33,7 @@ class TrainerProfileService extends ChangeNotifier {
   List<String> _trainingGoals = [];
   List<String> _trainingMethods = [];
   List<String> _languages = [];
+  List<String> _certifications = [];
   String? _professionalExperience;
   String? _trainingApproach;
 
@@ -66,6 +70,10 @@ class TrainerProfileService extends ChangeNotifier {
   // Profile Completion & Lifecycle
   int _profileCompletionScore = 0;
   bool _isProfileCompleted = false;
+  bool _hasLoadedProfile = false;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _statusSub;
+  String? _listeningUid;
+  final Set<String> _notifiedTransitions = {};
   DateTime? _submittedAt;
   TrainerVerificationStatus _verificationStatus = TrainerVerificationStatus.pending;
   DateTime? _approvedAt;
@@ -90,6 +98,7 @@ class TrainerProfileService extends ChangeNotifier {
   List<String> get trainingGoals => List.unmodifiable(_trainingGoals);
   List<String> get trainingMethods => List.unmodifiable(_trainingMethods);
   List<String> get languages => List.unmodifiable(_languages);
+  List<String> get certifications => List.unmodifiable(_certifications);
   String? get professionalExperience => _professionalExperience;
   String? get trainingApproach => _trainingApproach;
 
@@ -302,6 +311,10 @@ class TrainerProfileService extends ChangeNotifier {
 
   /// Reset in-memory state
   void reset() {
+    _statusSub?.cancel();
+    _statusSub = null;
+    _listeningUid = null;
+    _notifiedTransitions.clear();
     _fullName = null;
     _mobileNumber = null;
     _dateOfBirth = null;
@@ -316,6 +329,7 @@ class TrainerProfileService extends ChangeNotifier {
     _trainingGoals.clear();
     _trainingMethods.clear();
     _languages.clear();
+    _certifications.clear();
     _professionalExperience = null;
     _trainingApproach = null;
     _trainsAtHome = false;
@@ -340,6 +354,7 @@ class TrainerProfileService extends ChangeNotifier {
     _hourlyRate = 500;
     _profileCompletionScore = 0;
     _isProfileCompleted = false;
+    _hasLoadedProfile = false;
     _verificationStatus = TrainerVerificationStatus.pending;
     _adminNotes = null;
     notifyListeners();
@@ -368,6 +383,121 @@ class TrainerProfileService extends ChangeNotifier {
   // Firestore Synchronization & State Loading
   // ───────────────────────────────────────────────────────────────────────────
 
+  static String _statusPrefKey(String uid) => 'trainer_last_status_$uid';
+
+  Future<void> _persistAndNotifyStatus(
+    String uid,
+    TrainerVerificationStatus nextStatus, {
+    String? adminNotes,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastRaw = prefs.getString(_statusPrefKey(uid));
+      final nextRaw = nextStatus.toFirestore();
+      if (lastRaw != nextRaw) {
+        await prefs.setString(_statusPrefKey(uid), nextRaw);
+      }
+      final transitionKey = '$uid:$lastRaw->$nextRaw';
+      if (_notifiedTransitions.contains(transitionKey)) return;
+      _notifiedTransitions.add(transitionKey);
+      if (lastRaw == TrainerVerificationStatus.pending.toFirestore() &&
+          nextStatus == TrainerVerificationStatus.approved) {
+        await SirenAlertService.instance.showUpdateNotification(
+          tag: 'trainer_approved_$uid',
+          title: 'Welcome to TRAIN Z • Approved',
+          body:
+              'Your trainer application is accepted and live. Switch ON DUTY anytime to start receiving bookings.',
+          payload: 'TRAINER_APPROVED',
+        );
+      } else if (lastRaw == TrainerVerificationStatus.pending.toFirestore() &&
+          nextStatus == TrainerVerificationStatus.rejected) {
+        final note = (adminNotes ?? '').trim();
+        await SirenAlertService.instance.showUpdateNotification(
+          tag: 'trainer_rejected_$uid',
+          title: 'Application Update • TRAIN Z',
+          body: note.isNotEmpty
+              ? 'We could not approve your application yet: $note'
+              : 'We could not approve your application at this time. Contact support for guidance.',
+          payload: 'TRAINER_REJECTED',
+        );
+      } else if (lastRaw == TrainerVerificationStatus.pending.toFirestore() &&
+          nextStatus == TrainerVerificationStatus.changesRequested) {
+        final note = (adminNotes ?? '').trim();
+        await SirenAlertService.instance.showUpdateNotification(
+          tag: 'trainer_changes_$uid',
+          title: 'One Quick Update Needed',
+          body: note.isNotEmpty
+              ? '$note — update your profile to complete verification.'
+              : 'Please update your trainer profile details so we can verify you right away.',
+          payload: 'TRAINER_CHANGES_REQUESTED',
+        );
+      }
+    } catch (e) {
+      debugPrint('Notice: Failed persisting trainer status: $e');
+    }
+  }
+
+  /// Subscribes to live Firestore status changes for this trainer so approval
+  /// updates unlock the dashboard and trigger an Android notification directly
+  /// without requiring an external push server.
+  void startStatusListener(String uid) {
+    final trimmed = uid.trim();
+    if (trimmed.isEmpty) return;
+    if (_listeningUid == trimmed && _statusSub != null) return;
+    _statusSub?.cancel();
+    _listeningUid = trimmed;
+    _statusSub = FirebaseFirestore.instance
+        .collection(FirestoreCollections.trainerProfiles)
+        .doc(trimmed)
+        .snapshots()
+        .listen(
+      (snap) {
+        if (!snap.exists) return;
+        final data = snap.data();
+        if (data == null) return;
+        final nextStatus =
+            TrainerVerificationStatus.fromFirestore(data['verificationStatus']);
+        final completed =
+            data['isProfileCompleted'] as bool? ?? _isProfileCompleted;
+        final notes = data['adminReviewNotes'] as String? ?? _adminNotes;
+        final changed = nextStatus != _verificationStatus ||
+            completed != _isProfileCompleted ||
+            notes != _adminNotes;
+        _verificationStatus = nextStatus;
+        _isProfileCompleted = completed;
+        _adminNotes = notes;
+        _hasLoadedProfile = true;
+        unawaited(_persistAndNotifyStatus(trimmed, nextStatus, adminNotes: notes));
+        if (changed) notifyListeners();
+      },
+      onError: (Object e) {
+        debugPrint('Notice: Trainer status listener error: $e');
+      },
+    );
+  }
+
+  void _applyVerificationStatus(
+    TrainerVerificationStatus nextStatus, {
+    String? uid,
+  }) {
+    final previousStatus = _verificationStatus;
+    _verificationStatus = nextStatus;
+    if (uid != null && uid.isNotEmpty) {
+      unawaited(_persistAndNotifyStatus(uid, nextStatus, adminNotes: _adminNotes));
+    } else if (_hasLoadedProfile &&
+        previousStatus == TrainerVerificationStatus.pending &&
+        nextStatus == TrainerVerificationStatus.approved) {
+      SirenAlertService.instance.showUpdateNotification(
+        tag: 'trainer_approved_current',
+        title: 'Welcome to TRAIN Z • Approved',
+        body:
+            'Your trainer application is accepted and live. Switch ON DUTY anytime to start receiving bookings.',
+        payload: 'TRAINER_APPROVED',
+      );
+    }
+    _hasLoadedProfile = true;
+  }
+
   /// Populates all in-memory fields from a strongly-typed [TrainerProfileModel]
   void populateFromModel(TrainerProfileModel model) {
     _fullName = model.fullName ?? _fullName;
@@ -377,7 +507,7 @@ class TrainerProfileService extends ChangeNotifier {
     _photoUrl = model.photoUrl ?? _photoUrl;
     _bio = model.bio ?? _bio;
     _category = model.category;
-    _verificationStatus = model.verificationStatus;
+    _applyVerificationStatus(model.verificationStatus, uid: model.uid);
     _experienceYears = model.experienceYears;
     _hourlyRate = model.hourlyRate;
     _specialties = List.from(model.specialties);
@@ -414,6 +544,7 @@ class TrainerProfileService extends ChangeNotifier {
   /// Loads trainer profile and user metadata from Firestore into memory
   Future<void> loadProfile(String uid) async {
     if (uid.trim().isEmpty) return;
+    startStatusListener(uid);
 
     try {
       final model = await AuthService().getTrainerProfile(uid);
@@ -449,7 +580,9 @@ class TrainerProfileService extends ChangeNotifier {
         final tData = trainerSnap.data()!;
         _bio = tData['bio'] as String? ?? _bio;
         _category = TrainerCategory.fromFirestore(tData['category']);
-        _verificationStatus = TrainerVerificationStatus.fromFirestore(tData['verificationStatus']);
+        final nextStatus =
+            TrainerVerificationStatus.fromFirestore(tData['verificationStatus']);
+        _applyVerificationStatus(nextStatus, uid: uid);
         _experienceYears = (tData['experienceYears'] as num?)?.toDouble() ?? _experienceYears;
         _hourlyRate = (tData['hourlyRate'] as num?)?.toInt() ?? _hourlyRate;
         _photoUrl = tData['photoUrl'] as String? ?? _photoUrl;
@@ -470,6 +603,12 @@ class TrainerProfileService extends ChangeNotifier {
         }
         if (tData['languages'] is List) {
           _languages = (tData['languages'] as List).map((e) => e.toString()).toList();
+        }
+        if (tData['certifications'] is List) {
+          _certifications = (tData['certifications'] as List)
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList();
         }
 
         _professionalExperience = tData['professionalExperience'] as String? ?? _professionalExperience;
@@ -551,6 +690,7 @@ class TrainerProfileService extends ChangeNotifier {
     required List<String> trainingGoals,
     required List<String> trainingMethods,
     required List<String> languages,
+    List<String>? certifications,
     String? professionalExperience,
     String? trainingApproach,
     required bool trainsAtHome,
@@ -582,6 +722,12 @@ class TrainerProfileService extends ChangeNotifier {
     _trainingGoals = List.from(trainingGoals);
     _trainingMethods = List.from(trainingMethods);
     _languages = List.from(languages);
+    if (certifications != null) {
+      _certifications = certifications
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
     _professionalExperience = professionalExperience?.trim();
     _trainingApproach = trainingApproach?.trim();
     _trainsAtHome = false;
@@ -648,6 +794,7 @@ class TrainerProfileService extends ChangeNotifier {
         'gender': _gender?.toFirestore(),
         'dateOfBirth': _dateOfBirth,
         'experienceYears': _experienceYears,
+        if (_certifications.isNotEmpty) 'certifications': _certifications,
         if (_photoUrl != null) 'photoUrl': _photoUrl,
         if (submitForReview) 'onboarded': true,
         'updatedAt': FieldValue.serverTimestamp(),
@@ -669,6 +816,7 @@ class TrainerProfileService extends ChangeNotifier {
         'trainingGoals': _trainingGoals,
         'trainingMethods': _trainingMethods,
         'languages': _languages,
+        'certifications': _certifications,
         'professionalExperience': _professionalExperience,
         'trainingApproach': _trainingApproach,
         'trainsAtHome': false,

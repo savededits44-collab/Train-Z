@@ -22,7 +22,6 @@ import '../../widgets/apple_motion.dart';
 import '../../widgets/design_system.dart';
 import '../../widgets/logout_dialog.dart';
 import '../../widgets/trainer_animations.dart';
-import 'trainer_availability_screen.dart';
 import 'trainer_bookings_screen.dart';
 import 'trainer_certificates_screen.dart';
 import 'trainer_clients_screen.dart';
@@ -564,7 +563,7 @@ class _TrainerHomeTab extends StatelessWidget {
                         builder: (context, _) {
                           final duty = TrainerDutyService.instance;
                           final isPending =
-                              TrainerProfileService.instance.isPendingApproval;
+                              !TrainerProfileService.instance.isApproved;
                           final onDuty = !isPending && duty.isOnDuty;
                           return Tooltip(
                             message: isPending
@@ -582,7 +581,7 @@ class _TrainerHomeTab extends StatelessWidget {
                                             .showSnackBar(
                                           const SnackBar(
                                             content: Text(
-                                              'Pending approval — ON DUTY Admin verification ke baad khulega, tension mat lo!',
+                                              'Your application is in process — ON DUTY unlocks after admin approval.',
                                               style: TextStyle(
                                                 fontFamily: 'Outfit',
                                               ),
@@ -745,7 +744,7 @@ class _TrainerHomeTab extends StatelessWidget {
                 ),
 
                 // ── 1a. Compact Pending Approval Notice (allows exploring without requests) ──
-                if (TrainerProfileService.instance.isPendingApproval) ...[
+                if (!TrainerProfileService.instance.isApproved) ...[
                   const SizedBox(height: 14),
                   InkWell(
                     borderRadius: BorderRadius.circular(14),
@@ -770,7 +769,7 @@ class _TrainerHomeTab extends StatelessWidget {
                           SizedBox(width: 9),
                           Expanded(
                             child: Text(
-                              'Thoda ruko boss — Pending Approval • Explore bindass, requests Admin approval ke baad aayenge.',
+                              'Your application is in process • No booking requests will be received until approved.',
                               style: TextStyle(
                                 fontFamily: 'Outfit',
                                 fontSize: 11.5,
@@ -1106,28 +1105,12 @@ class _TrainerHomeTab extends StatelessWidget {
 
                 const SizedBox(height: 14),
 
-                Row(
-                  children: [
-                    Expanded(
-                      child: _LuxuryActionTile(
-                        icon: Iconsax.calendar_edit,
-                        title: 'Availability',
-                        subtitle: 'Days & time slots',
-                        sf: sf,
-                        onTap: () => _showAvailabilitySheet(context, effectiveUid, sf),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _LuxuryActionTile(
-                        icon: Iconsax.calendar_tick,
-                        title: 'Bookings',
-                        subtitle: 'Requests & sessions',
-                        sf: sf,
-                        onTap: onGoToBookings,
-                      ),
-                    ),
-                  ],
+                _LuxuryActionTile(
+                  icon: Iconsax.calendar_tick,
+                  title: 'Bookings',
+                  subtitle: 'Requests & sessions',
+                  sf: sf,
+                  onTap: onGoToBookings,
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -1956,105 +1939,6 @@ void _showBookingDetailSheet(BuildContext context, BookingModel booking, double 
 }
 
 
-void _showAvailabilitySheet(BuildContext context, String trainerId, double sf) {
-  showAppleBottomSheet(
-    context: context,
-    builder: (ctx) => Container(
-      padding: const EdgeInsets.all(22),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(color: const Color(0xFFDDDDDD), borderRadius: BorderRadius.circular(2)),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE8F5E9),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Iconsax.calendar_edit, color: Color(0xFF2E7D32)),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Weekly Availability',
-                        style: TextStyle(fontFamily: 'Outfit', fontSize: 16, fontWeight: FontWeight.w600, color: kDark),
-                      ),
-                      Text(
-                        'Working days & daily session hours',
-                        style: TextStyle(fontFamily: 'Outfit', fontSize: 12, color: kGrey),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Choose the days and hours clients can book you. Changes sync immediately to your public profile and live booking filters.',
-              style: TextStyle(fontFamily: 'Outfit', fontSize: 13, color: Color(0xFF555555), height: 1.45),
-            ),
-            const SizedBox(height: 22),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: Color(0xFFE5E7EB)),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: const Text('Close', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w500, color: kDark)),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 2,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      Navigator.of(context).push(
-                        appleRoute(TrainerAvailabilityScreen(trainerId: trainerId)),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: kDark,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: const Text('Edit Weekly Hours', style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.w600, color: Colors.white)),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
 void _showEarningsDetailSheet(BuildContext context, double sf, int totalEarnings, List<BookingModel> completed, List<BookingModel> upcoming) {
   showAppleBottomSheet(
     context: context,
@@ -2713,17 +2597,6 @@ class _TrainerProfileTab extends StatelessWidget {
                   ),
                   child: Column(
                     children: [
-                      _ProfileMenuTile(
-                        icon: Iconsax.calendar_edit,
-                        title: 'Availability & Hours',
-                        subtitle: 'Working days & daily session slots',
-                        onTap: () {
-                          Navigator.of(context).push(
-                            appleRoute(TrainerAvailabilityScreen(trainerId: effectiveUid)),
-                          );
-                        },
-                      ),
-                      const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF3F4F6)),
                       _ProfileMenuTile(
                         icon: Iconsax.wallet_money,
                         title: 'Earnings & Payouts',

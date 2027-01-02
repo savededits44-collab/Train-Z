@@ -326,6 +326,22 @@ export const ReviewTrainerModal: React.FC<ReviewTrainerModalProps> = ({
                   {trainer.workingHours ? ` · ${trainer.workingHours}` : ''}
                 </p>
               </div>
+              {Array.isArray(trainer.certifications) && trainer.certifications.length > 0 && (
+                <div className="col-span-2 sm:col-span-3 pt-1">
+                  <p className="text-gray-400 mb-1.5">Qualifications &amp; Certifications</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {trainer.certifications.map((cert) => (
+                      <span
+                        key={cert}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200"
+                      >
+                        <Award className="w-3 h-3 text-emerald-600" />
+                        {cert}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
               {trainer.cityId && (
                 <div>
                   <p className="text-gray-400">City</p>

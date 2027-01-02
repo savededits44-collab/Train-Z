@@ -7,7 +7,6 @@ import '../../shared/models/booking_model.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/apple_motion.dart';
 import '../../widgets/trainer_animations.dart';
-import 'trainer_availability_screen.dart';
 import 'trainer_bookings_screen.dart';
 
 enum ScheduleViewMode { daily, weekly, monthly }
@@ -357,37 +356,6 @@ class _TrainerScheduleSectionState extends State<TrainerScheduleSection> {
                         fontSize: (11.0 * sf).clamp(10.0, 12.5),
                         fontWeight: FontWeight.w700,
                         color: kDark,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: () {
-                Navigator.of(context).push(
-                  appleRoute(const TrainerAvailabilityScreen()),
-                );
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  color: kDark,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Iconsax.calendar_edit, size: 14, color: kLime),
-                    const SizedBox(width: 5),
-                    Text(
-                      'Working Hours',
-                      style: TextStyle(
-                        fontFamily: 'Outfit',
-                        fontSize: (11.0 * sf).clamp(10.0, 12.5),
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
                       ),
                     ),
                   ],

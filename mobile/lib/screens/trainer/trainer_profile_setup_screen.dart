@@ -52,6 +52,7 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
   final _newOtherLocationController = TextEditingController();
   final _newSpecialtyController = TextEditingController();
   final _newLanguageController = TextEditingController();
+  final _newCertificationController = TextEditingController();
 
   // ── Personal Info State ──
   String? _photoUrl;
@@ -68,6 +69,18 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
   final Set<String> _trainingGoals = {};
   final Set<String> _trainingMethods = {};
   final Set<String> _languages = {};
+  final Set<String> _certifications = {};
+
+  static const List<String> _defaultCertifications = [
+    'ACE Certified',
+    'NASM-CPT',
+    'ISSA',
+    'K11 Fitness',
+    'B.P.Ed',
+    'CSCS',
+    'CrossFit L1',
+    'Yoga Alliance',
+  ];
 
   // ── Training Services State ──
   final List<String> _otherTrainingLocations = [];
@@ -201,6 +214,7 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
     _newOtherLocationController.dispose();
     _newSpecialtyController.dispose();
     _newLanguageController.dispose();
+    _newCertificationController.dispose();
     super.dispose();
   }
 
@@ -263,6 +277,9 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
 
         _languages.clear();
         _languages.addAll(service.languages.isNotEmpty ? service.languages : ['English']);
+
+        _certifications.clear();
+        _certifications.addAll(service.certifications);
 
         _otherTrainingLocations.clear();
         _otherTrainingLocations.addAll(service.otherTrainingLocations);
@@ -555,6 +572,7 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
         trainingGoals: _trainingGoals.toList(),
         trainingMethods: _trainingMethods.toList(),
         languages: _languages.toList(),
+        certifications: _certifications.toList(),
         professionalExperience: _professionalExperienceController.text.trim(),
         trainingApproach: _trainingApproachController.text.trim(),
         trainsAtHome: false,
@@ -735,6 +753,7 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
         trainingGoals: _trainingGoals.toList(),
         trainingMethods: _trainingMethods.toList(),
         languages: _languages.toList(),
+        certifications: _certifications.toList(),
         professionalExperience: _professionalExperienceController.text.trim(),
         trainingApproach: _trainingApproachController.text.trim(),
         trainsAtHome: false,
@@ -1400,6 +1419,8 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
                 // ═════════════════════════════════════════════════════════════
                 _buildSectionHeader('4. CERTIFICATES & QUALIFICATIONS', sf),
                 const SizedBox(height: 14),
+                _buildQualificationsCard(sf),
+                const SizedBox(height: 14),
                 _buildCertificatesOverviewCard(sf),
 
                 const SizedBox(height: 36),
@@ -1488,6 +1509,174 @@ class _TrainerProfileSetupScreenState extends State<TrainerProfileSetupScreen> {
   // ───────────────────────────────────────────────────────────────────────────
   // UI Helper Widgets
   // ───────────────────────────────────────────────────────────────────────────
+
+  void _addCustomCertification() {
+    final raw = _newCertificationController.text.trim();
+    if (raw.isEmpty) return;
+    setState(() {
+      for (final part in raw.split(',')) {
+        final cleaned = part.trim();
+        if (cleaned.isNotEmpty) _certifications.add(cleaned);
+      }
+      _newCertificationController.clear();
+    });
+    HapticFeedback.selectionClick();
+  }
+
+  Widget _buildQualificationsCard(double sf) {
+    final allOptions = {
+      ..._defaultCertifications,
+      ..._certifications,
+    }.toList();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Qualifications & Certifications',
+            style: TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: (14.5 * sf).clamp(13.5, 16.0),
+              fontWeight: FontWeight.w700,
+              color: kDark,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Select or type your degrees & fitness certifications. Sent directly to Admin for verification.',
+            style: TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: 12,
+              color: kGrey,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: allOptions.map((cert) {
+              final selected = _certifications.contains(cert);
+              return GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() {
+                    if (selected) {
+                      _certifications.remove(cert);
+                    } else {
+                      _certifications.add(cert);
+                    }
+                  });
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: selected ? kDark : const Color(0xFFF3F4F6),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: selected ? kDark : const Color(0xFFE5E7EB),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (selected) ...[
+                        const Icon(Icons.check_rounded, size: 13, color: kLime),
+                        const SizedBox(width: 5),
+                      ],
+                      Text(
+                        cert,
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: selected ? Colors.white : kDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _newCertificationController,
+                  style: const TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: 13,
+                    color: kDark,
+                  ),
+                  cursorColor: kDark,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _addCustomCertification(),
+                  decoration: InputDecoration(
+                    hintText: 'Add other (e.g. Diploma in Nutrition, REPs)',
+                    hintStyle: const TextStyle(
+                      fontFamily: 'Outfit',
+                      fontSize: 12.5,
+                      color: kGrey,
+                    ),
+                    filled: true,
+                    fillColor: const Color(0xFFF9FAFB),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: kDark, width: 1.2),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton(
+                onPressed: _addCustomCertification,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: kDark,
+                  foregroundColor: kLime,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                child: const Text(
+                  'Add',
+                  style: TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildCertificatesOverviewCard(double sf) {
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
