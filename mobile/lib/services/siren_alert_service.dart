@@ -124,10 +124,10 @@ class SirenAlertService {
     }
   }
 
-  /// Starts looping siren audio and haptic pulses up to [maxDuration] (default 60s).
+  /// Starts looping siren audio and haptic pulses up to [maxDuration] (default 2 min).
   Future<void> startSiren({
     required String bookingId,
-    Duration maxDuration = const Duration(seconds: 60),
+    Duration maxDuration = const Duration(seconds: 120),
   }) async {
     if (_activeBookingId == bookingId && _isRinging) return;
     await stopSiren();
@@ -249,7 +249,7 @@ class SirenAlertService {
           contentTitle: title,
           summaryText: 'TRAIN Z',
         ),
-        timeoutAfter: 60000,
+        timeoutAfter: 120000,
         tag: 'instant_$bookingId',
       );
       const iosDetails = DarwinNotificationDetails(

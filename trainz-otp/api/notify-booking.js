@@ -414,7 +414,7 @@ export default async function handler(req, res) {
         },
         android: {
           priority: 'high',
-          ttl: 60 * 1000,
+          ttl: 120 * 1000,
           notification: {
             channelId: 'instant_booking_siren',
             sound: 'instant_booking_siren',

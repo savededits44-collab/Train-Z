@@ -1178,6 +1178,7 @@ class BookingService extends ChangeNotifier {
           },
           'flowType': 'FIXED_PLAN_BROADCAST',
           'declinedTrainerIds': <String>[],
+          'expiresAt': Timestamp.fromDate(now.add(const Duration(minutes: 2))),
           if (localCandidateTrainerIds.isNotEmpty)
             'notifiedCount': localCandidateTrainerIds.length,
           if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
@@ -1452,8 +1453,29 @@ class BookingService extends ChangeNotifier {
             final data = snap.data() ?? const <String, dynamic>{};
             final currentStatus = (data['status'] ?? '').toString().trim().toUpperCase();
             final currentTrainer = (data['trainerId'] ?? '').toString().trim();
+            if (currentStatus == 'EXPIRED') {
+              throw const AuthException('This booking request has expired (2 min limit).');
+            }
             if (currentStatus != 'PENDING' || currentTrainer.isNotEmpty) {
               throw const AuthException('Another coach already accepted this booking.');
+            }
+            final rawExpires = data['expiresAt'];
+            final rawCreated = data['createdAt'];
+            DateTime? docExpiresAt;
+            DateTime? docCreatedAt;
+            if (rawExpires is Timestamp) docExpiresAt = rawExpires.toDate();
+            if (rawCreated is Timestamp) docCreatedAt = rawCreated.toDate();
+            final txNow = DateTime.now();
+            final isExpiredNow = (docExpiresAt != null && txNow.isAfter(docExpiresAt)) ||
+                (docExpiresAt == null &&
+                    docCreatedAt != null &&
+                    txNow.difference(docCreatedAt) >= const Duration(minutes: 2));
+            if (isExpiredNow) {
+              tx.update(docRef, {
+                'status': 'EXPIRED',
+                'updatedAt': FieldValue.serverTimestamp(),
+              });
+              throw const AuthException('This booking request has expired (2 min limit).');
             }
             final docPayAfter = (data['paymentStatus'] ?? '')
                     .toString()
@@ -1650,7 +1672,14 @@ class BookingService extends ChangeNotifier {
           byId.putIfAbsent(l.bookingId.isNotEmpty ? l.bookingId : l.id, () => l);
         }
       }
-      final list = byId.values.toList()
+      final cutoff = DateTime.now().subtract(const Duration(minutes: 2));
+      final list = byId.values
+          .where((r) {
+            final created = r.createdAt;
+            if (created == null) return true;
+            return !created.isBefore(cutoff);
+          })
+          .toList()
         ..sort((a, b) {
           final aTs = a.createdAt ?? a.sessionDate;
           final bTs = b.createdAt ?? b.sessionDate;

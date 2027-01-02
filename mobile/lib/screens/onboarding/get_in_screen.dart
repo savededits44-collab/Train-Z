@@ -7,6 +7,7 @@ import '../../features/client/presentation/screens/client_required_profile_scree
 import '../../features/client/presentation/screens/workout_location_screen.dart';
 import '../../features/trainer/presentation/screens/trainer_register_screen.dart';
 import '../../features/trainer/presentation/screens/trainer_rejected_screen.dart';
+import '../../services/app_startup_permissions_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/unified_auth_resolver.dart';
 import '../../widgets/app_widgets.dart';
@@ -36,6 +37,16 @@ class _GetInScreenState extends State<GetInScreen> {
   bool _obscurePassword = true;
   String? _inlineError;
   String? _inlineInfo;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        AppStartupPermissionsService.maybeRequestOnFirstLaunch();
+      }
+    });
+  }
 
   @override
   void dispose() {

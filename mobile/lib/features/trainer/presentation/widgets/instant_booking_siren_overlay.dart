@@ -152,7 +152,7 @@ class _TrainerInstantAlertListenerState
     // Start loud Ola/Uber-style siren + vibration + clean expandable local notification
     SirenAlertService.instance.startSiren(
       bookingId: req.bookingId,
-      maxDuration: const Duration(seconds: 60),
+      maxDuration: const Duration(seconds: 120),
     );
     final pkgLower = req.packageName.toLowerCase();
     final durLabel = req.planDurationLabel;
@@ -741,7 +741,7 @@ class BroadcastBookingSirenOverlay extends StatefulWidget {
 class _BroadcastBookingSirenOverlayState
     extends State<BroadcastBookingSirenOverlay>
     with SingleTickerProviderStateMixin {
-  static const int _alertDurationSeconds = 60;
+  static const int _alertDurationSeconds = 120;
 
   late final AnimationController _ringController;
   Timer? _countdownTimer;

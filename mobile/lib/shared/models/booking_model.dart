@@ -245,12 +245,24 @@ class BookingModel {
       (status == BookingStatus.confirmed || status == BookingStatus.rescheduled) &&
       sessionDate.isAfter(DateTime.now().subtract(const Duration(hours: 1)));
 
+  /// True when a PENDING booking request has passed its 2-minute expiry window.
+  bool get isRequestExpired {
+    if (status != BookingStatus.pending) return false;
+    final now = DateTime.now();
+    if (expiresAt != null) return now.isAfter(expiresAt!);
+    if (createdAt != null) {
+      return now.difference(createdAt!) >= const Duration(minutes: 2);
+    }
+    return false;
+  }
+
   bool get isPending =>
-      status == BookingStatus.pending || status == BookingStatus.reserved;
+      (status == BookingStatus.pending && !isRequestExpired) ||
+      status == BookingStatus.reserved;
 
   bool get isCompleted => status == BookingStatus.completed;
 
-  /// Cancelled check (any client, trainer, or admin cancellation)
+  /// Cancelled check (any client, trainer, or admin cancellation, or expired request)
   bool get isCancelled =>
       status == BookingStatus.cancelled ||
       status == BookingStatus.cancelledClientEarly ||
@@ -258,7 +270,8 @@ class BookingModel {
       status == BookingStatus.cancelledTrainer ||
       status == BookingStatus.cancelledAdmin ||
       status == BookingStatus.expired ||
-      status == BookingStatus.rejected;
+      status == BookingStatus.rejected ||
+      isRequestExpired;
 
   /// Whether credit was returned upon cancellation
   bool get isCreditReturned =>
@@ -310,6 +323,7 @@ class BookingModel {
 
   /// Display string for status chip
   String get displayStatus {
+    if (isRequestExpired) return 'Expired';
     switch (status) {
       case BookingStatus.confirmed:
         return 'Confirmed';
